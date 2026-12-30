@@ -1,6 +1,6 @@
 //! What the desktop's Rust side says itself: the menu of the tray, and what stands under
 //! the title of a reminder, which rings with the window closed. The texts are those of
-//! the window, in the language it names.
+//! the window, in the language it names: the core's, and the desktop's own (`locales/`).
 
 use std::sync::RwLock;
 
@@ -16,7 +16,20 @@ const LAST_LANGUAGE: &str = "window.lastLanguage";
 
 /// The texts of the language the window is in; none before it has ever named one.
 #[derive(Default)]
-pub struct Words(RwLock<Option<Texts>>);
+pub struct Words(RwLock<Option<Spoken>>);
+
+struct Spoken {
+    texts: Texts,
+    own: Texts,
+}
+
+/// What only the desktop says, in `language`.
+fn own(language: &str) -> &'static str {
+    match language {
+        "de" => include_str!("../../locales/de.json"),
+        _ => include_str!("../../locales/en.json"),
+    }
+}
 
 impl Words {
     /// In the language the window was in last.
@@ -31,9 +44,9 @@ impl Words {
     /// `message` in words. Before the window has named its language only what needs none
     /// can be said, a time of day for instance.
     pub fn say(&self, message: &Message) -> Option<String> {
-        let texts = self.0.read().expect("words poisoned");
-        if let Some(texts) = texts.as_ref() {
-            return Some(texts.say(message, &Local));
+        let spoken = self.0.read().expect("words poisoned");
+        if let Some(spoken) = spoken.as_ref() {
+            return Some(spoken.texts.say(message, &Local));
         }
         let is_plain = |sentence: &Sentence| matches!(sentence, Sentence::Words { .. });
         let plain = message.0.iter().all(is_plain);
@@ -45,8 +58,11 @@ impl Words {
         let Some(file) = aperio_locales::file(language) else {
             return;
         };
-        let texts = Texts::read(file).expect("a locale file is JSON");
-        *self.0.write().expect("words poisoned") = Some(texts);
+        let read = |file: &str| Texts::read(file).expect("a locale file is JSON");
+        *self.0.write().expect("words poisoned") = Some(Spoken {
+            texts: read(file),
+            own: read(own(language)),
+        });
     }
 }
 
@@ -62,8 +78,8 @@ pub fn set_language(
     if let Err(err) = UserPrefsRepo::new(&db.shared()).set(LAST_LANGUAGE, &language) {
         tracing::warn!(%err, "the language of the window is not kept for the next start");
     }
-    if let Some(texts) = words.0.read().expect("words poisoned").as_ref() {
-        crate::tray::label(&app, texts.text("tray.show"), texts.text("tray.quit"));
+    if let Some(Spoken { own, .. }) = words.0.read().expect("words poisoned").as_ref() {
+        crate::tray::label(&app, own.text("tray.show"), own.text("tray.quit"));
     }
 }
 

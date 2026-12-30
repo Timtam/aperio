@@ -65,8 +65,8 @@ const PLURAL = /_(zero|one|two|few|many|other)$/;
 /** The keys the sources under `folder` name that no text has, neither one for everybody nor
  *  one of `own`: they would be said as they stand. */
 export function unknownTexts(folder: string, own: Texts = {}): string[] {
-  const keys = [...flat(de).keys(), ...flat(own).keys()].map((key) => key.replace(PLURAL, ''));
-  const groups = keys.flatMap((key) => {
+  const keys = [...flat(de).keys(), ...flat(own).keys()];
+  const groups = [...keys, ...keys.map((key) => key.replace(PLURAL, ''))].flatMap((key) => {
     const parts = key.split('.');
     return parts.map((_, at) => parts.slice(0, at + 1).join('.'));
   });
@@ -80,11 +80,12 @@ export function unknownTexts(folder: string, own: Texts = {}): string[] {
   };
   const isKey = (named: string) =>
     /^[a-z]\w*(\.[\w*]+)+$/i.test(named) && tops.has(named.split('.')[0]);
-  return shippedIn(folder).flatMap(({ file, text }) =>
+  const unknown = shippedIn(folder).flatMap(({ file, text }) =>
     strings(file, text)
       .filter((named) => isKey(named) && !isKnown(named))
       .map((named) => `${file}: ${named}`),
   );
+  return [...new Set(unknown)];
 }
 
 export { de, en };

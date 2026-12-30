@@ -297,20 +297,24 @@ function testModules(text) {
 
 // ── Locale keys no code names, literally or by a dynamic prefix ──────────────
 {
-  const de = 'locales/de/translation.json';
-  if (!files.includes(de)) skip('locale-keys', de);
-  else {
-    const flat = (obj, prefix = '') =>
-      Object.entries(obj).flatMap(([k, v]) => {
-        const key = prefix ? `${prefix}.${k}` : k;
-        return v && typeof v === 'object' ? flat(v, key) : [key];
-      });
-    const text = files
-      .filter((f) => /^(desktop|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|desktop|mobile)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
-      .map(read)
-      .join('\n');
-    const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));
-    const dynamic = [...strings].filter((s) => s.includes('${'));
+  // The core's, and what each app alone says.
+  const german = ['locales/de/translation.json', 'desktop/locales/de.json', 'mobile/locales/de.json'];
+  const flat = (obj, prefix = '') =>
+    Object.entries(obj).flatMap(([k, v]) => {
+      const key = prefix ? `${prefix}.${k}` : k;
+      return v && typeof v === 'object' ? flat(v, key) : [key];
+    });
+  const text = files
+    .filter((f) => /^(desktop|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|desktop|mobile)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
+    .map(read)
+    .join('\n');
+  const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));
+  const dynamic = [...strings].filter((s) => s.includes('${'));
+  for (const de of german) {
+    if (!files.includes(de)) {
+      skip('locale-keys', de);
+      continue;
+    }
     for (const key of flat(JSON.parse(read(de)))) {
       const base = key.replace(/_(zero|one|two|few|many|other)$/, '');
       const last = base.split('.').pop();

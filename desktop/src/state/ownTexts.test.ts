@@ -16,6 +16,10 @@ describe('the texts only this app says', () => {
   });
 
   it('hold each that is named here, with those for everybody', () => {
-    expect(unknownTexts(join(__dirname, '..'), de)).toEqual([]);
+    expect(unknownTexts(join(__dirname, '..'), de)).toEqual([
+      // What is stored by these names is no text.
+      'state/useSidebarCollapse.ts: sidebar.collapsed',
+      'state/useSidebarExpansion.ts: sidebar.expansion',
+    ]);
   });
 });

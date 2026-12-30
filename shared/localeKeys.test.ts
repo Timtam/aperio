@@ -23,6 +23,8 @@ describe('the texts', () => {
   });
 
   it('hold each that is named here', () => {
-    expect(unknownTexts(__dirname)).toEqual([]);
+    // What the review of a day offers with a task, by the names the core has for it.
+    const offered = ['done', 'today', 'backlog', 'tomorrow'].map((it) => `actions.${it}`);
+    expect(unknownTexts(__dirname)).toEqual(offered.map((it) => `dayStart.ts: ${it}`));
   });
 });

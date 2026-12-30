@@ -1,1 +1,235 @@
-{}
+{
+  "mobile": {
+    "deviceAccess": {
+      "granted": "Access granted. Updating {{name}}.",
+      "calendarsOnly": "Access to the calendars granted; updating {{name}}.",
+      "remindersOnly": "Access to the reminders granted; updating {{name}}.",
+      "leftSettingsCalendars": "Calendars stay without access; you can change that for Aperio in the Settings app.",
+      "leftSettingsReminders": "Reminders stay without access; you can change that for Aperio in the Settings app.",
+      "leftAskCalendars": "Calendars stay without access; \"Allow access…\" asks for them.",
+      "leftAskReminders": "Reminders stay without access; \"Allow access…\" asks for them.",
+      "leftRestrictedCalendars": "A restriction such as Screen Time blocks the calendars.",
+      "leftRestrictedReminders": "A restriction such as Screen Time blocks the reminders.",
+      "denied": "Access to {{what}} was not granted. You can allow it later for Aperio in the Settings app.",
+      "deniedAndroid": "Access to the calendars was not granted. You can choose \"Allow access…\" again.",
+      "deniedAndroidStart": "Access to the calendars was not granted. You can allow it later with \"Allow access…\" at \"{{name}}\" under Settings, Accounts.",
+      "badge": "No access",
+      "badgeCalendars": "Calendars without access",
+      "badgeReminders": "Reminders without access",
+      "allow": "Allow access…",
+      "allowFor": "Allow access for \"{{name}}\"…",
+      "alreadyAdded": "{{name}}, already added",
+      "alreadyAddedSaid": "\"{{name}}\" is already added.",
+      "dialogTitle": "Access for \"{{name}}\"",
+      "storesCalendars": "the calendars",
+      "storesReminders": "the reminders",
+      "storesBoth": "the calendars and reminders",
+      "settingsCalendars": "Aperio may not read this device's calendars. Open Settings and set \"Calendars\" to \"Full Access\" for Aperio.",
+      "settingsReminders": "Aperio may not read this device's reminders. Open Settings and set \"Reminders\" to \"Full Access\" for Aperio.",
+      "settingsBoth": "Aperio may not read this device's calendars and reminders. Open Settings and set both \"Calendars\" and \"Reminders\" to \"Full Access\" for Aperio.",
+      "settingsAndroid": "Aperio may not read this device's calendars. Open Settings, then under \"Permissions\" allow \"Calendar\" for Aperio.",
+      "openSettings": "Open Settings",
+      "restricted": "A restriction on this device, such as Screen Time or a device profile, forbids Aperio access to {{what}}. Only that restriction can change it.",
+      "close": "Close",
+      "stillMissing": "Access to {{what}} is still missing."
+    },
+    "appLock": {
+      "settingHeading": "App lock",
+      "settingLabel": "Require Face ID, Touch ID or device code on start",
+      "settingLabelAndroid": "Require fingerprint, face unlock or device code on start",
+      "settingHint": "Locks the app when it starts and after a minute in the background, using the device's own screen lock. This protects access to the app; the data on the device is not additionally encrypted. Stored on this device only.",
+      "settingUnavailable": "No device screen lock is set up. Set up a device code or biometrics in the system settings first.",
+      "settingFailed": "Authentication failed — the setting was not changed.",
+      "enabledAnnounce": "App lock on.",
+      "disabledAnnounce": "App lock off.",
+      "prompt": "Unlock Aperio",
+      "lockedTitle": "Aperio is locked",
+      "unlockButton": "Unlock",
+      "retryHint": "Not unlocked. The Unlock button tries again.",
+      "disabledLostEnrollment": "The device screen lock was removed — the app lock has been turned off."
+    },
+    "newTaskLabel": "New task",
+    "newTaskPlaceholder": "What needs doing?",
+    "add": "Add",
+    "save": "Save",
+    "cancel": "Cancel",
+    "back": "Back",
+    "complete": "Complete",
+    "reopen": "Reopen",
+    "rename": "Rename",
+    "delete": "Delete",
+    "taskHint": "Double-tap to edit. Swipe up or down for more actions.",
+    "eventHint": "Double-tap to edit. Swipe up or down for more actions.",
+    "viewEventHint": "Double-tap to view. Swipe up or down for more actions.",
+    "openHint": "Double-tap to open.",
+    "selectFieldHint": "Double-tap to choose.",
+    "taskProjectionHint": "Future occurrence of a repeating task. Double-tap to edit the task itself.",
+    "taskProjectionHintActions": "Future occurrence of a repeating task. Double-tap to edit the task itself. Swipe up or down for more actions.",
+    "loading": "Loading…",
+    "loadingLabel": "Loading tasks",
+    "empty": "No tasks yet. Add one above.",
+    "error": "Error: {{message}}",
+    "listsButtonLabel": "Task lists",
+    "editTaskLabel": "Edit task",
+    "taskMissing": "This task no longer exists.",
+    "newListLabel": "New list",
+    "newListPlaceholder": "List name",
+    "newListAccount": "Account for the new list",
+    "emptyNameHint": "Leave it empty to go back to the name at the provider.",
+    "noLists": "No task lists yet. Add one above.",
+    "manageList": "Manage list",
+    "manageMembersLabel": "Manage members",
+    "manageContactLists": "Address books",
+    "sectionsHeading": "Sections",
+    "edit": "Edit",
+    "colorLabelSuffix": ", colour {{name}}",
+    "visibilityRowHint": "Double-tap to show or hide. Swipe up or down for more actions.",
+    "accountSuffix": ", account {{name}}",
+    "groupExpanded": "{{name}} expanded.",
+    "groupCollapsed": "{{name}} collapsed.",
+    "groupHeaderHint": "Double-tap to expand or collapse.",
+    "expandedState": "expanded",
+    "collapsedState": "collapsed",
+    "invalidDateTime": "Please use YYYY-MM-DD for the date and HH:MM for the time.",
+    "invalidDate": "This date does not exist, so it does not limit the search. Please use YYYY-MM-DD.",
+    "eventsTitle": "Calendar",
+    "eventsButtonLabel": "Calendar",
+    "prevDay": "Previous day",
+    "nextDay": "Next day",
+    "today": "Today",
+    "jumpToDateAction": "Go to date",
+    "jumpToDateNative": "Jump to date",
+    "applyAction": "Apply",
+    "renameListLabel": "Rename list",
+    "calendarsButtonLabel": "Calendars",
+    "noCalendars": "No calendars yet. Add one above.",
+    "renameCalendarLabel": "Rename calendar",
+    "manageCalendar": "Manage",
+    "birthdayCalendarReminders": "Reminders",
+    "birthdayCalendarRemindersHint": "Default reminders for this birthday calendar — for example one week before at 9 AM. Birthdays are all-day: each reminder is a day (the birthday itself, days before or after) and a time. Without a time of its own, it rings at the day-start time.",
+    "duplicate": "Duplicate",
+    "addSubtask": "Add subtask",
+    "plan": "Plan",
+    "markImportant": "Mark as important",
+    "markNotImportant": "No longer important",
+    "moveCopy": "Move / copy",
+    "cyclePriority": "Change priority",
+    "toggleImportant": "Important on/off",
+    "subtaskRowHint": "Double tap to toggle done. More actions available.",
+    "noContacts": "No contacts yet.",
+    "contactHint": "Double-tap to edit. Swipe up or down to delete.",
+    "syncTitle": "Sync",
+    "syncRefreshHint": "Double tap to sync and refresh external data now.",
+    "syncNow": "Sync now",
+    "syncing": "Syncing …",
+    "syncDone": "Sync done: {{applied}} applied, {{pushed}} sent, {{fetched}} fetched.",
+    "syncSustainedFailure": "Sync has failed several times in a row. Check your sync target and connection; \"Sync now\" retries immediately.",
+    "oauthConnecting": "Signing in …",
+    "notificationPermission": {
+      "statusGranted": "Allowed. The phone shows Aperio's reminders; how they appear is up to its system settings.",
+      "statusAskable": "Not allowed yet. Without permission the phone shows none of Aperio's reminders.",
+      "statusBlocked": "Not allowed. The phone does not show Aperio's reminders, and only its system settings can allow them.",
+      "statusUnknown": "Aperio could not check whether it may show notifications.",
+      "allow": "Allow notifications",
+      "openSettings": "Open system settings",
+      "allowedDone": "Notifications allowed.",
+      "stillNotAllowed": "Notifications are still not allowed."
+    },
+    "spoken": {
+      "title": "Request to Siri",
+      "event": {
+        "unsure": "It is unclear whether the event \"{{title}}\" was created, because {{reason}}. Check the calendar before you create it again.",
+        "nowhere": "The event \"{{title}}\" was not created: Aperio cannot write to any of your calendars."
+      },
+      "task": {
+        "unsure": "It is unclear whether the task \"{{title}}\" was created, because {{reason}}. Check the list before you create it again.",
+        "nowhere": "The task \"{{title}}\" was not created: you have no task list yet."
+      }
+    },
+    "refreshErrors": {
+      "accessHint": "You can allow it in the accounts.",
+      "authHint": "The errors look like an authentication problem — re-enter the password via \"Reconnect\" on the accounts screen.",
+      "details": "Details are on the Sync screen.",
+      "openAccounts": "Open accounts"
+    }
+  },
+  "reminders": {
+    "silentLabel": "Silent reminders"
+  },
+  "cacheRefresh": {
+    "label": "External data",
+    "refreshNow": "Refresh external data"
+  },
+  "dialogs": {
+    "settings": {
+      "feedback": {
+        "logsNotAttached": "No logs are attached.",
+        "viewLogs_one": "Read the logs (1 line)",
+        "viewLogs_other": "Read the logs ({{count}} lines)",
+        "systemLabel": "Always goes along"
+      },
+      "general": {
+        "weekNumbersHintMobile": "When on, the calendar week shows above the week view and on the first day of each week in the month view and the agenda, and the screen reader hears it too; in the day view it hears it when you page into another week. Synced between your devices.",
+        "hapticsLabel": "Haptic feedback",
+        "hapticsHint": "A short vibration when an external-data refresh starts and finishes. Stored on this device only.",
+        "appBadgeLabel": "App icon badge",
+        "appBadgeHint": "Show a number on the app icon for today's open tasks plus events still ahead today. Stored on this device only; needs notification permission.",
+        "backgroundSyncHeading": "Background sync",
+        "backgroundSyncLabel": "Sync in the background",
+        "backgroundSyncHint": "Periodically sync calendars, tasks and contacts even when the app isn't open, so a peer's changes and new reminders arrive on time. Aperio asks for the refresh interval, at least 15 minutes; the system decides the exact timing (battery and network permitting), so it is not immediate. Stored on this device only.",
+        "timeStepHintMobile": "Which minutes the quick-minute button offers in the editors. The picker wheel itself always moves a minute at a time — the platform does not offer a step.",
+        "liveActivitiesLabel": "Live Activities for appointments",
+        "liveActivitiesHint": "From an appointment's last reminder until it ends: time, place and what comes next, on the lock screen and in the Dynamic Island. Not when the last reminder is more than two hours before the start. Stored on this device only.",
+        "liveActivitiesHintAndroid": "From an appointment's last reminder until it ends, an ongoing notification with its time, place and what comes next; on newer Android versions (16 QPR1 and later), shortly before the start, also in the status bar. That reminder becomes this notification. Not when the last reminder is more than two hours before the start. Stored on this device only.",
+        "liveActivitiesSystemOff": "Live Activities are turned off for Aperio in the iPhone settings.",
+        "liveActivitiesSystemOn": "Live Activities are on for Aperio.",
+        "liveActivitiesOpenSettings": "Live Activities settings",
+        "liveActivitiesPromotionOff": "Aperio may not promote its ongoing notification, so it does not show in the status bar. It still appears in the notification shade.",
+        "liveActivitiesPromotionOn": "Aperio may now promote its ongoing notification.",
+        "liveActivitiesPromotionOpen": "Promotion setting"
+      }
+    },
+    "eventGroup": {
+      "memberHint": "Opens this copy in the editor"
+    },
+    "reminders": {
+      "openHint": "Opens the linked item"
+    },
+    "search": {
+      "prompt": "Type above to search your events and tasks."
+    },
+    "quickTime": {
+      "short": "Minutes",
+      "open": "Pick minutes in steps of {{step}}",
+      "title": "Minutes past {{hour}}"
+    },
+    "readOnlyField": "{{label}}: {{value}}"
+  },
+  "sidebar": {
+    "localAccount": "On this device",
+    "deleteCalendar": "Delete calendar \"{{name}}\""
+  },
+  "widgets": {
+    "upcoming": {
+      "empty": "Nothing planned.",
+      "noTimed": "Nothing with a time.",
+      "stale": "No current data. Open Aperio.",
+      "allDay": "All day",
+      "today": "Today",
+      "runningUntil": "Running until {time}",
+      "kindEvent": "Event",
+      "kindTask": "Task"
+    },
+    "liveActivity": {
+      "begins": "Start",
+      "ends": "End",
+      "followUp": "Next: {title} at {time}",
+      "over": "Over",
+      "beginsAt": "Starts at {time}",
+      "runsUntil": "Runs until {time}"
+    }
+  },
+  "suggestions": {
+    "acceptHint": "Fills in everything but the day"
+  }
+}
