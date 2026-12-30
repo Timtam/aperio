@@ -7,7 +7,6 @@ import {
   errorWireText,
   eventWriteErrorMessage,
   eventWriteFailureReason,
-  eventWriteLeftover,
   eventWriteRefusal,
   landedOf,
   readFailureSentence,
@@ -628,15 +627,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     }
   });
 
-  it('keeps the leftover of an error from the phone (277)', () => {
-    for (const err of [
-      phoneError(Facts.partlySaved('assignees', Facts.busy())),
-      phoneError(Facts.createdMayStand('time')),
-    ]) {
-      expect(eventWriteLeftover(err), String(err)).not.toBeNull();
-    }
-  });
-
   it('says a busy provider after a landed request as the partly-saved sentence', () => {
     // With the part a known step writes.
     const busyAt = (step: string) => coreError(Facts.partlySaved(step, Facts.busy()));
@@ -675,11 +665,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       ),
     ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Server hat es abgelehnt (HTTP 400: bad)');
     const phone = phoneError(Facts.partlySaved('status', Facts.plain('auth', 'token refused')));
-    expect(eventWriteLeftover(phone)).toMatchObject({
-      leftover: 'partly-saved',
-      step: 'status',
-      cause: { class: 'auth', detail: 'token refused' },
-    });
     // The status step names no part: Todoist files a failed section move
     // under it while the status is still due (review round 2 of #309).
     expect(writeErrorMessage(phone, t)).toBe(
@@ -755,13 +740,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
   it('says a series that may stand, behind the wrapper too, and never as nothing written', () => {
     const phone = phoneError(Facts.createdMayStand('time', { invited: true }));
     const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
-    expect(eventWriteLeftover(phone)).toEqual({
-      leftover: 'created-may-stand',
-      invited: true,
-      why: 'time',
-      step: '',
-      cause: null,
-    });
     expect(eventWriteErrorMessage(phone, t)).toBe(
       'Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio ' +
         'konnte nicht alles davon wieder entfernen. Sie oder einzelne Termine daraus stehen dort ' +
@@ -851,14 +829,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
     );
   });
 
-  it('says a save made in part without "invited", and its clause fits any frame', () => {
-    const inPart = eventWriteLeftover(
-      coreError({ ...Facts.partlySaved('x', Facts.busy()), invited: true }),
-    );
-    expect(inPart?.invited).toBe(false);
-    expect(
-      eventWriteLeftover(coreError(Facts.createdMayStand('time', { invited: true })))?.invited,
-    ).toBe(true);
+  it('says a save made in part in a clause that fits any frame', () => {
     expect(eventWriteFailureReason(coreError(Facts.partlySaved('members', Facts.busy())), t)).toBe(
       'die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist',
     );

@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
 import { field, showEditor } from '../testing/eventDialog';
 import { aMonday, anEditor, stored, WEEKLY } from '../testing/eventForm';
+import { meetingDone, there, toMake } from '../testing/meetings';
 
 /**
  * "Meeting erzeugen" writes the link into the stored event while its editor stands open: the
@@ -20,29 +21,17 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 
 beforeEach(() => {
   h.invoke.mockReset().mockImplementation(async (command: string) => {
-    switch (command) {
-      case 'list_accounts':
-        return [
-          { id: 'vc', display_name: 'Meetings', is_videoconference: true, kind_short_name: 'Webex' },
-        ];
-      case 'inspect_event_meeting':
-        return { binding: null, of_series: false, meeting: null, account_id: null };
-      case 'attach_meeting':
-        return h.made;
-      case 'guest_offers':
-        return [];
-      default:
-        return null;
-    }
+    if (command === 'event_meeting') return { shown: toMake(), looks: false };
+    if (command === 'change_meeting') return h.made;
+    return null;
   });
 });
 afterEach(() => {
   document.body.innerHTML = '';
 });
 
-const made = (event: CalendarEvent) => ({ event, meeting: { id: 'm-1', join_url: 'https://x' } });
-const request = () =>
-  h.invoke.mock.calls.find(([name]) => name === 'attach_meeting')![1] as { request: unknown };
+const made = (event: CalendarEvent, ofSeries = false) =>
+  meetingDone('Meeting angelegt.', { event, was: event.id, of_series: ofSeries, shown: there() });
 
 it('puts the link into the fields', async () => {
   h.made = made({ ...EVENT, ...TEXTS });
@@ -72,20 +61,15 @@ it('keeps what was typed while the meeting was being made', async () => {
   expect(field('Ort').value).toBe('Raum 4');
 });
 
-it('makes it for the whole series, or for one date where its calendar keeps that apart', async () => {
+it('asks for as much of the series as is meant', async () => {
   const slot = '2026-11-30T08:00:00Z';
   const recurrence = { rrule: WEEKLY.rrule, exceptions: [] } as CalendarEvent['recurrence'];
   const series = { ...EVENT, id: 'series', recurrence };
   const on = stored(series, { slot, series, is_scope_asked: true });
-  h.made = made({ ...series, ...TEXTS });
-  for (const [scope, id] of [
-    ['series', 'series'],
-    ['occurrence', 'series::rid::2026-11-30T08:00:00Z'],
-  ] as const) {
-    h.invoke.mockClear();
-    await showEditor(anEditor(series, { on, form: { scope, repeat: WEEKLY } }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting erzeugen' }));
-    await waitFor(() => expect(request()).toMatchObject({ request: { event_id: id } }));
-    cleanup();
-  }
+  h.made = made({ ...series, ...TEXTS }, true);
+  await showEditor(anEditor(series, { on, form: { scope: 'series', repeat: WEEKLY } }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Meeting erzeugen' }));
+  await waitFor(() => expect(field('Ort').value).toBe(LINK));
+  const [, asked] = h.invoke.mock.calls.find(([name]) => name === 'change_meeting')!;
+  expect(asked).toMatchObject({ on: { event_id: 'series', slot, scope: 'series' } });
 });

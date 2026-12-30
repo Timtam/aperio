@@ -16,6 +16,7 @@ import type { CalendarEvent } from './types';
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 export type { MeetingAct } from './generated/MeetingAct';
+export type { MeetingChanged } from './generated/MeetingChanged';
 export type { MeetingShown } from './generated/MeetingShown';
 export type { MeetingToMake } from './generated/MeetingToMake';
 

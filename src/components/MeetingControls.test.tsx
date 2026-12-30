@@ -1,442 +1,304 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { meetingPlace } from '@aperio/shared';
+import type { EditScope, MeetingChanged, MeetingShown, Step } from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/types';
 import { ToastContext } from '../state/toastContext';
-import { MeetingControls } from './MeetingControls';
-import { Facts, coreError } from '../testing/coreErrors';
+import { anEvent } from '../testing/items';
+import { meetingDone, there, toMake } from '../testing/meetings';
+import { asks, words } from '../testing/removals';
 
-/**
- * Removing a meeting Aperio created deletes it at the provider too: the
- * button asks first, and nothing is removed before the answer (Toni,
- * 2026-11-30: "Meeting entfernen").
- */
+/** The meeting of an event in its editor. What is offered, asked and said is tested in
+ *  `host_core::event_meetings`. */
 
-const holdNext = vi.hoisted(() => ({ on: false }));
-const detach = vi.hoisted(() => ({
-  leftover: false,
-  /** The event as it stands after a removal in part. */
-  now: null as null | { id: string; description: string },
-  release: null as null | (() => void),
-  /** What was written to take the link away: the event first, then its copies. */
-  saved: [] as object[],
+const h = vi.hoisted(() => ({ invoke: vi.fn(), announced: [] as string[] }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (text: string) => void h.announced.push(text),
 }));
-/** The event has no meeting yet; `partly`: it gets one, but not its link. */
-const attach = vi.hoisted(() => ({
-  none: false,
-  partly: false,
-  /** Set: the provider takes its time, and answers when this is resolved. */
-  held: null as null | Promise<void>,
-}));
-/** Set: what the event has is known once this is resolved. */
-const inspect = vi.hoisted(() => ({ held: null as null | Promise<object> }));
-const { invokeMock } = vi.hoisted(() => ({
-  invokeMock: vi.fn((command: string, _payload?: unknown) => {
-    void _payload;
-    if (command === 'list_accounts') {
-      return Promise.resolve([
-        { id: 'webex-1', display_name: 'Meine Webex', is_videoconference: true, kind_short_name: 'Webex' },
-      ]);
-    }
-    if (command === 'inspect_event_meeting' && inspect.held) return inspect.held;
-    if (command === 'inspect_event_meeting' && attach.none) {
-      return Promise.resolve({ binding: null, of_series: false, meeting: null, account_id: null });
-    }
-    if (command === 'attach_meeting') {
-      const { held } = attach;
-      if (held) {
-        const event = { id: 'ev-1' };
-        const meeting = { id: 'm-1', join_url: 'https://example.webex.com/meet/m-1' };
-        return held.then(() => ({ event, meeting }));
-      }
-      attach.none = false;
-      return attach.partly
-        ? Promise.reject(coreError(Facts.partlySaved('', Facts.busy())))
-        : Promise.resolve({
-            event: { id: 'ev-1' },
-            meeting: { id: 'm-1', join_url: 'https://example.webex.com/meet/m-1' },
-          });
-    }
-    if (command === 'inspect_event_meeting') {
-      return Promise.resolve({
-        binding: {
-          event_id: 'ev-1',
-          account_id: 'webex-1',
-          meeting_id: 'm-1',
-          join_url: 'https://example.webex.com/meet/m-1',
-          created_at: '2026-11-30T09:00:00Z',
-        },
-        of_series: false,
-        meeting: null,
-        account_id: 'webex-1',
-      });
-    }
-    if (command === 'get_event_by_id') return Promise.resolve(detach.now);
-    if (command === 'detach_meeting') {
-      if (detach.release === null && detach.leftover === false && holdNext.on) {
-        holdNext.on = false;
-        return new Promise((resolve) => {
-          detach.release = () => resolve(detach.saved);
-        });
-      }
-      return detach.leftover
-        ? Promise.reject(coreError(Facts.partlySaved('', Facts.busy())))
-        : Promise.resolve(detach.saved);
-    }
-    return Promise.resolve(null);
-  }),
-}));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-const announce = vi.hoisted(() => vi.fn());
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
+import '../api/host';
+import { MeetingControls, type MeetingControlsProps } from './MeetingControls';
 
-const EVENT = {
-  id: 'ev-1',
-  calendar_id: 'cal-1',
-  title: 'Planning',
-  start: '2026-12-14T09:00:00.000Z',
-  end: '2026-12-14T10:00:00.000Z',
-  all_day: false,
-  attendees: [],
-} as unknown as CalendarEvent;
+type Changed = Step<MeetingChanged>;
+interface Host {
+  shown: MeetingShown | null;
+  looks?: boolean;
+  /** What the accounts know of it. */
+  found?: () => Promise<MeetingShown>;
+  change?: (payload: Asked) => Changed | Promise<Changed>;
+}
+interface Asked {
+  on: { event_id: string; scope: EditScope };
+  act: { does: string };
+  said: { answers: Record<string, string>; go: boolean };
+}
 
-/** The place of a meeting for `event`, opened as a whole. */
-const on = (event: CalendarEvent, scope: 'occurrence' | 'series' = 'series') =>
-  meetingPlace({ row: event, calendar: { stores_occurrence_exceptions: true }, scope });
+const answersOf = (host: Host) => (command: string, payload: unknown) => {
+  if (command === 'event_meeting') return { shown: host.shown, looks: host.looks ?? false };
+  if (command === 'look_for_meeting') return host.found?.();
+  if (command === 'change_meeting') return host.change?.(payload as Asked);
+  throw new Error(command);
+};
+const calls = (name: string) =>
+  h.invoke.mock.calls.filter(([command]) => command === name).map(([, it]) => it as Asked);
+/** An answer that comes when the test says so. */
+function late<T>() {
+  let come: (answer: T) => void = () => {};
+  const answer = new Promise<T>((resolve) => (come = resolve));
+  return { answer, come: (it: T) => act(async () => come(it)) };
+}
+const button = (name: string) => screen.getByRole('button', { name });
+const press = (name: string) => {
+  button(name).focus();
+  fireEvent.click(button(name));
+};
 
-const detached = () => invokeMock.mock.calls.filter((call) => call[0] === 'detach_meeting');
+const stored = (id = 'e1'): MeetingControlsProps['on'] => ({
+  opens: 'stored',
+  shown: anEvent({ id, title: 'Planung' }),
+  slot: null,
+  series: null,
+  is_scope_asked: false,
+  knows_private: true,
+});
 
 afterEach(() => {
-  document.body.innerHTML = '';
-  invokeMock.mockClear();
-  announce.mockClear();
-  attach.none = attach.partly = false;
-  attach.held = null;
-  inspect.held = null;
-  detach.leftover = false;
-  detach.now = null;
-  detach.release = null;
-  detach.saved = [];
-  holdNext.on = false;
+  h.invoke.mockReset();
+  h.announced.length = 0;
 });
 
-describe('MeetingControls → making a meeting', () => {
-  it.each([
-    ['Meeting erzeugen', false],
-    ['Persönlichen Raum verlinken', false],
-    // It stands without its link in the event: it is there to be removed.
-    ['Persönlichen Raum verlinken', true],
-  ])('offers to remove what "%s" made (in part: %s)', async (label, partly) => {
-    Object.assign(attach, { none: true, partly });
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    const make = await screen.findByRole('button', { name: label });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    make.focus();
-    fireEvent.click(make);
-    const remove = await screen.findByRole('button', { name: 'Meeting entfernen' });
-    await waitFor(() => expect(document.activeElement).toBe(remove));
-    expect(screen.queryByText(/nur zum Teil/) !== null).toBe(partly);
-  });
-});
-
-describe('MeetingControls → a second press', () => {
-  it('makes one meeting only, also before the button shows that it works', async () => {
-    let answer = () => {};
-    attach.none = true;
-    attach.held = new Promise((resolve) => (answer = resolve));
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    const make = await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    fireEvent.click(make);
-    // The button stays pressable for the keyboard while it works (aria-disabled).
-    fireEvent.click(make);
-    fireEvent.click(screen.getByRole('button', { name: 'Persönlichen Raum verlinken' }));
-    await act(async () => answer());
-    await screen.findByRole('button', { name: 'Meeting entfernen' });
-    const made = invokeMock.mock.calls.filter((call) => call[0] === 'attach_meeting');
-    expect(made).toHaveLength(1);
-  });
-});
-
-describe('MeetingControls → before it is known what the event has', () => {
-  const link = 'https://example.webex.com/meet/m-1';
-  const meeting = { id: 'm-1', join_url: link, invitees: [] };
-  const binding = { event_id: 'ev-1', account_id: 'webex-1', meeting_id: 'm-1', join_url: link };
-
-  it.each([
-    ['Meeting übernehmen', { binding: null, meeting, account_id: 'webex-1' }],
-    ['Meeting entfernen', { binding, meeting: null, account_id: 'webex-1' }],
-  ])('makes none, and moves the focus on to "%s"', async (then, known) => {
-    let answer: (known: object) => void = () => {};
-    inspect.held = new Promise((resolve) => (answer = resolve));
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    const make = await screen.findByRole('button', {
-      name: 'Meeting erzeugen',
-      description: /sieht noch nach, ob dieser Termin schon ein Meeting hat/,
-    });
-    expect(make.getAttribute('aria-disabled')).toBe('true');
-    make.focus();
-    fireEvent.click(make);
-    fireEvent.click(screen.getByRole('button', { name: 'Persönlichen Raum verlinken' }));
-    await act(async () => answer(known));
-    const now = await screen.findByRole('button', { name: then });
-    await waitFor(() => expect(document.activeElement).toBe(now));
-    expect(screen.queryByText(/sieht noch nach/)).toBeNull();
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'attach_meeting')).toBe(false);
-  });
-
-  it('offers one once that cannot be found out', async () => {
-    let fail = () => {};
-    inspect.held = new Promise((_, reject) => (fail = () => reject(new Error('no'))));
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    const make = await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    expect(make.getAttribute('aria-disabled')).toBe('true');
-    await act(async () => fail());
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-  });
-});
-
-describe('MeetingControls → an answer that comes late', () => {
-  it('shows a failure where the editor is closed by then', async () => {
-    let fail = (_: unknown) => {};
-    attach.none = true;
-    attach.held = new Promise((_, reject) => (fail = reject));
-    const showToast = vi.fn();
-    const view = render(
-      <ToastContext.Provider value={{ showToast, dismissToast: () => {} }}>
-        <MeetingControls place={on(EVENT)} onEventChanged={() => {}} />
-      </ToastContext.Provider>,
-    );
-    const make = await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    fireEvent.click(make);
-    view.unmount();
-    await act(async () => fail(coreError(Facts.busy())));
-    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
-    const [{ message, announced, durationMs }] = showToast.mock.calls[0];
-    // Said once, and there to be read until it is closed.
-    expect(announce.mock.calls.map((call) => call[0])).toEqual([message]);
-    expect({ announced, durationMs }).toEqual({ announced: true, durationMs: 0 });
-  });
-
-  it.each([
-    ['shows another event', true],
-    ['is closed', false],
-  ])('says the meeting, and writes nothing into an editor that %s', async (_, other) => {
-    let answer = () => {};
-    attach.none = true;
-    attach.held = new Promise((resolve) => (answer = resolve));
-    const changed = vi.fn();
-    const view = render(<MeetingControls place={on(EVENT)} onEventChanged={changed} />);
-    const make = await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    fireEvent.click(make);
-    const next = { ...EVENT, id: 'ev-2' };
-    if (other) view.rerender(<MeetingControls place={on(next)} onEventChanged={changed} />);
-    else view.unmount();
-    await act(async () => answer());
-    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    expect(changed).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Meeting entfernen' })).toBeNull();
-  });
-});
-
-describe('MeetingControls → an event that is still to be created', () => {
-  it('says why there is no meeting to make yet, and offers none', async () => {
-    const waiting = { ...EVENT, id: 'aperio-new-1', was: 'aperio-new-1' };
-    render(<MeetingControls place={on(waiting)} onEventChanged={() => {}} />);
-    await screen.findByText(/noch nicht beim Anbieter angekommen/);
-    expect(screen.queryByRole('button')).toBeNull();
-  });
-
-  it('offers one once it stands', async () => {
-    render(<MeetingControls place={on({ ...EVENT, was: 'aperio-new-1' })} onEventChanged={() => {}} />);
-    await screen.findByRole('button', { name: 'Meeting entfernen' });
-  });
-});
-
-describe('MeetingControls → removing a meeting asks first', () => {
-  it('asks before removing, and removes nothing on "Abbrechen"', async () => {
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    // Names the provider, and stays true for a personal room.
-    expect(dialog.textContent).toMatch(/löscht es bei Webex; ein persönlicher Raum bleibt bestehen/);
-    expect(detached()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(detached()).toHaveLength(0);
-  });
-
-  it('removes the meeting once the answer is yes', async () => {
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => expect(detached()).toHaveLength(1));
-    // The remove button is gone: the focus is on the create button that
-    // takes its place, not on the page.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
-    );
-  });
-
-  it('says it of a copy whose calendar gets the change later', async () => {
-    detach.saved = [EVENT, { ...EVENT, id: 'copy', calendar_id: 'cal-2', pending: 'not_sent' }];
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls[0][0]).toBe('Meeting entfernt. 1 warten.');
-  });
-
-  it('lands on the create button too when the meeting went but the link stayed', async () => {
-    // Removed in part (decision 277): the remove button goes all the same.
-    detach.leftover = true;
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => expect(detached()).toHaveLength(1));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
-    );
-  });
-
-  it('hands over the event as it stands when only another one kept the link', async () => {
-    // The editor would show, and save again, a link that is gone.
-    detach.leftover = true;
-    detach.now = { id: 'ev-1', description: '' };
-    const changed = vi.fn();
-    render(<MeetingControls place={on(EVENT)} onEventChanged={changed} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => expect(changed).toHaveBeenCalledWith(detach.now, false));
-    await screen.findByText(/nur zum Teil/);
-  });
-
-  it('leaves the focus where the person moved it while the provider answered', async () => {
-    holdNext.on = true;
-    render(
-      <>
-        <MeetingControls place={on(EVENT)} onEventChanged={() => {}} />
-        <textarea aria-label="Beschreibung" />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => expect(detach.release).not.toBeNull());
-    const description = screen.getByRole('textbox', { name: 'Beschreibung' });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    description.focus();
-    await act(async () => detach.release?.());
-    await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(document.activeElement).toBe(description);
-  });
-
-  it('no longer warns in a sentence before the button', async () => {
-    render(<MeetingControls place={on(EVENT)} onEventChanged={() => {}} />);
-    await screen.findByRole('button', { name: 'Meeting entfernen' });
-    expect(document.body.textContent).toMatch(/Für diesen Termin wurde ein Meeting angelegt\./);
-    expect(document.body.textContent).not.toMatch(/Beim Entfernen/);
-  });
-});
-
-describe('MeetingControls → one date of a series', () => {
-  const slot = '2026-12-21T09:00:00.000Z';
-  const DATE = { ...EVENT, id: `ev-1@${slot}`, series_id: 'ev-1', occurrence_start: slot };
-  const link = 'https://example.webex.com/meet/m-1';
-  const bound = (event_id: string) => ({
-    event_id,
-    account_id: 'webex-1',
-    meeting_id: 'm-1',
-    join_url: link,
-    created_at: '2026-11-30T09:00:00Z',
-  });
-  const nothing = { binding: null, of_series: false, meeting: null, account_id: null };
-  const asked = (command: string) =>
-    invokeMock.mock.calls.filter((call) => call[0] === command).map((call) => call[1]);
-  const remove = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    const text = dialog.textContent;
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    return text;
+async function show(host: Host, more: Partial<MeetingControlsProps> = {}) {
+  h.invoke.mockImplementation(async (command, payload) => answersOf(host)(command, payload));
+  const onLinked = vi.fn();
+  const showToast = vi.fn();
+  /** What the person answers. */
+  const answer = vi.fn(async (): Promise<string | null> => 'yes');
+  const begin = () => ({ ask: answer, done: () => {} });
+  const page = (props: Partial<MeetingControlsProps>) => (
+    <ToastContext.Provider value={{ showToast, dismissToast: () => {} }}>
+      <MeetingControls on={stored()} scope="series" begin={begin} onLinked={onLinked} {...props} />
+      <input aria-label="Titel" />
+    </ToastContext.Provider>
+  );
+  const { rerender, unmount } = render(page(more));
+  await act(async () => {});
+  return {
+    onLinked,
+    showToast,
+    answer,
+    unmount,
+    becomes: (props: Partial<MeetingControlsProps>) =>
+      act(async () => rerender(page({ ...more, ...props }))),
   };
+}
 
-  it('makes the meeting for that date alone, and says so before', async () => {
-    attach.none = true;
-    render(<MeetingControls place={on(DATE, 'occurrence')} onEventChanged={() => {}} />);
-    await screen.findByText(/nur für diesen Termin der Serie/);
-    const make = screen.getByRole('button', { name: 'Meeting erzeugen' });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    fireEvent.click(make);
-    await screen.findByRole('button', { name: 'Meeting entfernen' });
-    expect(asked('attach_meeting')).toMatchObject([
-      { request: { event_id: 'ev-1::rid::2026-12-21T09:00:00Z', calendar_id: 'cal-1' } },
+describe('making a meeting', () => {
+  it('hands on the event with its link, says so, and goes on at what is there then', async () => {
+    const event = anEvent({ location: 'https://x/m-1' });
+    const made = meetingDone('Meeting angelegt.', { event, shown: there() });
+    const { onLinked, showToast } = await show({ shown: toMake(), change: () => made });
+    press('Meeting erzeugen');
+    await waitFor(() => expect(button('Meeting entfernen')).toHaveFocus());
+    expect(calls('change_meeting')).toEqual([
+      {
+        on: { event_id: 'e1', calendar_id: event.calendar_id, slot: null, scope: 'series' },
+        act: { does: 'make', account_id: 'vc', room: false, language: 'de' },
+        said: { answers: {}, go: false },
+        language: 'de',
+      },
     ]);
+    expect(onLinked.mock.calls).toEqual([[event, false]]);
+    expect(h.announced).toEqual(['Meeting angelegt.']);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Meeting erzeugen' })).toBeNull();
   });
 
-  it("asks for the whole series before the series' meeting goes", async () => {
-    inspect.held = Promise.resolve({ ...nothing, binding: bound('ev-1'), of_series: true });
-    detach.saved = [{ id: 'ev-1::rid::2026-12-21T09:00:00Z' }, { id: 'ev-1' }];
-    const changed = vi.fn();
-    render(<MeetingControls place={on(DATE, 'occurrence')} onEventChanged={changed} />);
-    expect(await remove()).toMatch(/Serie/);
-    await waitFor(() => expect(changed).toHaveBeenCalledWith(detach.saved[0], true));
+  it('takes the account, the room and the language chosen', async () => {
+    const accounts = [
+      { id: 'vc', name: 'Webex' },
+      { id: 'work', name: 'Arbeit' },
+    ];
+    await show({ shown: toMake({ accounts }), change: () => meetingDone('Verlinkt.') });
+    const choose = (name: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    choose('Konto für das Meeting', 'work');
+    choose('Sprache der Einladung', 'en');
+    press('Persönlichen Raum verlinken');
+    await waitFor(() => expect(calls('change_meeting')).toHaveLength(1));
+    const does = { does: 'make', account_id: 'work', room: true, language: 'en' };
+    expect(calls('change_meeting')[0].act).toEqual(does);
   });
 
-  it('reads the series where a date nobody changed is not to be read', async () => {
-    inspect.held = Promise.resolve({ ...nothing, binding: bound('ev-1'), of_series: true });
-    detach.leftover = true;
-    render(<MeetingControls place={on(DATE, 'occurrence')} onEventChanged={() => {}} />);
-    await remove();
-    await waitFor(() =>
-      expect(asked('get_event_by_id')).toMatchObject([
-        { id: 'ev-1::rid::2026-12-21T09:00:00Z' },
-        { id: 'ev-1' },
-      ]),
-    );
+  it('happens once, however often the button is pressed, and keeps the focus on it', async () => {
+    const { answer, come } = late<Changed>();
+    await show({ shown: toMake(), change: () => answer });
+    press('Meeting erzeugen');
+    fireEvent.click(button('Meeting erzeugen'));
+    await act(async () => {});
+    expect(button('Meeting erzeugen')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Meeting erzeugen')).toHaveFocus();
+    fireEvent.click(button('Persönlichen Raum verlinken'));
+    await come(meetingDone('Meeting angelegt.', { shown: there() }));
+    expect(calls('change_meeting')).toHaveLength(1);
   });
 
-  it('offers none where the date is to be saved as an event of its own first', async () => {
-    attach.none = true;
-    const place = meetingPlace({ row: DATE, calendar: {}, scope: 'occurrence' });
-    render(<MeetingControls place={place} onEventChanged={() => {}} />);
-    await screen.findByText(/eigener Termin/);
+  it('waits until it is known whether there is one already', async () => {
+    const { answer, come } = late<MeetingShown>();
+    const [waits] = words('Aperio sieht nach, ob es schon ein Meeting gibt.');
+    await show({ shown: toMake({ waits }), looks: true, found: () => answer });
+    expect(button('Meeting erzeugen')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Meeting erzeugen')).toHaveAccessibleDescription(/^Aperio sieht nach/);
+    press('Meeting erzeugen');
+    expect(calls('change_meeting')).toEqual([]);
+    await come(toMake());
+    expect(button('Meeting erzeugen')).not.toHaveAttribute('aria-disabled');
+    // It is the same button: nobody who waited on it is thrown off.
+    expect(button('Meeting erzeugen')).toHaveFocus();
+  });
+
+  it('says why it cannot be made yet, and offers none', async () => {
+    const [why] = words('Speichere den Termin zuerst.');
+    await show({ shown: { is: 'not_yet', why } }, { on: { ...stored(), opens: 'new' } as never });
+    expect(screen.getByText('Speichere den Termin zuerst.').tabIndex).toBe(0);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(calls('event_meeting')).toEqual([{ on: null, language: 'de' }]);
+  });
+
+  it('is not there at all where no account makes any', async () => {
+    await show({ shown: null });
     expect(screen.queryByRole('button')).toBeNull();
   });
+});
 
-  it("puts the focus on that sentence once the series' meeting is gone", async () => {
-    const place = meetingPlace({ row: DATE, calendar: {}, scope: 'occurrence' });
-    render(<MeetingControls place={place} onEventChanged={() => {}} />);
-    await remove();
-    const note = await screen.findByText(/eigener Termin/);
-    await waitFor(() => expect(document.activeElement).toBe(note));
+describe('what went wrong with a meeting', () => {
+  const failed = (more: Partial<MeetingChanged> = {}) =>
+    meetingDone('Das Meeting konnte nicht bearbeitet werden: kaputt', {
+      stands: 'nothing',
+      ...more,
+    });
+
+  it('is said and shown, until it is tried again', async () => {
+    const { answer, come } = late<Changed>();
+    const change = vi.fn<[Asked], Changed | Promise<Changed>>();
+    change.mockReturnValueOnce(failed()).mockReturnValueOnce(answer);
+    const { showToast } = await show({ shown: toMake(), change });
+    press('Meeting erzeugen');
+    const line = 'Das Meeting konnte nicht bearbeitet werden: kaputt';
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(h.announced).toEqual([line]);
+    expect(showToast).not.toHaveBeenCalled();
+    press('Meeting erzeugen');
+    await act(async () => {});
+    expect(screen.queryByText(line)).toBeNull();
+    await come(meetingDone('Meeting angelegt.', { shown: there() }));
+    expect(button('Meeting entfernen')).toHaveFocus();
   });
 
-  it('looks again where the scope was switched while the provider answered', async () => {
-    let answer = () => {};
-    attach.none = true;
-    attach.held = new Promise((resolve) => (answer = resolve));
-    const changed = vi.fn();
-    const view = render(<MeetingControls place={on(DATE)} onEventChanged={changed} />);
-    const make = await screen.findByRole('button', { name: 'Meeting erzeugen' });
-    await waitFor(() => expect(make.getAttribute('aria-disabled')).toBeNull());
-    fireEvent.click(make);
-    view.rerender(<MeetingControls place={on(DATE, 'occurrence')} onEventChanged={changed} />);
-    await waitFor(() => expect(asked('inspect_event_meeting')).toHaveLength(2));
-    inspect.held = Promise.resolve({ ...nothing, binding: bound('ev-1'), of_series: true });
-    await act(async () => answer());
-    // The editor still holds what was saved, and the date shown has the series' meeting now.
-    await screen.findByText(/ganze Serie/);
-    expect(changed).toHaveBeenCalledTimes(1);
-    expect(asked('inspect_event_meeting')).toHaveLength(3);
+  it('is a message of its own once the editor is closed', async () => {
+    const { answer, come } = late<Changed>();
+    const { unmount, showToast } = await show({ shown: toMake(), change: () => answer });
+    press('Meeting erzeugen');
+    unmount();
+    await come(failed());
+    const [message] = h.announced;
+    expect(message).toMatch(/^Das Meeting konnte nicht/);
+    expect(showToast.mock.calls).toEqual([[{ message, announced: true, durationMs: 0 }]]);
+  });
+
+  it('is never shown at another event', async () => {
+    const { answer, come } = late<Changed>();
+    const { becomes, showToast } = await show({ shown: toMake(), change: () => answer });
+    press('Meeting erzeugen');
+    await becomes({ on: stored('e2') });
+    await come(failed({ shown: there() }));
+    expect(screen.queryByText(/^Das Meeting konnte nicht/)).toBeNull();
+    expect(button('Meeting erzeugen')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('removing a meeting', () => {
+  const REMOVED = meetingDone('Meeting entfernt.', { shown: toMake() });
+  const asksOnce = ({ said }: Asked): Changed =>
+    said.go
+      ? REMOVED
+      : { ...asks('sure', 'Meeting entfernen?', { yes: '!Entfernen' }), then: { in_steps: false } };
+
+  it('is asked about first, and nothing happens without a yes', async () => {
+    const { answer } = await show({ shown: there(), change: asksOnce });
+    answer.mockResolvedValueOnce(null);
+    press('Meeting entfernen');
+    await act(async () => {});
+    expect(calls('change_meeting').map(({ said }) => said.go)).toEqual([false]);
+    expect(h.announced).toEqual([]);
+    expect(button('Meeting entfernen')).not.toHaveAttribute('aria-disabled');
+
+    press('Meeting entfernen');
+    await waitFor(() => expect(button('Meeting erzeugen')).toHaveFocus());
+    expect(calls('change_meeting').at(-1)!.said).toEqual({ answers: { sure: 'yes' }, go: true });
+    expect(h.announced).toEqual(['Meeting entfernt.']);
+  });
+
+  it('leaves the focus where the person moved it meanwhile', async () => {
+    const { answer, come } = late<Changed>();
+    await show({
+      shown: there(),
+      change: (asked) => (asked.said.go ? answer : asksOnce(asked)),
+    });
+    press('Meeting entfernen');
+    await act(async () => {});
+    screen.getByLabelText('Titel').focus();
+    await come(REMOVED);
+    expect(button('Meeting erzeugen')).toBeInTheDocument();
+    expect(screen.getByLabelText('Titel')).toHaveFocus();
+  });
+});
+
+describe('a meeting that is on the event already', () => {
+  it('names who is invited there, and can be taken over', async () => {
+    const [label, one] = words('Beim Anbieter eingeladen').concat(words('Ana'));
+    const take = { does: 'take_over', account_id: 'vc', meeting: { id: 'm-1' } } as never;
+    const [over] = words('Meeting übernehmen');
+    const shown = there('Nicht von Aperio.', {
+      invited: { label, lines: [one] },
+      act: take,
+      label: over,
+    });
+    const change = () => meetingDone('Meeting übernommen.', { shown: there() });
+    await show({ shown, change });
+    expect(screen.getByText('Ana').tabIndex).toBe(0);
+    press('Meeting übernehmen');
+    await waitFor(() => expect(button('Meeting entfernen')).toHaveFocus());
+    expect(calls('change_meeting')[0].act).toEqual(take);
+  });
+
+  it('is looked for again where another part of the series is meant', async () => {
+    const { answer, come } = late<Changed>();
+    const host: Host = { shown: toMake(), change: () => answer };
+    const { becomes, onLinked } = await show(host, { scope: 'occurrence' });
+    press('Meeting erzeugen');
+    await becomes({ scope: 'series' });
+    host.shown = there('Für die ganze Serie wurde ein Meeting angelegt.');
+    // That of the one date is not the series'.
+    const event = anEvent();
+    await come(meetingDone('Meeting angelegt.', { event, shown: there('Nur für diesen.') }));
+    expect(await screen.findByText(/^Für die ganze Serie/)).toBeInTheDocument();
+    expect(calls('event_meeting').map(({ on }) => on.scope)).toEqual([
+      'occurrence',
+      'series',
+      'series',
+    ]);
+    expect(onLinked).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows what was looked for last, whatever comes later', async () => {
+    const { answer, come } = late<MeetingShown>();
+    const host: Host = { shown: toMake(), looks: true, found: () => answer };
+    const { becomes } = await show(host);
+    Object.assign(host, { looks: false, shown: there('Das der zweiten.') });
+    await becomes({ on: stored('e2') });
+    await come(there('Das der ersten.'));
+    expect(screen.getByText('Das der zweiten.')).toBeInTheDocument();
+    expect(screen.queryByText('Das der ersten.')).toBeNull();
   });
 });
