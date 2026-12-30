@@ -309,7 +309,7 @@ function EventFormDialog({
       const { said, stands, answer } = told;
       // One of a file that may stand is not offered again by its list.
       if (item && (stands !== 'nothing' || answer?.may_stand)) {
-        onImported?.(stands === 'nothing' ? 'in_part' : 'whole');
+        onImported?.(answer?.may_stand ? 'in_part' : 'whole');
       }
       if (stands === 'nothing') {
         setError(said);
@@ -610,8 +610,12 @@ function EventFormDialog({
                 // The file says what is saved, and the dialog that sends it takes the place of
                 // this one.
                 const later = open.changed().sends_later;
-                if (later) setError(words(later));
-                else void askForInvitation(event);
+                if (later) {
+                  const why = words(later);
+                  // The line is read only where it changes.
+                  if (why === error) announce(why);
+                  else setError(why);
+                } else void askForInvitation(event);
               }}
             >
               {t('dialogs.sendInvitation.menu')}

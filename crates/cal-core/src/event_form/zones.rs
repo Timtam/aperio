@@ -310,7 +310,9 @@ impl<'a> Form<'a> {
         }
         let Some(changed) = change.decided(&said.answers) else {
             let keep = key("dialogs.seriesTimeZone.question.keep");
-            return Err(Halt::Ask(last(change.question().or_leave(keep))));
+            let question = change.question().or_leave(keep);
+            let question = question.left_with(self.unchanged_words(edge));
+            return Err(Halt::Ask(last(question)));
         };
         let next = self.answered(next, &change, changed);
         let words = self.picked_words(edge, &chosen, &next, Some(&change));

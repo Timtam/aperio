@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use host_core::event_reminders::EventRemindersRepo;
 
 use super::events::{create, in_june};
+use super::pending::spoken;
 use super::*;
 
 fn agreed(answers: &[(&str, &str)]) -> Value {
@@ -135,6 +136,34 @@ fn an_occurrence_asks_how_much_of_its_series_is_meant() {
     let mut row = next_day(&series);
     row["scope"] = json!("occurrence");
     assert_eq!(open(&host, row, &[])["step"], "done");
+}
+
+#[test]
+fn a_series_that_cannot_be_read_leaves_the_choice() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let mut own = create(&host, new_event(&calendar, "Standup"));
+    let id = cal_core::override_id("nobody", instant(&own["start"]));
+    let renamed = "UPDATE events SET id = ?1 WHERE id = ?2";
+    let was = own["id"].as_str().unwrap();
+    let renamed = host.db.with_conn(|c| c.execute(renamed, [&*id, was]));
+    assert_eq!(renamed.unwrap(), 1);
+    own["id"] = json!(id);
+    let first = open(&host, of(&own), &[]);
+    let again = open(&host, of(&own), &[("scope", "series")]);
+    assert_eq!(
+        (&again["step"], &again["id"]),
+        (&json!("ask"), &first["id"])
+    );
+    assert_eq!(again["choices"], first["choices"]);
+    let why = "Die Serie „Standup\" konnte nicht geladen werden.";
+    assert!(spoken(&again["text"]).starts_with(why), "{again}");
+    let one = open(&host, of(&own), &[("scope", "occurrence")]);
+    assert_eq!(one["form"]["title"], "Standup");
+    // Whoever chose it elsewhere is told.
+    let mut row = of(&own);
+    row["scope"] = json!("series");
+    assert_eq!(open(&host, row, &[])["step"], "refused");
 }
 
 #[test]

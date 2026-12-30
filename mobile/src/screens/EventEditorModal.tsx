@@ -346,7 +346,7 @@ function EventForm({
       const { said, stands, answer } = told;
       // One of a file that may stand is not offered again by its list.
       if (importedFrom && (stands !== 'nothing' || answer?.may_stand)) {
-        const came = stands === 'nothing' ? 'in_part' : 'whole';
+        const came = answer?.may_stand ? 'in_part' : 'whole';
         markImportedFromEditor(importedFrom.list, importedFrom.index, came);
       }
       if (stands === 'nothing') {

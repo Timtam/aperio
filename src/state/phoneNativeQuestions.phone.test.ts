@@ -127,6 +127,20 @@ describe('a question of the core', () => {
     expect(await taken).toBe('keep');
   });
 
+  it('has two long answers in reversed on Android, which stacks the last one on top', async () => {
+    const long = { rule: 'Montag, wie die Regel sagt', now: 'Dienstag, wie der Beginn' };
+    const both = Object.values(long);
+    for (const [n, os] of (['ios', 'android'] as const).entries()) {
+      platform.OS = os;
+      const taken = ask(long);
+      await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(n + 1));
+      const answers = os === 'ios' ? both : [...both].reverse();
+      expect(buttons(n).map((b) => b.text)).toEqual(['Abbrechen', ...answers]);
+      press(n, long.rule);
+      expect(await taken).toBe('rule');
+    }
+  });
+
   it.each(['ios', 'android'] as const)(
     'is left with the button the core names, also where it is only read (%s)',
     async (os) => {

@@ -465,7 +465,8 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       if (opens === null) return false;
       const isStillOnTop = stackRef.current.at(-1) === under;
       if ('why' in opens) {
-        const title = t('dialogs.event.editTitle');
+        const isStored = open.opens === 'row';
+        const title = t(isStored ? 'dialogs.event.editTitle' : 'dialogs.event.newTitle');
         push({ kind: 'notice', title, sentence: opens.why });
         return false;
       }

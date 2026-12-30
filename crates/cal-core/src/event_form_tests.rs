@@ -3,6 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::message::spoken::say;
 use crate::question::Answers;
+use crate::typed_times::TypedTime;
 use crate::Reminder;
 
 #[path = "event_form/series_tests.rs"]
@@ -475,16 +476,7 @@ mod an_event_that_is_only_read {
 
     #[test]
     fn is_a_files_one_until_its_calendar_is_known_to_take_it() {
-        let item = json!({
-            "uid": "u", "title": "Tagung", "description": null, "location": null,
-            "start": "2027-01-11T08:00:00Z", "end": "2027-01-11T09:00:00Z", "all_day": false,
-            "recurrence": { "rrule": "FREQ=WEEKLY;BYDAY=MO", "exceptions": [] },
-            "tzid": BERLIN, "end_tzid": BERLIN, "reminders": [],
-            "attendees": ["kim@example.com", "robin@example.com"],
-            "organizer": "robin@example.com",
-        });
-        let item = serde_json::from_value(item).expect("an event of a file");
-        let given = given(EventFormOn::File { item });
+        let given = of_file(Some("robin@example.com"), Some("FREQ=WEEKLY;BYDAY=MO"));
         let form = opened(&given, EditScope::Series);
         assert!(event_form_shown(&form, &given).is_to_read);
         assert_eq!(read(&form, &given).as_deref(), Some("jeden Montag"));
@@ -503,6 +495,67 @@ mod an_event_that_is_only_read {
         let theirs = changed(&typed, EventFormChange::Becomes { to }, &given);
         assert_eq!(theirs.title, "Tagung", "it is what the file says again");
         assert_eq!(theirs.attendees.len(), 2);
+        let once = of_file(Some("robin@example.com"), None);
+        let form = opened(&once, EditScope::Series);
+        assert_eq!(read(&form, &once).as_deref(), Some("Keine"));
+    }
+}
+
+/// From Monday, 11 January 2027 on.
+fn of_file(organizer: Option<&str>, rrule: Option<&str>) -> EventFormGiven {
+    let item = json!({
+        "uid": "u", "title": "Tagung", "description": null, "location": null,
+        "start": "2027-01-11T08:00:00Z", "end": "2027-01-11T09:00:00Z", "all_day": false,
+        "recurrence": rrule.map(|rrule| json!({ "rrule": rrule, "exceptions": [] })),
+        "tzid": BERLIN, "end_tzid": BERLIN, "reminders": [],
+        "attendees": ["kim@example.com", "robin@example.com"], "organizer": organizer,
+    });
+    let item = serde_json::from_value(item).expect("an event of a file");
+    given(EventFormOn::File { item })
+}
+
+mod an_event_of_a_file {
+    use super::*;
+
+    #[test]
+    fn keeps_the_guests_you_changed_in_every_calendar_that_takes_it_alike() {
+        let given = of_file(None, None);
+        let form = opened(&given, EditScope::Series);
+        let mine = ["kim@example.com", "ada@example.com"];
+        let to = mine.map(String::from).to_vec();
+        let form = changed(&form, EventFormChange::Guests { to }, &given);
+        let into = |form: &EventForm, calendar: &str, taken: ImportedAs| {
+            let to = calendar.into();
+            let form = changed(form, EventFormChange::Calendar { to }, &given);
+            assert_eq!(form.becomes, None, "not known there yet");
+            changed(&form, EventFormChange::Becomes { to: taken }, &given)
+        };
+        let there = into(&form, "work", ImportedAs::New);
+        assert_eq!(there.attendees, mine);
+        let aside = into(&there, "plain", ImportedAs::SetAside);
+        assert_eq!(aside.attendees, [""; 0]);
+        let to = vec!["ada@example.com".into()];
+        let aside = changed(&aside, EventFormChange::Guests { to }, &given);
+        let aside = into(&aside, "home", ImportedAs::SetAside);
+        assert_eq!(aside.attendees, ["ada@example.com"]);
+        let back = into(&aside, "work", ImportedAs::New);
+        assert_eq!(back.attendees, ["kim@example.com", "robin@example.com"]);
+    }
+
+    #[test]
+    fn says_its_rule_where_the_fields_cannot() {
+        let last_workday = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1";
+        let beyond = |rrule: &str| {
+            let given = of_file(None, Some(rrule));
+            match event_form_shown(&opened(&given, EditScope::Series), &given).repeat {
+                RepeatFieldShown::Fields { beyond, .. } => beyond,
+                other => panic!("{other:?}"),
+            }
+        };
+        let note = beyond(last_workday).expect("the fields name the last Monday");
+        assert_eq!(german(&note.label.into()), "Genaue Wiederholung");
+        assert_ne!(german(&note.text), "");
+        assert_eq!(beyond("FREQ=WEEKLY;BYDAY=MO;UNTIL=20270201T080000Z"), None);
     }
 }
 
@@ -796,10 +849,9 @@ mod an_earlier_event {
         assert_eq!(form.calendar_id, "work");
         assert_eq!(fields(&form), "2026-12-31 09:00 – 2026-12-31 11:30");
         assert_eq!(form.location, "Raum 3");
-        assert_eq!(
-            form.description, "Wie immer",
-            "no signature of the other calendar"
-        );
+        assert!(form.description.starts_with("Wie immer"));
+        let signature = signature_in(&form.description);
+        assert_eq!(signature.as_deref(), Some("Ada Lovelace, Analyse"));
         assert_eq!(form.reminders, [placed(45, true)]);
         assert!(!form.notify, "nobody decided to write to them");
         let rule = form.repeat.rrule.as_deref();
@@ -847,6 +899,24 @@ mod an_earlier_event {
         let days = filled.form.times.days().unwrap();
         assert_eq!(days, [day("2026-12-31"), day("2027-01-02")]);
         assert_eq!(filled.form.reminders_from, RemindersFrom::Calendar);
+    }
+
+    #[test]
+    fn of_whole_days_ends_as_shown_once_it_has_times_again() {
+        let on_utc = EventFormGiven {
+            device: Some("UTC".into()),
+            ..given(EventFormOn::New)
+        };
+        let days = event(json!({
+            "calendar_id": "plain", "all_day": true, "tzid": null, "end_tzid": null,
+            "start": "2026-11-02T00:00:00Z", "end": "2026-11-05T00:00:00Z",
+        }));
+        let filled = event_form_filled(&new(&on_utc), &days, false, &on_utc);
+        let timed = changed(&filled.form, EventFormChange::AllDay { to: false }, &on_utc);
+        let [_, end] = timed.times.moments(false, crate::Zone::UTC);
+        let TypedTime { date, time, .. } = &timed.times.end;
+        assert_eq!(end, Some(at(&format!("{date}T{time}:00Z"))));
+        assert_eq!(date, "2027-01-02");
     }
 }
 
@@ -905,5 +975,40 @@ mod its_guests {
         let agreed = event_form_with(&form, to(), &given, &answers("sure", "yes"));
         let Step::Done(agreed) = agreed else { panic!() };
         assert_eq!(agreed.form.way, Some(InvitationWay::File));
+    }
+
+    #[test]
+    fn are_invited_as_you_chose_in_every_calendar_that_can() {
+        let mut given = given(EventFormOn::New);
+        given.calendars.push(FormCalendar {
+            supports_scheduling: true,
+            invites_by_file: true,
+            ..calendar("exchange", "Büro")
+        });
+        given.calendars.push(FormCalendar {
+            supports_scheduling: true,
+            ..calendar("shared", "Team")
+        });
+        let into = |form: &EventForm, id: &str| {
+            let to = EventFormChange::Calendar { to: id.into() };
+            turn(form, to, &given)
+        };
+        let chosen = |form: &EventForm| {
+            let ways = event_form_shown(form, &given).ways;
+            ways.iter().find(|way| way.is_chosen).map(|way| way.way)
+        };
+        let form = into(&new(&given), "work").form;
+        let to = InvitationWay::File;
+        let form = changed(
+            &guests(&form, &given).form,
+            EventFormChange::Way { to },
+            &given,
+        );
+        let there = into(&form, "exchange");
+        assert_eq!(chosen(&there.form), Some(InvitationWay::File));
+        let there = into(&there.form, "shared");
+        assert_eq!(chosen(&there.form), None, "there is nothing to choose");
+        let back = into(&there.form, "work");
+        assert_eq!(chosen(&back.form), Some(InvitationWay::File));
     }
 }

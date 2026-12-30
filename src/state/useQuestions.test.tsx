@@ -40,6 +40,20 @@ describe('the questions of a view', () => {
     expect(begin()).not.toBeNull();
   });
 
+  it('are read out again where the same one is asked again', async () => {
+    show();
+    const asker = begin()!;
+    void asker.ask(SURE);
+    const first = await screen.findByRole('dialog');
+    let again: Promise<string | null>;
+    act(() => void (again = asker.ask(asks('sure', 'Das ging nicht. Löschen?', { yes: '!Löschen' }))));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).not.toBe(first);
+    expect(dialog).toHaveAccessibleDescription('Das ging nicht. Löschen?');
+    fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));
+    expect(await again!).toBe('yes');
+  });
+
   it('leave those of a later run alone', async () => {
     show();
     const first = begin();

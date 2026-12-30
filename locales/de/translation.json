@@ -2525,6 +2525,7 @@
         "editsSeries": "Bearbeitungen wirken sich auf die gesamte Serie aus.",
         "storedLabel": "Gespeicherte Wiederholung",
         "movedLabel": "Wiederholung ab hier",
+        "exactLabel": "Genaue Wiederholung",
         "cannotMove": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu, oder bearbeite nur diesen Termin.",
         "cannotMoveSeries": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu.",
         "ruleEnds": "{{rule}}.",

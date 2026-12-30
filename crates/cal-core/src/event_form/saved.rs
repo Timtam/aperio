@@ -46,6 +46,14 @@ pub fn event_form_changed(
     opened: &EventForm,
     given: &EventFormGiven,
 ) -> FormChanged {
+    // Another scope alone is nothing to save: its fields are those of that part.
+    let opened = &match form.scope == opened.scope {
+        true => opened.clone(),
+        false => {
+            let held = opened;
+            Form { held, given }.in_scope(form.scope).0
+        }
+    };
     let is_changed = form != opened;
     let way = |held| Form { held, given }.inviting(|inviting| inviting.way());
     // What the file says.
@@ -233,7 +241,7 @@ impl Form<'_> {
         match not_kept {
             None => {
                 let keep = key("dialogs.seriesTimeZone.question.keep");
-                question = question.or(DaysKept::ZoneStays.choice(keep));
+                question.choices.insert(0, DaysKept::ZoneStays.choice(keep));
             }
             Some(why) => {
                 let zone = pending.ask.from_tzid.as_deref();
@@ -280,6 +288,7 @@ impl Form<'_> {
             }],
             then: None,
             leave: Some(Box::new(text("no").into())),
+            left: None,
             leaves_first: false,
         }))
     }
