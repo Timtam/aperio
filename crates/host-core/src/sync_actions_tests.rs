@@ -309,8 +309,8 @@ fn a_server_is_shown_with_its_fingerprint() {
 async fn a_server_that_does_not_answer_is_no_question() {
     let device = Device::new();
     let values = json!({
-        "host": "127.0.0.1", "port": 1, "username": "alice", "auth_method": "password",
-        "password": "hunter2", "remote_root": "/dataset",
+        "host": "127.0.0.1", "port": 1, "user": "alice", "auth_method": "password",
+        "password": "hunter2", "path": "/dataset",
     });
     let place = SyncPlace::New {
         adapter_kind: "sftp".into(),
@@ -460,8 +460,8 @@ async fn the_sync_ends_after_a_question() {
     assert!(!device.is_syncing());
 
     let values = json!({
-        "host": "nas", "port": 22, "username": "alice", "auth_method": "password",
-        "password": "hunter2", "remote_root": "/dataset",
+        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
+        "password": "hunter2", "path": "/dataset",
     });
     let sftp = device.adds("sftp", values).unwrap();
     crate::sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
@@ -476,8 +476,8 @@ async fn the_sync_ends_after_a_question() {
 async fn a_server_is_forgotten_after_a_question() {
     let device = &Device::new();
     let values = json!({
-        "host": "nas", "port": 22, "username": "alice", "auth_method": "password",
-        "password": "hunter2", "remote_root": "/dataset",
+        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
+        "password": "hunter2", "path": "/dataset",
     });
     let sftp = &device.adds("sftp", values).unwrap();
     let forgets = |said: Said| async move { sync_of(device).forget_server(&sftp.id, &said) };

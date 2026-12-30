@@ -14,8 +14,8 @@ use crate::sync_standing::tests as standing;
 /// A server as its form describes it.
 fn server() -> serde_json::Value {
     json!({
-        "host": "nas", "port": 22, "username": "alice", "auth_method": "password",
-        "password": "hunter2", "remote_root": "/dataset",
+        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
+        "password": "hunter2", "path": "/dataset",
     })
 }
 

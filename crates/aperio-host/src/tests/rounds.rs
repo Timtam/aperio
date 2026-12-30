@@ -160,10 +160,8 @@ fn the_interval_set_here_is_measured_anew() {
 
 /// Why its rounds ran, the first of them first.
 fn triggers(device: &Device) -> Vec<String> {
-    let log = device.log();
-    let rows = log.as_array().unwrap().iter().rev();
-    rows.map(|row| row["trigger"].as_str().unwrap().to_string())
-        .collect()
+    let rows = device.log().into_iter().rev();
+    rows.map(|row| row.trigger).collect()
 }
 
 /// A phone's app comes and goes: each stay begins with a round, and what is changed is
@@ -174,7 +172,7 @@ fn a_phone_syncs_while_somebody_has_it_in_front() {
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     // The place was chosen before: it asks for a round of its own.
     a.round().unwrap();
-    a.ask("clear_sync_log", json!({})).unwrap();
+    agreeing(&a, "clear_sync_log", json!({}));
     a.host.host.run_by_itself(false);
     let after = |wanted: &[&str]| {
         within(Duration::from_secs(30), || {

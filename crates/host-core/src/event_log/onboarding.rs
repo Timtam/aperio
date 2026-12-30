@@ -8,24 +8,22 @@
 //! [device boots, has zero or some local data]
 //!         │
 //!         ▼
-//! preview_sync_target_values(kind, values)
+//! preview
 //!         │
-//!         ├── empty remote ─────► adopt_local_dataset_values
+//!         ├── empty remote ─────► adopt_local
 //!         │                       (push our state up — we become
 //!         │                        device 1 of N)
 //!         │
-//!         └── existing remote ──► accept_remote_dataset_values
-//!                                 ("Datensatz übernehmen"; the wizards offer
-//!                                  only this — adopting an existing remote
-//!                                  would delete its logs)
+//!         └── existing remote ──► accept_remote
+//!                                 (offered is only this: adopting an
+//!                                  existing remote would delete its logs)
 //! ```
 //!
 //! The [`OnboardingService`] keeps the adapter-agnostic logic in one
-//! place; the host's calls are a thin wiring around it. Tests can drive the
-//! service against a fake `SyncAdapter`.
+//! place. Tests can drive the service against a fake `SyncAdapter`.
 //!
-//! The passphrase of an encrypted dataset, the accounts that need a sign-in here and
-//! missing plugins are the caller's to ask about ([`crate::sync_target`]).
+//! What is asked before, and the accounts that need a sign-in here, are the caller's to
+//! see to ([`crate::sync_actions`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

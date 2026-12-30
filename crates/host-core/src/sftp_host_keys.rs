@@ -12,7 +12,7 @@
 //! receives the pinned fingerprint via init_config) — the host
 //! no longer implements `HostKeyVerifier`. What stays here is
 //! the pin store: peek (for the adapter-build paths' pinned
-//! lookup), record (for `trust_sftp_host_key`'s user-confirmed
+//! lookup), record (for `SyncHost::trust_host_key`'s user-confirmed
 //! acceptance), and forget (for the "Vergessen" button).
 //!
 //! Shared crate (host-core) so the desktop commands and the
@@ -84,7 +84,7 @@ impl UserPrefsHostKeyVerifier {
     }
 
     /// Persist the fingerprint as the user-confirmed pin for
-    /// `host_port`. Called only from `trust_sftp_host_key` —
+    /// `host_port`. Called only from `SyncHost::trust_host_key` —
     /// pinning is always an explicit user gesture (§19.5).
     pub fn record(&self, host_port: &str, fingerprint: &str) {
         let repo = UserPrefsRepo::new(&self.db);
