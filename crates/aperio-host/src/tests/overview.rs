@@ -193,7 +193,7 @@ impl TasksFeature for Says {
 fn who_you_are_in_every_list_is_known_from_the_start() {
     let (_dir, host) = open_host();
     let list = |id: &str| json!({ "id": id, "name": id, "read_only": false });
-    for (account, own) in [("acc-a", "A5"), ("acc-b", "B2")] {
+    for (account, own) in [("acc-a", "Z5"), ("acc-b", "B2")] {
         tasks::serve(&host, account, "vikunja", &[], Arc::new(Says(account)));
         let lists = json!([list("shared"), list(own)]);
         let lists: Vec<TaskList> = serde_json::from_value(lists).unwrap();
@@ -212,21 +212,21 @@ fn who_you_are_in_every_list_is_known_from_the_start() {
     assert!(within(long, || people().len() == 3));
     for serves in ["acc-a", "acc-b"] {
         host.registry.note_task_list_route("shared", serves);
-        let expected = ["A5 acc-a", "B2 acc-b", &format!("shared {serves}")];
-        assert_eq!(people(), expected);
+        let shared = format!("shared {serves}");
+        assert_eq!(people(), ["B2 acc-b", "Z5 acc-a", &shared]);
     }
 
     // At another account now, the editor is the first to hear of it.
-    host.registry.note_task_list_route("A5", "acc-a");
+    host.registry.note_task_list_route("Z5", "acc-a");
     let other = json!({ "id": "9", "name": "9", "email": null });
     let other: TaskUser = serde_json::from_value(other).unwrap();
     host.cache.note_person("acc-a", Some(&other)).unwrap();
     let opened = || {
-        let me = host.ask("task_current_user", json!({ "list_id": "A5" }));
+        let me = host.ask("task_current_user", json!({ "list_id": "Z5" }));
         assert_eq!(me.unwrap()["id"], "acc-a");
-        // What the views asked behind their answers is told of the first list.
+        // What the views asked behind their answers is told of the first list by its id.
         let told = host.told("cache_updated").into_iter();
-        let here = told.filter(|of| of["container_id"] == "A5");
+        let here = told.filter(|of| of["container_id"] == "Z5");
         here.map(|of| of["scope"].clone()).collect::<Vec<_>>()
     };
     assert_eq!(opened(), ["tasks"]);
