@@ -156,14 +156,10 @@ export default function ContactEditorModal({
   // A read-only address book (e.g. a directory / GAL): the contact is only read.
   const book = lists.find((l) => l.id === (original ?? form).list_id);
   const viewOnly = editing && (book?.read_only ?? false);
+  /** There is nothing to edit before it has come. A blank form would save as another one. */
+  const isAwaited = editing && original == null;
 
   const save = useCallback(async () => {
-    if (editing && original == null) {
-      // The contact never loaded (a missed directory hit) — refuse to save
-      // (it would otherwise fall through to a junk create).
-      showSaid(setError, t('dialogs.contact.loadFailed'));
-      return;
-    }
     const asker = begin();
     if (asker === null) return;
     setBusy(true);
@@ -179,7 +175,7 @@ export default function ContactEditorModal({
       AccessibilityInfo.announceForAccessibility(told.said);
       navigation.goBack();
     }
-  }, [begin, editing, form, navigation, original, photoChange, saveForm, showNotice, t]);
+  }, [begin, form, navigation, original, photoChange, saveForm, showNotice]);
 
   const removePhoto = () => {
     // One that was only chosen is not at the provider yet.
@@ -240,11 +236,11 @@ export default function ContactEditorModal({
 
   // Save in the header, always on screen: below the fold, with the keyboard
   // open, VoiceOver did not scroll down to it (useActionHeader). Not for a
-  // contact shown read-only.
+  // contact shown read-only, nor before there is one.
   const saveFromHeader = useCallback(() => void save(), [save]);
   useActionHeader(
     navigation,
-    notice == null && !viewOnly
+    notice == null && !viewOnly && !isAwaited
       ? { label: t('mobile.save'), onPress: saveFromHeader, disabled: busy }
       : null,
   );
@@ -264,6 +260,14 @@ export default function ContactEditorModal({
       {error}
     </Text>
   );
+  if (isAwaited) {
+    return (
+      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        {errorLine || <Text style={styles.hint}>{t('mobile.loading')}</Text>}
+      </FormScrollView>
+    );
+  }
+
   const picture = photo != null && (
     <Image
       source={{ uri: `data:${photo.content_type};base64,${photo.data}` }}
@@ -298,7 +302,7 @@ export default function ContactEditorModal({
 
       <Field
         label={t('dialogs.contact.displayNameLabel')}
-        hint={t('dialogs.contact.displayNameAutoHint')}
+        hint={form.is_group ? undefined : t('dialogs.contact.displayNameAutoHint')}
       >
         <TextInput
           style={styles.input}

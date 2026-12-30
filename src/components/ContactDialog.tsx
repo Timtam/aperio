@@ -104,11 +104,12 @@ export function ContactDialog({
   // EWS Global Address List). The dialog stays open so the user
   // can read every field, but inputs are disabled and the Save /
   // Delete buttons go away. The Cancel button morphs into a
-  // Close-only action to match.
+  // Close-only action to match. So does one of a book nobody listed: what
+  // the search found there cannot be written to either.
   const viewOnly = useMemo(() => {
     if (!contact) return false;
     const list = contactLists.find((l) => l.id === contact.list_id);
-    return list?.read_only ?? false;
+    return list?.read_only ?? contactLists.length > 0;
   }, [contact, contactLists]);
 
   const [form, setForm] = useState<ContactForm>(() => newContactForm(''));
@@ -435,9 +436,11 @@ export function ContactDialog({
               required
               readOnly={viewOnly}
             />
-            <span className="form__hint">
-              {t('dialogs.contact.displayNameAutoHint')}
-            </span>
+            {!form.is_group && (
+              <span className="form__hint">
+                {t('dialogs.contact.displayNameAutoHint')}
+              </span>
+            )}
           </label>
 
           {!form.is_group && (
