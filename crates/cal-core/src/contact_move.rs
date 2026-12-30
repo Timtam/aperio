@@ -7,7 +7,7 @@ use crate::contact_limits::{ContactLoss, ContactPart};
 use crate::message::{key, Message, Sentence, Slot};
 use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 use crate::question::{Agree, Ahead, Question};
-use crate::{Contact, OriginalDeletion};
+use crate::{has_no_year, Contact, OriginalDeletion};
 
 fn said(word: &str) -> Sentence {
     key(format!("dialogs.contact.move.{word}"))
@@ -46,7 +46,10 @@ fn lost(loss: &ContactLoss) -> Sentence {
         day.filter(|_| loss.part == ContactPart::Anniversary)
     };
     let values = match loss.values.as_slice() {
-        [value] => day(value).map(|date| Slot::Date { date }),
+        [value] => day(value).map(|day| match has_no_year(day) {
+            true => Slot::Day { day },
+            false => Slot::Date { date: day },
+        }),
         _ => None,
     };
     let values = values.unwrap_or_else(|| loss.values.join("; ").into());
@@ -122,6 +125,14 @@ mod tests {
              Das geht beim Verschieben verloren. Trotzdem verschieben?"
         );
         assert_eq!(say("de", &question.choices[0].label), "Verschieben");
+    }
+
+    #[test]
+    fn an_anniversary_nobody_knows_the_year_of_is_named_without_one() {
+        let losses = [loss(ContactPart::Anniversary, &["1604-05-04"])];
+        let question = ask_losses("Ada", "Arbeit", &losses).unwrap();
+        let text = say("de", &question.text);
+        assert!(text.contains("Jahrestag: 4. Mai. Das"), "{text}");
     }
 
     fn moved(deletion: Option<OriginalDeletion>, members: Option<serde_json::Value>) -> String {
