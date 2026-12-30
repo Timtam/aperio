@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  dateInput,
-  defaultNewEventTimes,
-  nextHalfHour,
-  timeInput,
-  type EventTimes,
-} from '@aperio/shared';
-
-const timed = (
-  startDate: string,
-  startTime: string,
-  endDate: string,
-  endTime: string,
-): EventTimes => ({ startDate, startTime, endDate, endTime, allDay: false });
+import { dateInput, defaultNewEventTimes, nextHalfHour, timeInput } from '@aperio/shared';
 
 describe('nextHalfHour', () => {
   it('rounds up to the next :30 within the hour', () => {

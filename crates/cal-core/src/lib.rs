@@ -270,13 +270,13 @@ pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{collapse_event_groups, CollapsedRow, FoldableEvent};
 pub use event_local_reminders::EventLocalReminders;
 pub use event_zone_form::{
-    choose_event_zone, device_default_zone, event_zone_form, event_zone_view, event_zones_to_save,
-    keep_rule_zone, open_event_zones, switch_event_zones, DeviceDefault, EdgeClock, EdgeMove,
-    EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneAnswer,
-    EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm, EventZoneInstants,
-    EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation, EventZoneState,
-    EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChosen,
-    ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
+    choose_event_zone, device_default_zone, event_zone_view, event_zones_to_save, keep_rule_zone,
+    open_event_zones, switch_event_zones, DeviceDefault, EdgeClock, EdgeMove, EdgeMoves, EdgePick,
+    EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneCalendar, EventZoneDevice,
+    EventZoneEditor, EventZoneForm, EventZoneInstants, EventZoneNow, EventZoneOpened,
+    EventZoneSituation, EventZoneState, EventZoneView, KeepMode, OpenedRule, PickedZone,
+    RepeatClock, SavedZones, ZoneAsk, ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind,
+    ZoneSaveRefusal, ZoneSwitched, ZoneWait,
 };
 #[cfg(feature = "zones")]
 pub use expansion::{
