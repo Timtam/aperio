@@ -218,11 +218,15 @@ fn no_manifest_in_this_repo_is_unaccounted_for() {
 
     // Named rather than counted: the number of crates is exactly what the
     // extraction changes, so a floor would fail on a correct tree.
-    for dir in ["adapter-local", "adapter-device-calendar"] {
+    for dir in [
+        "adapter-local",
+        "adapter-device-calendar",
+        "adapter-caldav-plugin",
+    ] {
         assert!(
             in_tree.iter().any(|(name, _)| name == dir),
             "{dir} was not found under {} — the walk is probably wrong (found: {:?})",
-            crates.display(),
+            tree::root().display(),
             in_tree.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         );
     }
