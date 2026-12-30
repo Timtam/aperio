@@ -42,6 +42,12 @@ describe('a question of the core', () => {
     expect(screen.getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
   });
 
+  it('starts on the button that changes nothing where the core says so', () => {
+    const more = { leave: words('Zeitzone nicht ändern'), leaves_first: true };
+    show({ rule: 'Jeden Montag', now: 'Jeden Dienstag' }, more);
+    expect(screen.getByRole('button', { name: 'Zeitzone nicht ändern' })).toHaveFocus();
+  });
+
   it('answers with the choice taken, and with none on Cancel and Escape', () => {
     const onAnswer = show({ yes: '!Löschen' });
     fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));

@@ -46,7 +46,8 @@ import type { DayStartRing } from "./DayStartRing";
 import type { Earlier } from "./Earlier";
 import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
-import type { EventLocalReminders } from "./EventLocalReminders";
+import type { EventEditor } from "./EventEditor";
+import type { EventInEditor } from "./EventInEditor";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRemoval } from "./EventRemoval";
@@ -56,7 +57,7 @@ import type { EventToAdd } from "./EventToAdd";
 import type { EventToBring } from "./EventToBring";
 import type { EventToColour } from "./EventToColour";
 import type { EventToDrop } from "./EventToDrop";
-import type { EventToSave } from "./EventToSave";
+import type { EventToOpen } from "./EventToOpen";
 import type { EventsImported } from "./EventsImported";
 import type { EventsToImport } from "./EventsToImport";
 import type { FamilyMove } from "./FamilyMove";
@@ -69,6 +70,7 @@ import type { FileOpened } from "./FileOpened";
 import type { Grouping } from "./Grouping";
 import type { GroupingOf } from "./GroupingOf";
 import type { GuestAnswer } from "./GuestAnswer";
+import type { GuestOffer } from "./GuestOffer";
 import type { HostDetails } from "./HostDetails";
 import type { ImportFormat } from "./ImportFormat";
 import type { ImportedEvent } from "./ImportedEvent";
@@ -238,9 +240,10 @@ found_contacts: CallShape<{ query: string, language: string, }, Array<ShownBook>
  */
 get_contacts: CallShape<{ list_id: string, }, Array<Contact>>, 
 /**
- * The contacts that match, asked of every account that has some.
+ * The contacts to invite that match what is `typed`, asked of every account that has
+ * some.
  */
-search_contacts: CallShape<{ query: string, }, Array<Contact>>, 
+guest_offers: CallShape<{ typed: string, guests: Array<string>, }, Array<GuestOffer>>, 
 /**
  * Save a contact as its editor has it, or create one. A book without a name of
  * its own is called by its name in `lang`.
@@ -356,6 +359,16 @@ device_calendar_access: CallShape<Record<symbol, never>, OsAccessReport>,
  */
 request_device_calendar_access: CallShape<{ events: boolean, reminders: boolean, }, boolean>, 
 /**
+ * Open the editor of an event, a new one or one that is there: what comes back is the
+ * question how much of a series is meant, or the form filled out.
+ */
+open_event: CallShape<{ open: EventToOpen, said: Said, device?: string | null, language: string, }, Step<EventEditor>>, 
+/**
+ * Save the form of an editor, a new event or a change of one: what comes back is the
+ * question before it, or what became of it.
+ */
+save_event: CallShape<{ save: EventInEditor, said: Said, language: string, }, Step<EventSaved>>, 
+/**
  * The group of an event, and what else its day shows, of every calendar.
  */
 grouping: CallShape<{ event: GroupingOf, language: string, device?: string | null, }, Grouping>, 
@@ -415,11 +428,6 @@ add_event: CallShape<{ event: EventToAdd, }, Outcome>,
  */
 bring_event: CallShape<{ event: EventToBring, said: Said, }, Step<EventBrought>>, 
 /**
- * Save what an editor holds, a new event or a change of one: what comes back is the
- * question before it, or what became of it.
- */
-save_event: CallShape<{ event: EventToSave, said: Said, }, Step<EventSaved>>, 
-/**
  * Let the other copies of an appointment follow a change of one of them: what comes
  * back is the question before it, or what became of it, and what to go on with.
  */
@@ -461,10 +469,6 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  * be deleted here.
  */
 adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
-/**
- * The reminders Aperio keeps to itself, one entry per event that has some.
- */
-list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, 
 /**
  * The files this build can import, named in `lang`.
  */
@@ -701,7 +705,7 @@ reminder_overview: CallShape<{ with_past: boolean, }, ReminderOverview>,
  * What a tap on the notification of a reminder, or its row in the list, opens.
  * `device` is the zone of this device, for the days of a series.
  */
-tap_opens: CallShape<{ tap: Tap, device?: string | null, }, TapOpens>, 
+tap_opens: CallShape<{ tap: Tap, }, TapOpens>, 
 /**
  * Remember which of them were shown, so that none rings again.
  */

@@ -95,6 +95,7 @@
   "locale-keys|locales/de/translation.json|dialogs.sendInvitation.sharedCancel",
   "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.mark.keepsZone",
   "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.mark.keepsZoneUtc",
+  "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.offsetSign.plus",
   "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.question.asNow",
   "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.question.asRule",
   "locale-keys|locales/de/translation.json|dialogs.seriesTimeZone.question.asRuleEarlier_one",

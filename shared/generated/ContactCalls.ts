@@ -6,6 +6,7 @@ import type { ContactListRow } from "./ContactListRow";
 import type { ContactPhoto } from "./ContactPhoto";
 import type { ContactToSave } from "./ContactToSave";
 import type { ContactsSyncStatus } from "./ContactsSyncStatus";
+import type { GuestOffer } from "./GuestOffer";
 import type { Said } from "./Said";
 import type { ShownBook } from "./ShownBook";
 import type { Step } from "./Step";
@@ -31,9 +32,10 @@ found_contacts: CallShape<{ query: string, language: string, }, Array<ShownBook>
  */
 get_contacts: CallShape<{ list_id: string, }, Array<Contact>>, 
 /**
- * The contacts that match, asked of every account that has some.
+ * The contacts to invite that match what is `typed`, asked of every account that has
+ * some.
  */
-search_contacts: CallShape<{ query: string, }, Array<Contact>>, 
+guest_offers: CallShape<{ typed: string, guests: Array<string>, }, Array<GuestOffer>>, 
 /**
  * Save a contact as its editor has it, or create one. A book without a name of
  * its own is called by its name in `lang`.

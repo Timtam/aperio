@@ -25,6 +25,12 @@ const h = vi.hoisted(() => ({
   isAsking: false,
 }));
 vi.mock('react-native', () => ({ Alert: { alert: h.alert } }));
+const translated = vi.hoisted(() => {
+  const words = { t: (key: string) => key, i18n: { language: 'de' } };
+  return { useTranslation: () => words };
+});
+vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
+vi.mock('../../mobile/node_modules/react-i18next', () => translated);
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({ whenAlertCanShow: async () => {} }));
 vi.mock('../../mobile/src/state/askQuestion', () => ({
   beginQuestions: (): Asker | null =>
