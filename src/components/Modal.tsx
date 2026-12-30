@@ -12,6 +12,8 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { dialogOf, isUnderADialog, topDialog } from '../a11y/openDialog';
+
 /**
  * Accessible modal dialog.
  *
@@ -157,14 +159,13 @@ export function Modal({
       // this cleanup runs, a synthetic one did not.)
       if (dialog?.isConnected) return;
       const target = previouslyFocused.current;
-      if (!target) return;
       // Defer past the current React commit so the caller's `inert`
       // cleanup has time to flush.
       queueMicrotask(() => {
         // The next dialog has opened over the target meanwhile and has the focus.
-        const next = document.activeElement?.closest('[role="dialog"][aria-modal="true"]');
-        if (next && !next.contains(target)) return;
-        target.focus({ preventScroll: true });
+        if (target && isUnderADialog(target)) return;
+        if (target?.isConnected) target.focus({ preventScroll: true });
+        else landBehind();
       });
     };
   }, [isOpen, initialFocusRef, returnFocusRef]);
@@ -255,9 +256,7 @@ export function Modal({
       // one, so without this a window switch during its wait pulled focus to
       // this dialog's close button behind it, where Escape closed both
       // mid-send. That dialog's own net looks after it.
-      if (active instanceof HTMLElement && active.closest('[role="dialog"][aria-modal="true"]')) {
-        return;
-      }
+      if (dialogOf(active)) return;
       const focusables = getFocusables(d);
       // The header close button is present but in a busy dialog, whose
       // sentence is its stop.
@@ -320,6 +319,24 @@ export function Modal({
     </div>,
     portalTarget,
   );
+}
+
+/**
+ * What a dialog was opened from has gone while it was open. Where another dialog stands behind
+ * it, one goes on in there: on the page's body a screen reader has nothing to read, and Escape
+ * reaches nobody. Two frames later, so that whoever knows a better place comes first.
+ */
+function landBehind(): void {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      const behind = topDialog();
+      const body = behind?.querySelector<HTMLElement>('.modal__body') ?? behind;
+      const next = body && getFocusables(body)[0];
+      (next ?? behind)?.focus({ preventScroll: true });
+    });
+  });
 }
 
 /**
