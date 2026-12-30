@@ -29,6 +29,7 @@ adapter-dropbox-plugin = { path = "../../adapters/dropbox/adapter-dropbox-plugin
 adapter-webex-plugin = { path = "../../adapters/webex/adapter-webex-plugin", optional = true }
 
 [dev-dependencies]
+adapter-checks.workspace = true
 # The credential-layer tests assert what the SHIPPED manifests imply about
 # keychain slots, which is host-core's derivation, not this crate's.
 host-core.workspace = true

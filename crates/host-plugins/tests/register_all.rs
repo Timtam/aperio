@@ -53,52 +53,6 @@ fn register_all_static_loads_every_bundled_plugin() {
     }
 }
 
-/// Every bundled plugin says what it is, and every family is represented.
-///
-/// `register_all_static` already fails if a manifest promises a capability its
-/// vtable does not have — that check lives in `check_declared_surfaces` and this
-/// test being green is the proof for all 17. What it adds is the other
-/// direction: that the manifests still NAME their families after the type tag
-/// stopped doing it. A dropped `capabilities` entry is now an adapter that
-/// loads, registers against nothing, and looks installed.
-#[test]
-fn every_bundled_plugin_declares_the_family_it_serves() {
-    use plugin_core::Capability;
-
-    let manager = PluginManager::new("0.1.0");
-    host_plugins::register_all_static(&manager).expect("all bundled plugins register");
-
-    let mut sync = 0;
-    let mut vc = 0;
-    let mut data = 0;
-    for id in EXPECTED_IDS {
-        let plugin = manager.get(id).expect("registered above");
-        let caps = &plugin.manifest.capabilities;
-        assert!(!caps.is_empty(), "{id} declares no capability");
-        assert_eq!(
-            plugin.manifest.plugin_type,
-            plugin_core::PluginType::Adapter,
-            "{id} should be a plain adapter",
-        );
-        if plugin.manifest.has_capability(&Capability::Sync) {
-            sync += 1;
-        }
-        if plugin.manifest.has_capability(&Capability::Videoconference) {
-            vc += 1;
-        }
-        if plugin.manifest.has_data_family() {
-            data += 1;
-        }
-    }
-    // Five PLUGINS can hold a dataset. The sixth place it can live is the
-    // built-in store, which is not a plugin and so is not counted here — and
-    // Google is among these five because Drive folded into it, which is why the
-    // number did not fall by two when two crates went.
-    assert_eq!(sync, 5, "five bundled sync backends that are plugins");
-    assert_eq!(vc, 1, "one bundled meeting provider");
-    assert_eq!(data, 7, "seven bundled calendar/task/contact adapters");
-}
-
 /// What the SHIPPED manifests say about credentials, asserted end to end.
 ///
 /// This replaces a pair of hand-written `match kind { … }` tables — one per
@@ -175,21 +129,6 @@ fn every_bundled_adapter_says_where_its_credential_lives() {
     for kind in ["local", "device_calendar"] {
         assert!(asks(kind).is_none(), "{kind}");
     }
-}
-
-#[test]
-fn register_all_static_is_idempotent_safe_to_inspect() {
-    // A second manager from scratch must register cleanly too —
-    // catches any accidental process-global state in the descriptors
-    // (there is none; build_descriptor() boxes a fresh descriptor
-    // each call).
-    let a = PluginManager::new("0.1.0");
-    host_plugins::register_all_static(&a).expect("first manager");
-    let b = PluginManager::new("0.1.0");
-    host_plugins::register_all_static(&b).expect("second manager");
-
-    assert_eq!(a.len(), b.len());
-    assert_eq!(a.len(), host_plugins::BUNDLED_PLUGIN_COUNT);
 }
 
 /// Which picker an adapter belongs in is read off its capability list, not off

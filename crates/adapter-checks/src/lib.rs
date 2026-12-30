@@ -3,7 +3,7 @@
 //! An adapter's plugin crate runs all of it with one line in `tests/aperio.rs`:
 //!
 //! ```ignore
-//! adapter_checks::every_check!(adapter_vikunja_plugin);
+//! adapter_checks::every_check!(adapter_vikunja_plugin, kinds: ["vikunja"]);
 //! ```
 //!
 //! An app runs [`together`] over the adapters it takes: each is sound on its own, but only the
@@ -18,13 +18,18 @@ use plugin_core::{Capability, PluginType};
 
 mod sources;
 
-pub use sources::{catches_its_panics, hands_over_what_it_does, names_only_the_sdk};
+pub use sources::{
+    catches_its_panics, hands_over_what_it_does, names_only_the_sdk, names_what_it_lists,
+};
 
-/// Writes one test for each check. `slow_enough: "why"` stands for an adapter that declares no
-/// gap between its calls, and says why it needs none.
+/// Writes one test for each check. `kinds` are those accounts name: the adapter's own first,
+/// then the ones it adopts. They stand here a second time on purpose: a kind is stored with
+/// every account and travels between devices, so a new spelling is no rename but an account
+/// without its adapter. `slow_enough: "why"` stands for an adapter that declares no gap between
+/// its calls, and says why it needs none.
 #[macro_export]
 macro_rules! every_check {
-    ($plugin:ident $(, slow_enough: $why:literal)? $(,)?) => {
+    ($plugin:ident, kinds: [$($kind:literal),+] $(, slow_enough: $why:literal)? $(,)?) => {
         #[test]
         fn it_is_taken_in() {
             $crate::is_taken_in($plugin::linked);
@@ -33,6 +38,16 @@ macro_rules! every_check {
         #[test]
         fn its_exports_are_those_its_manifest_speaks_of() {
             $crate::exports_what_it_says(&$plugin::linked());
+        }
+
+        #[test]
+        fn it_answers_to_the_kinds_accounts_have() {
+            $crate::answers_to(&$plugin::linked(), &[$($kind),+]);
+        }
+
+        #[test]
+        fn what_it_lists_has_names() {
+            $crate::names_what_it_lists(&$plugin::linked(), env!("CARGO_MANIFEST_DIR"));
         }
 
         #[test]
@@ -146,6 +161,14 @@ pub fn exports_what_it_says(plugin: &LinkedPlugin) {
             "{what} — the manifest says {says}, `declare_linked!` says {has}",
         );
     }
+}
+
+/// The adapter's own kind is the first of `kinds`, and it adopts the rest.
+pub fn answers_to(plugin: &LinkedPlugin, kinds: &[&str]) {
+    let manifest = manifest_of(plugin);
+    let own = manifest.adapter_kind.iter();
+    let says: Vec<_> = own.chain(&manifest.adopts_adapter_kinds).collect();
+    assert_eq!(says, kinds, "accounts on people's devices name these kinds");
 }
 
 /// Every kind the adapter answers to has a name and a short one of its own, in every language

@@ -1915,6 +1915,7 @@ name = "host-plugins"
 version = "0.3.0"
 dependencies = [
  "adapter-caldav-plugin",
+ "adapter-checks",
  "adapter-dropbox-plugin",
  "adapter-ews-plugin",
  "adapter-ftp-plugin",

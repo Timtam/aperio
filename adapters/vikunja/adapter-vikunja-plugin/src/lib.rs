@@ -402,6 +402,15 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
+    /// A task here takes several people. The editor offers nobody where a manifest says nothing.
+    #[test]
+    fn the_manifest_says_how_many_people_a_task_takes() {
+        assert_eq!(
+            manifest().tasks.task_assignment,
+            plugin_sdk::plugin_core::TaskAssignment::Multiple,
+        );
+    }
+
     #[test]
     fn every_schema_field_is_a_key_the_init_config_actually_reads() {
         // The schema and `InitConfig` are two descriptions of the same thing,

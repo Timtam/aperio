@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use plugin_core::manager::LinkedPlugin;
+
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
@@ -180,19 +182,23 @@ fn done(dir: &Path, name: &str) -> BTreeSet<String> {
     done
 }
 
-/// What the adapter does beyond the defaults of its traits has its slot in the vtable the
-/// plugin in `folder` fills.
-///
-/// An empty slot means "the default", so a forgotten one compiles, loads and quietly answers
-/// less than the adapter could. The adapter lies beside its plugin: `adapter-x-plugin` and
-/// `adapter-x`.
-pub fn hands_over_what_it_does(folder: &str) {
-    let folder = Path::new(folder);
+/// The adapter lies beside its plugin: `adapter-x-plugin` and `adapter-x`.
+fn adapter_beside(folder: &Path) -> PathBuf {
     let name = folder.file_name().and_then(|it| it.to_str()).unwrap();
     let adapter = name
         .strip_suffix("-plugin")
         .unwrap_or_else(|| panic!("{name} is not called `<adapter>-plugin`"));
-    let dir = folder.with_file_name(adapter);
+    folder.with_file_name(adapter)
+}
+
+/// What the adapter does beyond the defaults of its traits has its slot in the vtable the
+/// plugin in `folder` fills.
+///
+/// An empty slot means "the default", so a forgotten one compiles, loads and quietly answers
+/// less than the adapter could.
+pub fn hands_over_what_it_does(folder: &str) {
+    let folder = Path::new(folder);
+    let dir = adapter_beside(folder);
     let plugin = parse(&folder.join("src/lib.rs"));
     let mut forgotten = Vec::new();
     for (of_trait, vtable, source) in VTABLES {
@@ -201,7 +207,8 @@ pub fn hands_over_what_it_does(folder: &str) {
         let done = done(&dir, of_trait);
         assert!(
             done.is_empty() || !filled.is_empty(),
-            "{adapter} has {of_trait}, its plugin has no {vtable}",
+            "{} has {of_trait}, its plugin has no {vtable}",
+            dir.display(),
         );
         let missing = done.intersection(&slots).filter(|it| !filled.contains(*it));
         forgotten.extend(missing.map(|it| format!("{vtable}: {it}")));
@@ -209,6 +216,31 @@ pub fn hands_over_what_it_does(folder: &str) {
     assert!(
         forgotten.is_empty(),
         "the adapter has it, its plugin does not hand it over: {forgotten:?}",
+    );
+}
+
+/// A list, a calendar or an address book the provider has no name for is called by a key of the
+/// plugin's texts (`name_key`). Each key the adapter's sources give is there in every language
+/// the plugin speaks: a missing one would show the English name, or none.
+pub fn names_what_it_lists(plugin: &LinkedPlugin, folder: &str) {
+    let manifest = super::manifest_of(plugin);
+    let mut missing = Vec::new();
+    for path in rust_files(&adapter_beside(Path::new(folder)).join("src")) {
+        for after in read(&path).split("name_key: Some(\"").skip(1) {
+            let key = after.split('"').next().unwrap_or_default();
+            for lang in manifest.strings.languages() {
+                if manifest.strings.lookup(key, &lang).is_none() {
+                    missing.push(format!("{key} in {lang}"));
+                }
+            }
+            if manifest.strings.is_empty() {
+                missing.push(key.to_owned());
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "plugin.json has no text for {missing:?}"
     );
 }
 

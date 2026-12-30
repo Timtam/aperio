@@ -1,3 +1,3 @@
 //! What Aperio asks of every adapter.
 
-adapter_checks::every_check!(adapter_microsoft_graph_plugin);
+adapter_checks::every_check!(adapter_microsoft_graph_plugin, kinds: ["microsoft_graph"]);
