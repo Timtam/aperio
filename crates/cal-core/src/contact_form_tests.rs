@@ -238,5 +238,5 @@ fn something_is_lost_with_what_was_typed_alone() {
     assert!(!form.is_changed(&opened), "rows nobody filled in");
     form.addresses[0].city = "London".into();
     assert!(form.is_changed(&opened));
-    assert!(named(opened.clone(), NamePart::Given, "Augusta").is_changed(&opened));
+    assert!(named(opened.clone(), NamePart::GivenName, "Augusta").is_changed(&opened));
 }
