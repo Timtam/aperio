@@ -148,6 +148,6 @@ describe('the spoken zone crosses from Swift to the app by one name', () => {
     expect(intent).toMatch(/^\s*"zone": TimeZone\.current\.identifier,/m);
     const queue = read('mobile/src/state/queuedActions.ts');
     expect(queue).toMatch(/\n {2}zone\?: string;/);
-    expect(queue).toMatch(/newEventZones\(target, action\.zone\)/);
+    expect(queue).toMatch(/'zone_of_new', keeps, action\.zone/);
   });
 });

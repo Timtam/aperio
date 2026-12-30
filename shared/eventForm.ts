@@ -7,6 +7,9 @@ import { isBirthdayEventId } from './birthdays';
 import { coreRule } from './core';
 import { errorMessage } from './errors';
 import type { Waits } from './eventActions';
+import type { EdgeShown } from './generated/EdgeShown';
+import type { EdgeZoneShown } from './generated/EdgeZoneShown';
+import type { EditScope } from './generated/EditScope';
 import type { EventForm } from './generated/EventForm';
 import type { EventFormChange } from './generated/EventFormChange';
 import type { EventFormGiven } from './generated/EventFormGiven';
@@ -14,13 +17,19 @@ import type { EventFormOn } from './generated/EventFormOn';
 import type { EventFormShown } from './generated/EventFormShown';
 import type { EventFormTurn } from './generated/EventFormTurn';
 import type { EventSaved } from './generated/EventSaved';
+import type { EventTimes } from './generated/EventTimes';
 import type { EventToOpen } from './generated/EventToOpen';
 import type { FormCalendar } from './generated/FormCalendar';
 import type { FormChanged } from './generated/FormChanged';
 import type { Held } from './generated/Held';
+import type { InvitationWay } from './generated/InvitationWay';
 import type { NewToOpen } from './generated/NewToOpen';
+import type { RepeatFieldShown } from './generated/RepeatFieldShown';
 import type { RowOfCalendar } from './generated/RowOfCalendar';
 import type { Said } from './generated/Said';
+import type { TimePart } from './generated/TimePart';
+import type { TypedTime } from './generated/TypedTime';
+import type { ZoneEdge } from './generated/ZoneEdge';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import {
@@ -39,17 +48,27 @@ import type { CalendarEvent } from './types';
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 export type {
+  EdgeShown,
+  EdgeZoneShown,
+  EditScope,
   EventForm,
   EventFormChange,
   EventFormGiven,
   EventFormOn,
   EventFormShown,
   EventFormTurn,
+  EventSaved,
+  EventTimes,
   EventToOpen,
   FormCalendar,
   FormChanged,
+  InvitationWay,
   NewToOpen,
+  RepeatFieldShown,
   RowOfCalendar,
+  TimePart,
+  TypedTime,
+  ZoneEdge,
 };
 
 /** A row of a view, as an editor opens it. */

@@ -2,8 +2,30 @@
 
 use chrono::{DateTime, Duration, NaiveDateTime, SecondsFormat, Utc};
 
-use crate::expansion::{GivenRow, GivenSeries, Row};
+use crate::expansion::{GivenSeries, Row};
 use crate::OVERRIDE_ID_MARKER;
+
+/// A [`Row`] that keeps what it is made of.
+#[derive(Clone, Debug)]
+pub(crate) struct GivenRow {
+    pub id: String,
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    pub cancelled: bool,
+    pub series: Option<GivenSeries>,
+}
+
+impl GivenRow {
+    pub fn read(&self) -> Row<'_> {
+        Row {
+            id: &self.id,
+            start: self.start,
+            end: self.end,
+            cancelled: self.cancelled,
+            series: self.series.as_ref().map(GivenSeries::read),
+        }
+    }
+}
 
 pub(crate) fn read_rows(rows: &[GivenRow]) -> Vec<Row<'_>> {
     rows.iter().map(GivenRow::read).collect()

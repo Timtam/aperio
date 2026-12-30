@@ -115,7 +115,7 @@ impl SeriesClock<'_> {
             return Some(rule_until_text(moved.and_utc()));
         }
 
-        let end = series_end_on_clock(rrule, from, false, self.tzid, None).end;
+        let end = series_end_on_clock(rrule, from, false, self.tzid, None);
         if let Some(end) = end
             .as_ref()
             .filter(|end| end.reading == EndReading::ThroughDay)
@@ -160,7 +160,7 @@ pub fn carried_end(
     ends_by_date: bool,
 ) -> String {
     let (all_day, tzid) = (clock.all_day, clock.tzid);
-    let end = series_end_on_clock(rrule, start, all_day, tzid, None).end;
+    let end = series_end_on_clock(rrule, start, all_day, tzid, None);
     let until = match (end, utc_until(rrule)) {
         (Some(end), Some(until)) if end.guarded => until,
         _ => return rrule.to_owned(),

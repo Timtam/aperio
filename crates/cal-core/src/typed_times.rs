@@ -58,6 +58,18 @@ impl TimeRead {
         }
     }
 
+    /// Why it stands for no moment, where the clock of `zone` skips it.
+    pub(crate) fn gap(self, zone: Zone) -> Option<Message> {
+        let Self::Skipped { wall, .. } = self else {
+            return None;
+        };
+        let gap = key("dialogs.event.zone.gap")
+            .with("time", wall.time())
+            .with("date", Slot::Date { date: wall.date() })
+            .with("clock", zone_city(zone.name()));
+        Some(gap.into())
+    }
+
     /// The moment to measure from, also for a time the clock skips.
     fn measured(self) -> Option<DateTime<Utc>> {
         match self {
@@ -141,7 +153,7 @@ impl TypedTime {
         parse_day_key(&self.date).ok()
     }
 
-    fn read(&self, zone: Zone) -> TimeRead {
+    pub(crate) fn read(&self, zone: Zone) -> TimeRead {
         if let Some(at) = self.at {
             return TimeRead::At(at);
         }
@@ -306,15 +318,7 @@ impl TypedTimes {
     /// Why the time at `edge` stands for no moment, where its clock skips it.
     #[must_use]
     pub fn gap(&self, edge: ZoneEdge, device: Zone) -> Option<Message> {
-        let TimeRead::Skipped { wall, .. } = self.read(edge, device) else {
-            return None;
-        };
-        let clock = zone_city(self.zone(edge, device).name());
-        let gap = key("dialogs.event.zone.gap")
-            .with("time", wall.time())
-            .with("date", Slot::Date { date: wall.date() })
-            .with("clock", clock);
-        Some(gap.into())
+        self.read(edge, device).gap(self.zone(edge, device))
     }
 
     /// The first and the last day of an all-day event.

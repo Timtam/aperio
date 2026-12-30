@@ -73,7 +73,6 @@ pub fn last_day_through(
 /// How a series' `UNTIL` reads (DESIGN-series-time-zone.md, decisions 101b
 /// and 105a to 116a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum EndReading {
     /// Through that date: every occurrence that starts on its day on the
@@ -91,7 +90,6 @@ pub enum EndReading {
 
 /// What a series' `UNTIL` means on the clock the series repeats on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesEnd {
     pub reading: EndReading,

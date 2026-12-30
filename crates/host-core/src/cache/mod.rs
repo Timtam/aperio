@@ -3232,7 +3232,6 @@ fn range_end_utc(ev: &Event) -> DateTime<Utc> {
         ev.series_zone(),
         None,
     )
-    .end
     .and_then(|end| end.at)
     .and_then(|at| at.parse::<DateTime<Utc>>().ok());
     let length = (ev.end - ev.start).max(chrono::Duration::zero());

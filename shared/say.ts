@@ -1,6 +1,7 @@
 // What the core says to the reader, in this frontend's language.
 
 import type { Message } from './generated/Message';
+import type { Sentence } from './generated/Sentence';
 import type { Slot } from './generated/Slot';
 import {
   formatClock,
@@ -13,7 +14,7 @@ import {
 import { joinNames } from './listWords';
 import { localDateKey } from './dateKey';
 
-export type { Message };
+export type { Message, Sentence };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

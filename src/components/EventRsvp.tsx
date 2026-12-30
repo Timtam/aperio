@@ -132,7 +132,7 @@ export function EventRsvp({ event, scope, onResponded }: EventRsvpProps) {
     setPending(status);
     setError(null);
     try {
-      const seen = seenToAnswer(event, scope);
+      const seen = seenToAnswer(event);
       const { event: shown, outcome } = await respondToEvent(
         event.calendar_id,
         target,

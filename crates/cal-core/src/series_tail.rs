@@ -2,7 +2,6 @@
 //! and all following", or a whole series read from its start.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use serde::Deserialize;
 
 use crate::expansion::{nth_occurrence, occurrence_count, occurrences_between, Row, Series};
 use crate::rrule_parts::{parse_parts, part, rule_until_text, with_until};
@@ -20,8 +19,7 @@ const LONGEST_COUNT: usize = 5_000;
 const LONGEST_REACH: Duration = Duration::days(15_000);
 
 /// The start and the kind something is written with.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Copy, Debug)]
 pub struct NewStart {
     pub start: DateTime<Utc>,
     pub all_day: bool,

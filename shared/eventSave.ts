@@ -1,109 +1,15 @@
-// Saving what an editor holds of an event (`host_core::event_edit`), and what its guests are
-// offered once that stands.
+// What the guests of an event invited by a file are offered once its save stands.
 
-import { acting, type Became } from './acting';
-import type { FieldClock } from './clockFields';
-import type { Waits } from './eventActions';
-import type { EditedEvent } from './generated/EditedEvent';
-import type { EditedRepeat } from './generated/EditedRepeat';
-import type { EventSaved } from './generated/EventSaved';
-import type { EventToSave } from './generated/EventToSave';
 import type { EventWritten } from './generated/EventWritten';
-import { noteUsed } from './homes';
-import { hostCall } from './hostCall';
 import {
   occurrenceUpdateOffer,
   sendsAfterSave,
   type InvitationSendOffer,
 } from './invitationSend';
-import { openedCopy } from './occurrenceWrite';
-import { isSeriesOccurrence, localTimeZone, seriesIdOf } from './recurrence';
-import type { RuleSetAt } from './ruleSetAt';
-import { noteSavedEvent } from './savedEventIds';
-import type { ZoneAnswer } from './seriesZoneForm';
-import type { Asker } from './steps';
+import { isSeriesOccurrence } from './recurrence';
 import type { CalendarEvent } from './types';
 
-type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-export type { EditedEvent, EditedRepeat, EventSaved, EventToSave, EventWritten };
-
-/** When an edited event takes place, and in which zones it is saved. */
-export type EditedTimes = Pick<EditedEvent, 'start' | 'end' | 'tzid' | 'end_tzid'>;
-
-/** An editor's event as it goes to be saved. */
-export type EventInEditor = Omit<EventToSave, 'device' | 'language'>;
-
-/** The question before a save, which names all it loses. */
-export const SAVE_QUESTION = 'save';
-
-/** How an editor's form says that its event repeats. */
-export interface RepeatForm {
-  rrule: string | null;
-  exceptions: string[] | null;
-  /** The zone chosen for it here, and what it became there. */
-  ruleClock: { tzid: string | null } | null;
-  zoneAnswer: ZoneAnswer | null;
-  /** When the open occurrence begins since then. */
-  zoneBaseline: string | null;
-  /** The start the rule was set at, as the form's scope reads it, and how it was noted. */
-  setAt: string | null;
-  ruleSetAt: RuleSetAt | null;
-}
-
-/** `form` as it is saved. */
-export function editedRepeat(form: RepeatForm): EditedRepeat {
-  const { rrule, exceptions, ruleClock, zoneAnswer, zoneBaseline, setAt, ruleSetAt } = form;
-  return {
-    rrule,
-    exceptions,
-    clock: ruleClock && { tzid: ruleClock.tzid },
-    answer: zoneAnswer,
-    occurrence_start: zoneBaseline,
-    set: setAt !== null && ruleSetAt !== null ? { at: setAt, all_day: ruleSetAt.allDay } : null,
-  };
-}
-
-/** The zone a field was typed in; `null` for this device's. */
-export function zoneOfField(clock: FieldClock): string | null {
-  return clock.kind === 'device' ? null : (clock.tzid ?? 'UTC');
-}
-
-/** Save what an editor holds; `null` where you did not agree to what that loses. */
-export async function saveEvent(
-  event: EventInEditor,
-  t: Translate,
-  language: string,
-  asker: Asker,
-  waits: Waits<EventSaved>,
-): Promise<Became<EventSaved> | null> {
-  const { opened, edited } = event;
-  const shown = opened?.shown;
-  const saving: EventToSave = {
-    ...event,
-    opened: opened && { ...opened, shown: openedCopy(opened.shown) },
-    device: localTimeZone(),
-    language,
-  };
-  const goesElsewhere = shown != null && shown.calendar_id !== edited.calendar_id;
-  const readsSeries = goesElsewhere || opened?.scope === 'this_and_future';
-  const told = await acting(t, language).asked((said, inSteps) => {
-    const call = () => hostCall('save_event', { event: saving, said });
-    if (said.go) return waits.write(inSteps, call);
-    return readsSeries ? waits.read(call) : call();
-  }, asker);
-  const written = told?.answer?.written;
-  if (written?.part === 'new') {
-    noteUsed('calendars', edited.calendar_id);
-  } else if (shown && (written?.part === 'whole' || written?.part === 'from_first')) {
-    const { calendar_id } = shown;
-    noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, written.saved);
-  } else if (shown && written?.head) {
-    const { calendar_id } = shown;
-    noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, written.head);
-  }
-  return told;
-}
+export type { EventWritten };
 
 /** Whether its series is without a detached occurrence: only then is there a gap to tell
  *  its guests of. Not yet while the event or the deletion of its slot waits, as what they

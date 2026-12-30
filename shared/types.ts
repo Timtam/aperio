@@ -274,7 +274,6 @@ export type { SearchResults } from './generated/SearchResults';
 export type { SyncRoundReport } from './generated/SyncRoundReport';
 export type { SyncStatus } from './generated/SyncStatus';
 export type { SyncTrigger } from './generated/SyncTrigger';
-export type { EventOpening } from './generated/EventOpening';
 export type { Tap } from './generated/Tap';
 export type { TapOpens } from './generated/TapOpens';
 export type { ReminderOverview } from './generated/ReminderOverview';

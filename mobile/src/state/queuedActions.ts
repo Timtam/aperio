@@ -1,9 +1,10 @@
 import {
+  coreRule,
   goesBy,
   errorWireText,
   eventWriteFailureReason,
   localDateKey,
-  newEventZones,
+  localTimeZone,
   readHomeForNew,
   taskActions,
   writeNeverLanded,
@@ -281,6 +282,9 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
   const home = await readHomeForNew('calendars', calendars, action.calendarId).catch(unread);
   const target = calendars.find((c) => c.id === home);
   if (target === undefined) throw new NoHome();
+  const { time_zones, end_zone, occurrence_zone, clears_zone } = target;
+  const keeps = { time_zones, end_zone, occurrence_zone, clears_zone };
+  const zone = coreRule('zone_of_new', keeps, action.zone ?? localTimeZone());
 
   const made = await createEvent({
     calendar_id: target.id,
@@ -291,10 +295,9 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
     end: new Date(start.getTime() + SPOKEN_EVENT_MINUTES * 60_000).toISOString(),
     all_day: false,
     recurrence: null,
-    // The zone the phone was on when the speaker spoke, as the core gives it
-    // for this calendar, at both edges, or none (E1, T10): the quick add's
-    // rule.
-    ...newEventZones(target, action.zone),
+    // The zone the phone was on when the speaker spoke (E1, T10).
+    tzid: zone,
+    end_tzid: zone,
     color_label: null,
     reminders: [],
     sound: null,

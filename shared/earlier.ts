@@ -78,3 +78,21 @@ export function offerOptions(
     hint: hint ? say(hint, t) : undefined,
   }));
 }
+
+/**
+ * Whether a quick-add's container picker outranks the offer's container
+ * (decision 160): the user moved it AND left it on something other than the
+ * default it showed.
+ *
+ * Moving alone is not a choice. A closed select fires a change on every arrow
+ * key, so a screen-reader user who only listened through the calendars and
+ * came back to the top had "chosen" the top calendar, and an accepted offer
+ * then landed there instead of where the offer said.
+ */
+export function pickedOverOffer(
+  moved: boolean,
+  value: string,
+  shownDefault: string | null | undefined,
+): boolean {
+  return moved && value !== (shownDefault ?? '');
+}

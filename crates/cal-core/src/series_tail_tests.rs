@@ -1,6 +1,7 @@
 use super::*;
-use crate::expansion::GivenRow;
-use crate::series_fixture::{at, cancelled, changed, mondays, read_rows, repeating, texts};
+use crate::series_fixture::{
+    at, cancelled, changed, mondays, read_rows, repeating, texts, GivenRow,
+};
 use crate::series_split::plan_series_split;
 
 const NY: &str = "America/New_York";

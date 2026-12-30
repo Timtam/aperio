@@ -1,5 +1,5 @@
 import { codeOf, eventWriteErrorMessage, withWaiting } from '@aperio/shared';
-import { answerTargetId, occurrenceIsoOf, seenToAnswer } from '@aperio/shared';
+import { answerTargetId, seenToAnswer } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -118,8 +118,7 @@ export function EventRsvp({
 
   // What the answer goes to: the one occurrence or the series, as opened.
   // Mirrors the desktop EventRsvp.
-  const slot = occurrenceIsoOf(event);
-  const target = answerTargetId(event, scope, slot);
+  const target = answerTargetId(event, scope);
   if (target == null) {
     return (
       <View style={styles.field}>
@@ -136,7 +135,7 @@ export function EventRsvp({
     setPending(status);
     setError(null);
     try {
-      const seen = seenToAnswer(event, scope, slot);
+      const seen = seenToAnswer(event);
       const { event: shown, outcome } = await respondToEvent(
         event.calendar_id,
         target,

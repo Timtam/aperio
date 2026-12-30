@@ -26,7 +26,6 @@ import {
   saveEventForm,
   say,
   sendsAfter,
-  timeInputStep,
   type Asker,
   type CameIn,
   type ChangeToCarry,
@@ -52,6 +51,7 @@ import type { CalendarEvent, EventRepeatChange } from '../api/types';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
+import { timeInputStep } from '../state/timeStep';
 import { useQuestions } from '../state/useQuestions';
 import { useSettings } from '../state/useSettings';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';

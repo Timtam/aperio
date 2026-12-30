@@ -97,7 +97,6 @@ impl MeetingRepeat {
             });
         let first = clock.wall(series.start).date();
         let end = crate::series_end_on_clock(rrule, series.start, series.all_day, own, device_zone)
-            .end
             .and_then(|end| DateTime::parse_from_rfc3339(&end.at?).ok())
             .map(|at| at.with_timezone(&Utc));
         Some(Self {

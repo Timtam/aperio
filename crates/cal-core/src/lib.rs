@@ -74,8 +74,6 @@ pub mod extras;
 pub mod failure_words;
 pub mod file_import;
 #[cfg(feature = "zones")]
-pub mod given_series;
-#[cfg(feature = "zones")]
 pub mod group_carry;
 #[cfg(feature = "zones")]
 pub mod group_carry_words;
@@ -366,10 +364,7 @@ pub use types::{
     YEAR_UNSAID,
 };
 #[cfg(feature = "zones")]
-pub use wall_clock::{
-    instant_of, series_end_instant, series_end_on_clock, until_through, wall_clock, wall_of,
-    WallClockAnswer, WallClockQuestion, WallReading,
-};
+pub use wall_clock::{series_end_instant, series_end_on_clock, until_through};
 pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesLoss, SeriesRewrite, WriteRefusal};

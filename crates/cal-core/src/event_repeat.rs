@@ -554,8 +554,8 @@ fn token(day: Weekday) -> &'static str {
 fn last_day(rrule: &str, until: &str, clock: Option<&EndClock>) -> Option<NaiveDate> {
     let on_clock = clock.and_then(|it| {
         let device = it.device.as_deref().filter(|_| it.all_day);
-        let read = series_end_on_clock(rrule, it.start, it.all_day, it.tzid.as_deref(), device);
-        read.end?.end_day.parse().ok()
+        let end = series_end_on_clock(rrule, it.start, it.all_day, it.tzid.as_deref(), device);
+        end?.end_day.parse().ok()
     });
     on_clock.or_else(|| NaiveDate::parse_from_str(until.get(..8)?, "%Y%m%d").ok())
 }

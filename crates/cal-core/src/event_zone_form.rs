@@ -1,37 +1,18 @@
-//! The zone part of an event editor's form (DESIGN-event-time-zone.md,
-//! "Stufe 2 in sieben Schritten", step 2d). Decision H7 puts every new rule
-//! of stage 2 in the core, with a door for each platform, and `shared` only
-//! asks and words the answers: which kind of form the editor holds (a single
-//! event or a series, from what is edited), where each edge's choice shows,
-//! which clock each edge's fields stand on (E10, T2, H5), which zone is in
-//! effect at each edge with the defaults (E1, H2, 117a, 22a), the
-//! verdicts per edge (E4, T4, H3, 98a, 139a), who waits before a zone choice
-//! (138a), the zones a save writes (E6, E7, 3a, 46a, 47a), and what a pick
-//! and a switch do: the other edge following (E9, 120a), how the fields
-//! move, and when the series' clock change is asked (138a, 141a, H2): at a
-//! pick, or at the save after a switch (H8, H9, H10).
+//! The zone part of an event editor's form (DESIGN-event-time-zone.md, "Stufe 2 in sieben
+//! Schritten"): which kind of form it is (a single event or a series, from what is edited),
+//! where each edge's choice shows, which clock each edge's fields stand on (E10, T2, H5), which
+//! zone is in effect at each edge with the defaults (E1, H2, 117a, 22a), the verdicts per edge
+//! (E4, T4, H3, 98a, 139a), who waits before a zone choice (138a), the zones a save writes
+//! (E6, E7, 3a, 46a, 47a), and what a pick and a switch do: the other edge following (E9,
+//! 120a), how the fields move, and when the series' clock change is asked (138a, 141a, H2):
+//! at a pick, or at the save after a switch (H8, H9, H10).
 //!
-//! The question carries the form as the editor holds it
-//! ([`EventZoneForm`]): what is edited, the row it opened (read whole, as a
-//! `CalendarEvent` or a file's appointment), the target calendar (read whole,
-//! with [`crate::Calendar`]'s own defaults), the rule and all-day as they
-//! stand, the device's zone, the instants the fields name, and the E9 state
-//! the answers keep.
+//! [`crate::event_form`] builds the [`EventZoneForm`] these answers are read from, and applies
+//! the clocks they name to the fields. Nothing here reads the clock of the device, and
+//! nothing moves a field. A save judges the instants the fields name once they landed.
 //!
-//! The core reads no device clock here, and it never moves a
-//! field: the shell applies the clocks the answers name
-//! (`shared/clockFields.ts`), and a save judges the instants the fields name
-//! once they landed.
-//!
-//! Stage 2d-2 answers opening, the view, saving, the device's default and
-//! the spelling of a chosen zone; 2d-3 choosing and switching; 2d-4 opens
-//! the door to both surfaces (`eventZoneForm` through WebAssembly and
-//! UniFFI), pinned by `tests/fixtures/eventZoneForm.json`; 2e-1 lets every
-//! switch go through and has the save settle the series' clock change; 2g-1
-//! has a scope switch drop the whole series' answer (H11) and name the
-//! picks it leaves behind (H12), and the view say why a zone is only read
-//! (H13). Stage 3 (3.3) judges a row going into a calendar outside an
-//! editor by the same rule ([`zones_into_calendar`]).
+//! A row going into a calendar outside an editor is judged by the same rule
+//! ([`zones_into_calendar`]).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -60,36 +41,27 @@ pub enum EditScope {
 }
 
 /// What the editor opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EventZoneEditor {
     /// Something stored, not a new event.
-    #[serde(default)]
     pub is_edit: bool,
     /// One occurrence of a series (expanded, or a changed one).
-    #[serde(default)]
     pub is_occurrence: bool,
     /// Which part of the series an occurrence's form edits; read only where
     /// [`is_occurrence`](Self::is_occurrence).
-    #[serde(default)]
     pub scope: EditScope,
     /// A file's appointment fills the editor: it counts as stored (136a) and
     /// as moved into the calendar it goes to (E4).
-    #[serde(default)]
     pub imported: bool,
     /// The editor only shows the event: a locked invitation, an event in a
     /// calendar only read, an invitation from a file (H1).
-    #[serde(default)]
     pub read_only: bool,
 }
 
 /// The rule of the row the editor opened.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OpenedRule {
     /// The rule as stored; blank counts as none.
-    #[serde(default)]
     pub rrule: String,
 }
 
@@ -97,31 +69,21 @@ pub struct OpenedRule {
 /// for the whole series and for "Dieses und alle folgenden" (the tail starts
 /// from the series' zones and all-day, K8); the occurrence's own row for "Nur
 /// dieser Termin" (its own zones, T9); or a file's appointment. A switch of
-/// the scope swaps it. The fields carry `CalendarEvent`'s own names, so the
-/// shell passes the row itself and every other field is ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// the scope swaps it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneOpened {
     /// The zone of the start, as read.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub tzid: Option<String>,
     /// The zone of the end, as read.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub end_tzid: Option<String>,
     /// Whether the row is all-day. An all-day row's zones do not count while
     /// the form has times: a picker takes the default (46a), a line to read
     /// shows none (H1, H4, H6).
-    #[serde(default)]
     pub all_day: bool,
     /// The row's rule: whether it opened as a series.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub recurrence: Option<OpenedRule>,
     /// The reader holds the row as an occurrence of a series it does not
     /// read (`CalendarEvent::zones_read_only`, H4).
-    #[serde(default, skip_serializing_if = "crate::types::is_false")]
     pub zones_read_only: bool,
 }
 
@@ -154,8 +116,7 @@ impl From<&ImportedEvent> for EventZoneOpened {
 }
 
 /// The target calendar's facts about zones (T8), under
-/// [`crate::Calendar`]'s own names and defaults, so the shell passes the
-/// calendar row itself.
+/// [`crate::Calendar`]'s own names and defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventZoneCalendar {
@@ -188,54 +149,40 @@ impl Default for EventZoneCalendar {
 }
 
 /// The form as it stands now.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneNow {
     /// The rule the form holds; blank counts as none.
-    #[serde(default)]
     pub rrule: Option<String>,
     /// Whether the form is all-day.
-    #[serde(default)]
     pub all_day: bool,
     /// Whether the target calendar is another than the one the event opened
     /// in.
-    #[serde(default)]
     pub calendar_moved: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+/// What this device says of itself.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneDevice {
     /// The device's zone as its runtime reports it; `None` for none.
-    #[serde(default)]
     pub zone: Option<String>,
 }
 
 /// The instants the fields name, as RFC 3339 text.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneInstants {
     /// The start the field names; `None` where it names none (a time the
     /// clock skips, half a value).
-    #[serde(default)]
     pub start_at: Option<String>,
     /// The end the field names; `None` where it names none.
-    #[serde(default)]
     pub end_at: Option<String>,
     /// Whether the start field carries a value it did not get on its clock.
-    #[serde(default)]
     pub start_carried: bool,
     /// Whether the end field carries a value it did not get on its clock.
-    #[serde(default)]
     pub end_carried: bool,
     /// The start the fields are measured against for a stored series: the
     /// one they opened with (for the whole series opened from an
     /// occurrence, that occurrence's, never the head's), or where the last
     /// zone answer moved it; `None` for a new event.
-    #[serde(default)]
     pub baseline_start: Option<String>,
 }
 
@@ -291,26 +238,17 @@ pub struct EventZoneState {
 }
 
 /// The form, as the editor holds it.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneForm {
-    #[serde(default)]
     pub editor: EventZoneEditor,
     /// The row the save writes over ([`EventZoneOpened`] says which);
     /// `None` for a new event.
-    #[serde(default)]
     pub opened: Option<EventZoneOpened>,
     /// The target calendar; `None` reads as every default.
-    #[serde(default)]
     pub calendar: Option<EventZoneCalendar>,
-    #[serde(default)]
     pub now: EventZoneNow,
-    #[serde(default)]
     pub device: EventZoneDevice,
-    #[serde(default)]
     pub instants: EventZoneInstants,
-    #[serde(default)]
     pub state: EventZoneState,
 }
 
@@ -350,9 +288,7 @@ impl EventZoneState {
 
 /// Whether the form edits a single event or a series, for the clock of a
 /// zoneless edge (E10, T2) and the words (T12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneFormKind {
     /// A single event, and "Nur dieser Termin".
     Single,
@@ -362,9 +298,7 @@ pub enum ZoneFormKind {
 
 /// Why the zones show as lines to read, for the words of the line and of a
 /// refusal under it (H1, H4, H13).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadOnlyReason {
     /// The editor only shows the event (H1), or the reader holds the row as
     /// an occurrence of a series it does not read (H4).
@@ -376,9 +310,7 @@ pub enum ReadOnlyReason {
 }
 
 /// Where an edge's zone shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgePlacement {
     /// A button and the list (E2, E7).
     Picker,
@@ -388,9 +320,8 @@ pub enum EdgePlacement {
     None,
 }
 
-/// The clock an edge's fields stand on, in the wire shape of the fields'
-/// own clock (`FieldClock`, `shared/clockFields.ts`). A zone's clock carries
-/// the name as the event stores it, or `None`, which the core reads as UTC.
+/// The clock an edge's fields stand on. A zone's clock carries the name as
+/// the event stores it, or `None`, which reads as UTC.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -404,18 +335,14 @@ pub enum EdgeClock {
 /// Why choosing a zone for a stored series, or a save's clock change after
 /// a switch, waits (138a): the start changed in this session (or the series
 /// opened all-day), or a field names no instant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneWait {
     Start,
     Times,
 }
 
 /// What the form shows of one edge.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdgeView {
     pub placement: EdgePlacement,
     pub clock: EdgeClock,
@@ -441,9 +368,7 @@ pub struct EdgeView {
 }
 
 /// What the form shows of its zones.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventZoneView {
     pub kind: ZoneFormKind,
     pub start: EdgeView,
@@ -469,9 +394,7 @@ pub struct EventZoneView {
 }
 
 /// Why a save is refused for its zones, in the order the save checks them.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "reason", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZoneSaveRefusal {
     /// The calendar cannot keep the edge's zone (E4, 139a); canonically.
     NotStorable { edge: ZoneEdge, zone: String },
@@ -484,23 +407,14 @@ pub enum ZoneSaveRefusal {
 }
 
 /// The zones a save writes, under the event's own names.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedZones {
     pub tzid: Option<String>,
     pub end_tzid: Option<String>,
     /// Why the save is refused; absent where it may go ahead.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub refusal: Option<ZoneSaveRefusal>,
     /// The series' clock change the save settles first (H8); absent where
     /// there is none.
-    #[serde(
-        rename = "clockChange",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub clock_change: Option<ZoneClockChange>,
 }
 
@@ -511,12 +425,11 @@ pub struct SavedZones {
 /// form takes `answered`; "Zeitzone nicht ändern" puts the start back on the
 /// rule's clock ([`keep_rule_zone`]), and the save goes on (H9); closing the
 /// question saves nothing. Where it waits for the start to be saved
-/// ([`ZoneWait::Start`]), the shell asks whether to save without the new
+/// ([`ZoneWait::Start`]), the form asks whether to save without the new
 /// zone, the series staying on `ask.from_tzid`: yes puts the start back and
 /// saves, no saves nothing (H10). Where it waits for valid times
 /// ([`ZoneWait::Times`]), the save is refused as for any invalid times.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneClockChange {
     pub ask: ZoneAsk,
     /// Why the core cannot be asked yet (138a).
@@ -528,8 +441,7 @@ pub struct ZoneClockChange {
 
 /// The zone a new event with a time of day gets (E1, 117a), and why it gets
 /// none.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceDefault {
     pub zone: Option<String>,
     /// The device's zone, canonically, where the calendar cannot store it
@@ -552,9 +464,7 @@ pub enum EdgePick {
 }
 
 /// How an edge's fields move onto a new clock (`shared/clockFields.ts`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeepMode {
     /// The instant stays, shown on the new clock (`keepingInstants`).
     Instants,
@@ -564,54 +474,44 @@ pub enum KeepMode {
 }
 
 /// One edge moving onto a new clock.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdgeMove {
     pub clock: EdgeClock,
     pub keep: KeepMode,
 }
 
 /// The edges whose clock changes; an edge that keeps its clock is absent.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EdgeMoves {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub start: Option<EdgeMove>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub end: Option<EdgeMove>,
 }
 
-/// What the shell asks the series' clock change
+/// What the form asks the series' clock change
 /// (`cal_core::series_clock_change`) before a pick goes through, or before a
 /// save after a switch ([`ZoneClockChange`]): the rule, the start and the
 /// exceptions as the form holds them, from the zone the rule stands on to
 /// the start's new zone.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneAsk {
     pub from_tzid: Option<String>,
     pub to_tzid: Option<String>,
     /// The rule's end is the day typed in this form, no stored series' end
-    /// (141a, D3): the shell asks without it and writes it back. Only where
+    /// (141a, D3): the form asks without it and writes it back. Only where
     /// the rule repeats at most once a day (`endIsADay`): a rule by the
     /// hour keeps a moment as its end, which the core moves.
     pub typed_end: bool,
 }
 
 /// What a pick does (E9).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneChosen {
     pub state: EventZoneState,
     pub moves: EdgeMoves,
     /// The other edge, where it followed the pick to another zone, for the
     /// words ("Zeitzone Ende ebenfalls …").
     pub follower: Option<ZoneEdge>,
-    /// Asked before the pick goes through; where the shell's question is
+    /// Asked before the pick goes through; where the form's question is
     /// cancelled, nothing of the answer applies.
     pub ask: Option<ZoneAsk>,
     /// The pick changes nothing (120a).
@@ -621,9 +521,7 @@ pub struct ZoneChosen {
 /// Which of H2's two sentences a switch of the rule says, where the clock of
 /// the fields really changes with it. Never for another switch, such as the
 /// scope in the form, whose kind may change while the rule stays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepeatClock {
     /// A series on UTC became a single: the fields now stand on this
     /// device's clock.
@@ -636,26 +534,18 @@ pub enum RepeatClock {
 /// the save writes over ([`EventZoneOpened`] says which, so a switch of the
 /// scope swaps it), the target calendar, the rule and all-day. The device,
 /// the instants and the zone state stay the form's.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EventZoneSituation {
-    #[serde(default)]
     pub editor: EventZoneEditor,
-    #[serde(default)]
     pub opened: Option<EventZoneOpened>,
-    #[serde(default)]
     pub calendar: Option<EventZoneCalendar>,
-    #[serde(default)]
     pub now: EventZoneNow,
 }
 
 /// What a switch does to the zone part. It always goes through (H8): a
 /// series' clock change it causes is settled by the save
 /// ([`SavedZones::clock_change`]).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneSwitched {
     pub state: EventZoneState,
     pub moves: EdgeMoves,
@@ -681,81 +571,6 @@ pub struct ZoneSwitched {
     /// effect there (H12): the state keeps the pick, and it applies again
     /// back in the old scope. Empty for every other switch.
     pub unapplied: Vec<ZoneEdge>,
-}
-
-/// One question about the zone part of an event's form.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "op", rename_all = "camelCase")]
-pub enum EventZoneQuestion {
-    /// How the edges open (E9): answers an [`EventZoneState`].
-    Open {
-        #[serde(default)]
-        opened: Option<EventZoneOpened>,
-    },
-    /// What the form shows: answers an [`EventZoneView`].
-    View { form: EventZoneForm },
-    /// What a save writes: answers [`SavedZones`].
-    Save { form: EventZoneForm },
-    /// The zone a new event gets outside the form (a split's tail turning
-    /// timed): answers a [`DeviceDefault`].
-    DeviceDefault {
-        #[serde(default)]
-        calendar: Option<EventZoneCalendar>,
-        device: EventZoneDevice,
-    },
-    /// A pick at one edge: answers [`ZoneChosen`].
-    Choose {
-        form: EventZoneForm,
-        edge: ZoneEdge,
-        pick: EdgePick,
-    },
-    /// The rule, all-day, the calendar or the scope switched: answers
-    /// [`ZoneSwitched`].
-    Switch {
-        form: EventZoneForm,
-        to: Box<EventZoneSituation>,
-    },
-    /// The start back on the clock its rule stands on, where a save's
-    /// clock change is not wanted (H9, H10): answers [`ZoneChosen`].
-    KeepRuleZone { form: EventZoneForm },
-}
-
-/// The answer to an [`EventZoneQuestion`], in the shape its op names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum EventZoneAnswer {
-    Open(EventZoneState),
-    View(EventZoneView),
-    Save(SavedZones),
-    DeviceDefault(DeviceDefault),
-    Choose(ZoneChosen),
-    Switch(ZoneSwitched),
-}
-
-/// Answers one question; `None` where an instant is not RFC 3339, and for a
-/// pick the form does not take ([`choose_event_zone`]).
-pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> {
-    match question {
-        EventZoneQuestion::Open { opened } => {
-            Some(EventZoneAnswer::Open(open_event_zones(opened.as_ref())))
-        }
-        EventZoneQuestion::View { form } => event_zone_view(form).map(EventZoneAnswer::View),
-        EventZoneQuestion::Save { form } => event_zones_to_save(form).map(EventZoneAnswer::Save),
-        EventZoneQuestion::DeviceDefault { calendar, device } => Some(
-            EventZoneAnswer::DeviceDefault(device_default_zone(calendar.as_ref(), device)),
-        ),
-        EventZoneQuestion::Choose { form, edge, pick } => {
-            choose_event_zone(form, *edge, pick).map(EventZoneAnswer::Choose)
-        }
-        EventZoneQuestion::Switch { form, to } => {
-            switch_event_zones(form, to).map(EventZoneAnswer::Switch)
-        }
-        EventZoneQuestion::KeepRuleZone { form } => {
-            keep_rule_zone(form).map(EventZoneAnswer::Choose)
-        }
-    }
 }
 
 /// How the edges open (E9). A new event opens linked, and so does a stored
@@ -839,7 +654,7 @@ pub fn event_zone_view(form: &EventZoneForm) -> Option<EventZoneView> {
 ///   series waits (138a): where it opened all-day, where the start moved
 ///   from the one the core is asked against, or where a field names no
 ///   instant. Otherwise it is asked where the start names an instant it got
-///   on its clock: the shell moved the fields, carrying both edges' values
+///   on its clock: the form moved the fields, carrying both edges' values
 ///   as typed where one of two moving edges named none. An all-day form, a
 ///   single, a line to read, and a calendar that stores no zones settle
 ///   nothing. The tail of "Dieses und alle folgenden" is asked as the stored
@@ -1254,7 +1069,7 @@ fn edge_moves(before: &Facts, after: &Facts, keep: impl Fn(ZoneEdge) -> KeepMode
 
 /// The zone a new event with a time of day gets (E1): the device's, in
 /// tzdata's spelling (117a). None for a device on UTC or on a name
-/// tzdata does not know, in a calendar that stores no zones, and where
+/// tzdata does not know (26a), in a calendar that stores no zones, and where
 /// the calendar cannot store the device's zone, which `refused` names
 /// canonically (22a).
 pub fn device_default_zone(
@@ -2559,38 +2374,6 @@ mod tests {
         assert_eq!(save(&form), saved(Some(BERLIN), Some(BERLIN)));
     }
 
-    #[test]
-    fn device_default_op_answers_as_the_form_default() {
-        let ask = |question: serde_json::Value| {
-            crate::rule_call::ask("event_zone_form", &question.to_string())
-                .expect("the question reads")
-        };
-        assert_eq!(
-            ask(json!({
-                "op": "deviceDefault",
-                "calendar": {"id": "work", "name": "Work", "color": null, "read_only": false,
-                             "time_zones": [NEW_YORK]},
-                "device": {"zone": BERLIN}
-            })),
-            r#"{"zone":null,"refused":"Europe/Berlin"}"#
-        );
-        assert_eq!(
-            ask(json!({
-                "op": "deviceDefault",
-                "device": {"zone": "Europe/Kiev"}
-            })),
-            r#"{"zone":"Europe/Kyiv","refused":null}"#
-        );
-        assert_eq!(
-            ask(json!({
-                "op": "deviceDefault",
-                "calendar": {"time_zones": "none"},
-                "device": {"zone": BERLIN}
-            })),
-            r#"{"zone":null,"refused":null}"#
-        );
-    }
-
     // --- verdicts (E4, T4, H3, 98a, 139a) ---
 
     #[test]
@@ -2782,30 +2565,6 @@ mod tests {
             }
         );
         assert_eq!(read, EventZoneCalendar::default());
-    }
-
-    #[test]
-    fn an_event_row_without_zones_read_only_reads_false() {
-        let mut event = json!({
-            "id": "e1", "calendar_id": "work", "title": "Call",
-            "description": null, "location": null,
-            "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T10:00:00Z",
-            "all_day": false, "recurrence": {"rrule": WEEKLY, "exceptions": []},
-            "tzid": BERLIN, "end_tzid": NEW_YORK,
-            "color_label": null, "reminders": [], "sound": null, "attendees": [],
-            "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
-            "etag": null
-        });
-        let _: crate::Event = serde_json::from_value(event.clone()).expect("a whole row");
-        let read: EventZoneOpened = serde_json::from_value(event.clone()).unwrap();
-        assert!(!read.zones_read_only);
-        assert_eq!(read, series_row(Some(BERLIN), Some(NEW_YORK)));
-        event["zones_read_only"] = json!(true);
-        let read: EventZoneOpened = serde_json::from_value(event).unwrap();
-        assert!(read.zones_read_only);
-        // A file's appointment may carry no zones at all.
-        let read: EventZoneOpened = serde_json::from_value(json!({"all_day": false})).unwrap();
-        assert_eq!(read, row(None, None));
     }
 
     // --- wait (138a) ---
@@ -3056,109 +2815,6 @@ mod tests {
     }
 
     // --- the door ---
-
-    #[test]
-    fn the_door_reads_a_whole_calendar_row_and_event_row() {
-        let event = json!({
-            "id": "e1", "calendar_id": "work", "title": "Flight",
-            "description": null, "location": null,
-            "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T18:00:00Z",
-            "all_day": false, "recurrence": {"rrule": WEEKLY, "exceptions": []},
-            "tzid": BERLIN, "end_tzid": NEW_YORK,
-            "color_label": null, "reminders": [], "sound": null, "attendees": [],
-            "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
-            "etag": null
-        });
-        let calendar = json!({"id": "work", "name": "Work", "color": null, "read_only": false});
-        let _: crate::Event = serde_json::from_value(event.clone()).expect("a whole event row");
-        let _: crate::Calendar = serde_json::from_value(calendar.clone()).expect("a whole row");
-        let opened = crate::rule_call::ask(
-            "event_zone_form",
-            &json!({"op": "open", "opened": event}).to_string(),
-        );
-        assert_eq!(
-            opened.unwrap(),
-            concat!(
-                r#"{"start":{"chosen":null,"alone":true},"#,
-                r#""end":{"chosen":null,"alone":true},"ruleClock":null,"tookDefault":null}"#
-            )
-        );
-        let question = json!({
-            "op": "view",
-            "form": {
-                "editor": {"isEdit": true},
-                "opened": event,
-                "calendar": calendar,
-                "now": {"rrule": WEEKLY},
-                "device": {"zone": BERLIN},
-                "state": {"start": {"alone": true}, "end": {"alone": true}}
-            }
-        });
-        let edge = |tzid: &str| {
-            format!(
-                concat!(
-                    r#"{{"placement":"picker","clock":{{"kind":"zone","tzid":"{0}"}},"#,
-                    r#""zone":"{0}","notStorable":null,"keepsZone":false,"wait":null}}"#
-                ),
-                tzid
-            )
-        };
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            format!(
-                concat!(
-                    r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"#,
-                    r#""endZoneRefused":false,"ruleZone":"Europe/Berlin","readOnly":null}}"#
-                ),
-                edge(BERLIN),
-                edge(NEW_YORK)
-            )
-        );
-        let question = json!({
-            "op": "save",
-            "form": {
-                "editor": {"isEdit": true},
-                "opened": event,
-                "calendar": {"time_zones": [BERLIN]},
-                "now": {"rrule": WEEKLY, "calendarMoved": true},
-                "device": {"zone": BERLIN},
-                "state": {"start": {"alone": true}, "end": {"alone": true}}
-            }
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            concat!(
-                r#"{"tzid":"Europe/Berlin","end_tzid":"America/New_York","#,
-                r#""refusal":{"reason":"not_storable","edge":"end","zone":"America/New_York"}}"#
-            )
-        );
-        let question = json!({"op": "save", "form": {"device": {"zone": BERLIN}}});
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            r#"{"tzid":"Europe/Berlin","end_tzid":"Europe/Berlin"}"#
-        );
-    }
-
-    #[test]
-    fn the_door_answers_null_for_an_unreadable_instant() {
-        for instants in [
-            json!({"startAt": "tomorrow"}),
-            json!({"endAt": "2026-12-07 09:00"}),
-            json!({"baselineStart": ""}),
-        ] {
-            let question = json!({"op": "view", "form": {"instants": instants}});
-            assert_eq!(
-                crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-                "null",
-                "{instants}"
-            );
-            let question = json!({"op": "save", "form": {"instants": instants}});
-            assert_eq!(
-                crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-                "null"
-            );
-        }
-    }
 
     // --- choose (E9, 120a) ---
 
@@ -3672,7 +3328,7 @@ mod tests {
     /// A switch as the user meets it: it always goes through (H8), and the
     /// save after it settles the series' clock change. `ask` and `wait` are
     /// the save's ([`SavedZones::clock_change`], `ask` only where nothing
-    /// waits), judged on the fields as the shell moved them ([`landed`]);
+    /// waits), judged on the fields as the form moved them ([`landed`]);
     /// `answered` is the state once the save's question is answered.
     struct Settled {
         state: EventZoneState,
@@ -3724,7 +3380,7 @@ mod tests {
         }
     }
 
-    /// The form after a switch, its fields' carried values as the shell
+    /// The form after a switch, its fields' carried values as the form
     /// leaves them (`shared/clockFields.ts`): an edge that keeps its typed
     /// date and time carries nothing (`keepingWallTimes`); two edges that
     /// keep their instants both carry their values as typed where one names
@@ -4297,7 +3953,7 @@ mod tests {
         assert_eq!((s.ask, s.wait), (None, None));
     }
 
-    /// The save judges the fields where the shell moved them (138a): an
+    /// The save judges the fields where the form moved them (138a): an
     /// edge that keeps its typed date and time onto a new clock names the
     /// instant they read there.
     #[test]
@@ -4332,7 +3988,7 @@ mod tests {
         let s = switch(&form, &whole);
         assert_eq!((s.ask.clone(), s.wait), (None, None));
         let form = switched(&form, &s, &whole);
-        // Times again: the shell moves 18:00 onto Tokyo, the start it
+        // Times again: the form moves 18:00 onto Tokyo, the start it
         // opened with, and the save asks.
         let timed = all_day(&form, false);
         let s = switch_event_zones(&form, &timed).expect("the instants read");
@@ -4662,95 +4318,6 @@ mod tests {
         to.calendar = Some(no_zone);
         to.now.calendar_moved = true;
         assert_eq!(switch(&form, &to).moves, onto_device);
-    }
-
-    #[test]
-    fn the_door_chooses_and_switches() {
-        let question = json!({
-            "op": "choose",
-            "form": {"device": {"zone": BERLIN}},
-            "edge": "start",
-            "pick": {"kind": "zone", "zone": TOKYO}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            concat!(
-                r#"{"state":{"start":{"chosen":{"tzid":"Asia/Tokyo"},"alone":true},"#,
-                r#""end":{"chosen":{"tzid":"Asia/Tokyo"},"alone":false},"ruleClock":null,"tookDefault":null},"#,
-                r#""moves":{"start":{"clock":{"kind":"zone","tzid":"Asia/Tokyo"},"keep":"wall_times"},"#,
-                r#""end":{"clock":{"kind":"zone","tzid":"Asia/Tokyo"},"keep":"wall_times"}},"#,
-                r#""follower":"end","ask":null,"unchanged":false}"#
-            )
-        );
-        let question = json!({
-            "op": "choose",
-            "form": {"device": {"zone": BERLIN}},
-            "edge": "end",
-            "pick": {"kind": "unchanged"}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            concat!(
-                r#"{"state":{"start":{"chosen":null,"alone":false},"#,
-                r#""end":{"chosen":null,"alone":false},"ruleClock":null,"tookDefault":null},"#,
-                r#""moves":{},"follower":null,"ask":null,"unchanged":true}"#
-            )
-        );
-        let question = json!({
-            "op": "choose",
-            "form": {"editor": {"readOnly": true}, "device": {"zone": BERLIN}},
-            "edge": "start",
-            "pick": {"kind": "zone", "zone": null}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            "null"
-        );
-        let series = json!({"tzid": null, "end_tzid": null, "recurrence": {"rrule": WEEKLY}});
-        let question = json!({
-            "op": "switch",
-            "form": {
-                "editor": {"isEdit": true},
-                "opened": series,
-                "now": {"rrule": WEEKLY},
-                "device": {"zone": BERLIN}
-            },
-            "to": {"editor": {"isEdit": true}, "opened": series}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            concat!(
-                r#"{"state":{"start":{"chosen":null,"alone":false},"#,
-                r#""end":{"chosen":null,"alone":false},"ruleClock":null,"tookDefault":null},"#,
-                r#""moves":{"start":{"clock":{"kind":"device"},"keep":"instants"},"#,
-                r#""end":{"clock":{"kind":"device"},"keep":"instants"}},"#,
-                r#""repeatClock":"device","dropsAnswer":false,"unapplied":[]}"#
-            )
-        );
-        let question = json!({
-            "op": "switch",
-            "form": {"instants": {"startAt": "tomorrow"}},
-            "to": {}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            "null"
-        );
-        let question = json!({
-            "op": "keepRuleZone",
-            "form": {"instants": {"startAt": "tomorrow"}}
-        });
-        assert_eq!(
-            crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
-            "null"
-        );
-    }
-
-    #[test]
-    fn not_json_is_an_error() {
-        assert!(crate::rule_call::ask("event_zone_form", "not json").is_err());
-        assert!(crate::rule_call::ask("event_zone_form", r#"{"op":"choose"}"#).is_err());
-        assert!(crate::rule_call::ask("event_zone_form", r#"{"form":{}}"#).is_err());
     }
 
     // --- the save after a switch (H8, H9, H10) ---
@@ -5155,79 +4722,5 @@ mod into_calendar {
         let saved =
             zones_into_calendar(&row(Some(NEW_YORK), Some(NEW_YORK)), None).expect("answered");
         assert_eq!(saved.refusal, None);
-    }
-}
-
-#[cfg(test)]
-mod contract {
-    //! The shared fixture.
-
-    use serde_json::Value;
-
-    fn fixture() -> Value {
-        let text = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/eventZoneForm.json"
-        ));
-        serde_json::from_str(text).expect("the fixture parses")
-    }
-
-    #[test]
-    fn every_row_gives_its_answer() {
-        let doc = fixture();
-        let rows = doc["rows"].as_array().expect("rows");
-        // Anti-silence: the rows the rules turn on, by name.
-        for needed in [
-            "open-kiev-beside-kyiv-is-linked",
-            "view-a-new-series-in-a-calendar-without-the-device-zone-asks-22a",
-            "view-a-stored-series-waits-for-its-moved-start",
-            "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
-            "save-an-end-zone-comes-before-a-zone-taken-away",
-            "choose-at-the-end-of-a-linked-stored-series-asks",
-            "choose-no-zone-where-a-stored-zone-would-go-answers-null",
-            "switch-the-whole-series-after-an-occurrence-pick-goes-through",
-            "save-after-a-switch-asks-the-series-clock-change",
-            "keep-rule-zone-puts-the-start-back-untouched",
-            "choose-no-zone-where-the-linked-end-would-lose-its-zone-answers-null",
-            "save-after-a-switch-waits-and-names-the-rule-zone",
-            "view-a-form-only-shown-names-why-it-is-read",
-            "view-the-tail-has-pickers-as-a-series-of-its-own",
-            "choose-at-the-tail-asks-from-the-series-zone",
-            "save-the-tail-after-a-switch-asks-the-clock-change",
-            "view-a-tail-whose-start-moved-waits",
-            "keep-rule-zone-at-the-tail-puts-the-start-back",
-            "switch-from-the-tail-to-one-occurrence-drops-its-answer",
-            "save-a-pick-at-the-tail-the-calendar-cannot-keep-is-refused",
-            "view-an-occurrence-without-occurrence-zone-reads-its-zone",
-            "view-an-occurrence-with-occurrence-zone-has-pickers",
-            "switch-from-the-whole-series-to-its-tail-drops-the-answer",
-            "an-instant-that-is-not-rfc-3339-answers-null",
-        ] {
-            assert!(
-                rows.iter().any(|r| r["name"] == needed),
-                "fixture lost {needed}"
-            );
-        }
-        // Every op is asked at least once.
-        for op in [
-            "open",
-            "view",
-            "save",
-            "deviceDefault",
-            "choose",
-            "switch",
-            "keepRuleZone",
-        ] {
-            assert!(
-                rows.iter().any(|r| r["question"]["op"] == op),
-                "no row asks {op}"
-            );
-        }
-        for row in rows {
-            let answer = crate::rule_call::ask("event_zone_form", &row["question"].to_string())
-                .expect("the question reads");
-            let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
-            assert_eq!(answer, row["expect"], "{}", row["name"]);
-        }
     }
 }

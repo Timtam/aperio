@@ -19,9 +19,3 @@ export const remindersWith = (
     now: new Date().toISOString(),
     device: localTimeZone(),
   });
-
-/** Those of a calendar's own reminders that go into a new event of it. */
-export const defaultsAttached = (
-  defaults: readonly PlacedReminder[],
-  allDay: boolean,
-): PlacedReminder[] => coreRule('defaults_attached', [...defaults], allDay);

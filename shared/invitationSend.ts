@@ -6,11 +6,9 @@
  */
 
 import { coreRule } from './core';
-import type { CalendarEvent } from './generated/CalendarEvent';
 import type { MailOccurrence } from './generated/MailOccurrence';
 import type { MailPlan } from './generated/MailPlan';
 import type { MailRecipient } from './generated/MailRecipient';
-import type { NoticeCalendar } from './generated/NoticeCalendar';
 import { joinNames } from './listWords';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 
@@ -374,12 +372,6 @@ export function sendsAfterSave<E extends OfferEvent>(
   if (removed.length === 0) return next;
   return { event: saved, offer: 'cancel', to: removed, then: next };
 }
-
-/** Whether an event can be sent to its guests as a file, from the calendar it is in. */
-export const sendsByFile = (
-  event: CalendarEvent,
-  calendar: NoticeCalendar | undefined,
-): boolean => coreRule('sends_by_file', event, calendar ?? null);
 
 /** Whether `text` reads as one mail address. */
 export function isMailAddress(text: string): boolean {

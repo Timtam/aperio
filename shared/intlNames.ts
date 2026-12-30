@@ -1,18 +1,6 @@
 // Days in the reader's language, from the platform. Nothing here is a rule: which day
 // one names is decided in the core, this only says what it is called.
 
-import type { Weekday } from './generated/Weekday';
-
-/** The core's weekdays, Monday first, as RFC 5545 counts a week. */
-export const WEEKDAYS_FROM_MONDAY: Weekday[] = [
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-  'sunday',
-];
 
 /**
  * A day (`YYYY-MM-DD`) written out in `language`: "15 March 2027", „15. März
