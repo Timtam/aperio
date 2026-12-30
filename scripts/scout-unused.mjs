@@ -94,7 +94,7 @@ const add = (search, item) => {
 
 // ── TS exports nobody else names; files no production code imports ──────────
 {
-  const isTest = (f) => /(\.test\.|\.spec\.|\/test-stubs\/|test-setup|\/__tests__\/|\/tests?\/|\/testing\/|contractSupport)/.test(f);
+  const isTest = (f) => /(\.test\.|\.spec\.|test-setup|\/__tests__\/|\/tests?\/|\/testing\/|contractSupport)/.test(f);
   const codeExt = /\.(ts|tsx|js|mjs|cjs|kt|swift|rs|json|mdx|astro)$/;
   const tok = /[A-Za-z_$][A-Za-z0-9_$]*/g;
   const all = files.filter((f) => codeExt.test(f) && !f.endsWith('package-lock.json'));

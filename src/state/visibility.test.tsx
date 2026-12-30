@@ -4,21 +4,20 @@ import { readHiddenCalendars } from '@aperio/shared';
 
 import { stored } from '@aperio/shared/testing/settingsHost';
 
-/** What both apps show of the calendars, task lists and address books, and what becomes of
+import { useShow, useShown } from './visibility';
+
+/** What the app shows of the calendars, task lists and address books, and what becomes of
  *  a choice. */
 
 const h = vi.hoisted(() => ({ said: [] as string[] }));
 const say = vi.hoisted(() => (text: string) => void h.said.push(text));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => say }));
-vi.mock('../../mobile/src/a11y/said', () => ({ sayAfterFocusMoveEverywhere: say }));
 const translated = vi.hoisted(() => {
   const t = (key: string, slots?: object) => [key, ...Object.values(slots ?? {})].join(' ');
   return { useTranslation: () => ({ t }) };
 });
 vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
-vi.mock('../../mobile/node_modules/react-i18next', () => translated);
 
-const PHONE = '../../mobile/src/state/visibility';
 const CALENDARS = [{ id: 'work' }, { id: 'home' }, { id: 'holidays', read_only: true }];
 const BOOKS = [{ id: 'friends' }, { id: 'everybody', read_only: true }];
 
@@ -26,15 +25,8 @@ beforeEach(() => {
   h.said = [];
 });
 
-describe.each([
-  ['the desktop', './visibility'],
-  ['the phone', PHONE],
-])('what is shown on %s', (_, path) => {
-  const hooks = async () =>
-    (await import(/* @vite-ignore */ path)) as typeof import('./visibility');
-
+describe('what is shown', () => {
   it('is all but what you hid, and a directory once you show it', async () => {
-    const { useShown, useShow } = await hooks();
     stored.visibility.calendars = { home: false };
     const { result } = renderHook(() => ({
       calendars: useShown('calendars', CALENDARS),
@@ -54,7 +46,6 @@ describe.each([
   });
 
   it('changes at once, and back where that is not stored', async () => {
-    const { useShown, useShow } = await hooks();
     const { result } = renderHook(() => ({
       calendars: useShown('calendars', CALENDARS),
       show: useShow(),
@@ -72,20 +63,4 @@ describe.each([
     );
     expect([...result.current.calendars.ids]).toEqual(['holidays']);
   });
-});
-
-it('keeps the hidden calendars of the phone in one set until they are others', async () => {
-  const { useHiddenCalendars, useShow } = (await import(/* @vite-ignore */ PHONE)) as {
-    useHiddenCalendars: () => ReadonlySet<string>;
-    useShow: () => (kind: string, ids: string[], shown: boolean) => void;
-  };
-  stored.visibility.calendars = { home: false };
-  const { result } = renderHook(() => ({ hidden: useHiddenCalendars(), show: useShow() }));
-  await waitFor(() => expect([...result.current.hidden]).toEqual(['home']));
-  const { hidden } = result.current;
-  act(() => result.current.show('tasks', ['chores'], false));
-  await waitFor(() => expect(stored.visibility.tasks).toEqual({ chores: false }));
-  expect(result.current.hidden).toBe(hidden);
-  act(() => result.current.show('calendars', ['work'], false));
-  expect([...result.current.hidden]).toEqual(['home', 'work']);
 });

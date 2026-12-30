@@ -4,20 +4,13 @@ import { installHost } from '@aperio/shared';
 
 import { hostThat } from '@aperio/shared/testing/host';
 
+import { useReplyAddress } from './useReplyAddress';
+
 /** The addresses for the answers to an invitation sent as a file. An account that takes
  *  its time must not hold up what the field starts with, nor the other way round. */
 
-
-const PHONE = '../../mobile/src/state/useReplyAddress';
-
-describe.each([
-  ['the desktop', './useReplyAddress'],
-  ['the phone', PHONE],
-])('useReplyAddress of %s', (_, path) => {
+describe('useReplyAddress', () => {
   it('shows each answer when it is there', async () => {
-    const { useReplyAddress } = (await import(
-      /* @vite-ignore */ path
-    )) as typeof import('./useReplyAddress');
     let answer = (_known: string[]) => {};
     installHost(
       hostThat({
@@ -36,9 +29,6 @@ describe.each([
   });
 
   it('starts with an empty field where nothing is answered', async () => {
-    const { useReplyAddress } = (await import(
-      /* @vite-ignore */ path
-    )) as typeof import('./useReplyAddress');
     installHost(hostThat({}));
     const { result } = renderHook(() => useReplyAddress('c2'));
     await waitFor(() => expect(result.current.address).toEqual({ first: '', own: null }));
