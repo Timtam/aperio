@@ -1781,7 +1781,7 @@ function WeekDayTasks({
   onDragStart,
   onDragEnd,
 }: {
-  entries: DayTaskEntry[];
+  entries: readonly DayTaskEntry[];
   /** This day's index in the week, for the activedescendant option id. */
   cellIndex: number;
   /** GRID vs compact-LIST layout. Drives ONLY a visual modifier class on the
