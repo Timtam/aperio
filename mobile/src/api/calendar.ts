@@ -80,13 +80,6 @@ export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
   // nothing stamps one here. Mirrors the desktop.
   hostCall('create_event', { request });
 
-/** Parse a free-form attendee entry ("Name <email>" or a bare email) into its
- *  name + email via the shared cal-core parser (synchronous). The parser only
- *  splits on the bracket pair — it does NOT validate, so a bare non-email string
- *  comes back whole as `email`; callers do their own email-shape check. */
-export const parseAttendee = (entry: string): { name: string | null; email: string } =>
-  coreRule('parse_attendee', entry);
-
 // ── RSVP (§7.3) ──────────────────────────────────────────────────────────────
 
 /** The connected account's email for `calendarId` — the RSVP "who am I", used

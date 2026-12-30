@@ -22,7 +22,7 @@ use chrono::NaiveDate;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, ParsedAttendee};
+use crate::attendee;
 use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, AttendeeNotice, NoticeCalendar,
     NoticeEvent,
@@ -50,6 +50,7 @@ use crate::failure_words::{
 };
 #[cfg(feature = "zones")]
 use crate::given_series::{GivenClock, GivenRuleMove};
+use crate::guests::{enter_guest, GuestEntered};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
@@ -167,12 +168,6 @@ rules! {
     normal_priority(previous: Option<TaskPriority>) -> TaskPriority =
         Ok(normal_priority(previous));
 
-    /// The name and the address of an attendee entry, `Name <address>` or a
-    /// bare address.
-    parse_attendee(entry: String) -> ParsedAttendee = Ok({
-        let (name, email) = attendee::parse(&entry);
-        ParsedAttendee { name, email }
-    });
     /// Which of these titles of earlier items are shown under what is typed now.
     titles_shown(titles: Vec<String>, typed: String) -> Vec<bool> =
         Ok(earlier::shown(&titles, &typed));
@@ -186,6 +181,9 @@ rules! {
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// The guests of an event after `entry` was entered.
+    enter_guest(guests: Vec<String>, entry: String) -> GuestEntered =
+        Ok(enter_guest(guests, &entry));
     /// The whole number `text` is, where it lies between `least` and `most`; the biggest for
     /// one that is too big.
     number_typed(text: String, least: u32, most: u32) -> Option<u32> =
@@ -502,8 +500,8 @@ mod tests {
             r#""medium""#
         );
         assert_eq!(
-            call_rule("parse_attendee", r#"["Kim <kim@example.org>"]"#).unwrap(),
-            r#"{"name":"Kim","email":"kim@example.org"}"#
+            call_rule("is_mail_address", r#"["kim@example.org"]"#).unwrap(),
+            "true"
         );
         assert!(call_rule("listed_zone_labels", "null")
             .unwrap()

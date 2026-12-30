@@ -85,6 +85,7 @@ pub mod group_suggestion;
 mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
+pub mod guests;
 pub mod home;
 #[cfg(feature = "zones")]
 pub mod import_into;

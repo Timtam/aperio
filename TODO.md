@@ -279,6 +279,7 @@ Siehe DESIGN §4.2.
     - [x] 4-5: die Seite der Synchronisation.
     - [ ] 4-6: das Formular eines Termins.
       - [x] 4-6a: die Felder der Wiederholung.
+      - [x] 4-6b: die Gäste.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,

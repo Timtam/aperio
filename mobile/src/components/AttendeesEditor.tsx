@@ -10,42 +10,21 @@ import {
   View,
 } from 'react-native';
 
-import { formatAttendee, OpenQuestion, primaryChannelValue } from '@aperio/shared';
-import type { AttendeeNotice } from '@aperio/shared';
+import { enterGuest, guestOffers, OpenQuestion, say } from '@aperio/shared';
+import type { AttendeeNotice, GuestOffer } from '@aperio/shared';
 
+import { showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
-import { parseAttendee } from '../api/calendar';
-import { searchContacts, type Contact } from '../api/contacts';
 import { useCacheReload } from '../state/cacheObserver';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
-// Event attendees editor — the mobile analogue of the desktop AttendeePicker.
-// Attendees are free-form "Name <email>" / bare-email strings (the wire shape);
-// the shared cal-core parser extracts the email (the CN in "Name <email>", else
-// the whole entry — it does NOT validate), so each new entry is then checked for
-// an email shape here and de-duplicated by that email. Screen-reader-first: a
-// labelled add field + button, a contacts typeahead below it (the SR-natural
-// analogue of the desktop combobox — a list of result BUTTONS, not an
-// aria-activedescendant popup, since TalkBack/VoiceOver have no combobox idiom),
-// a list of removable attendees with SR focus moved on add/remove, and a "notify
-// attendees" switch shown only when the calendar can actually invite (RFC-6638
-// scheduling), matching the desktop's gating.
+// The guests of an event, the phone's counterpart of the desktop's AttendeePicker.
+// Who may be invited, whom a contact stands for, and what is said of it comes from the
+// core (`cal_core::guests`). The offers are a list of buttons below the field, not a
+// combobox: TalkBack and VoiceOver know none. The reader's focus moves with an added or
+// removed guest.
 
 const SEARCH_DEBOUNCE_MS = 180;
-const MAX_SUGGESTIONS = 8;
-
-/** A pragmatic "looks like an email" check (cal-core's parser does no
- *  validation). Stricter than the desktop picker, which accepts any non-empty
- *  string — but the UI promises a valid address, so we hold to that. */
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function emailOf(entry: string): string {
-  try {
-    return parseAttendee(entry).email;
-  } catch {
-    return '';
-  }
-}
 
 export function AttendeesEditor({
   value,
@@ -81,67 +60,38 @@ export function AttendeesEditor({
    *  the guests and before the notice, as on the desktop. */
   wayChoice?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<Contact[]>([]);
+  const [suggestions, setSuggestions] = useState<GuestOffer[]>([]);
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
   const { registerRow, registerAdd, onAdd, onRemove } = useListFocusManager(value.length);
 
-  /** Append an entry: dedupe by email (or the raw string when no email), move
-   *  SR focus to the new row, announce. `validate` gates the email-shape check
-   *  — on for the free-form field, off for a picked contact (trusted). Returns
-   *  whether the field should clear. */
-  const commitEntry = useCallback(
-    (entry: string, validate: boolean): boolean => {
-      const trimmed = entry.trim();
-      if (trimmed === '') return false;
-      const email = emailOf(trimmed);
-      if (validate && !EMAIL_RE.test(email)) {
-        setError(t('dialogs.event.attendees.invalid'));
-        AccessibilityInfo.announceForAccessibility(t('dialogs.event.attendees.invalid'));
-        return false;
-      }
-      const key = (email || trimmed).toLowerCase();
-      if (value.some((a) => (emailOf(a) || a).toLowerCase() === key)) {
-        setError(null);
-        AccessibilityInfo.announceForAccessibility(t('dialogs.event.attendees.alreadyOnList'));
-        return true;
-      }
-      setError(null);
+  /** Invite who was typed or picked. What invites nobody stays in the field. */
+  const enter = (entry: string) => {
+    if (entry.trim() === '') return;
+    const { guests, said, is_refused } = enterGuest(value, entry);
+    const words = say(said, t, i18n.language);
+    if (is_refused) {
+      showSaid(setError, words);
+      return;
+    }
+    const isNew = guests.length > value.length;
+    if (isNew) {
       onAdd();
-      const next = [...value, trimmed];
-      onChange(next);
-      const added = t('dialogs.event.attendees.added', { name: trimmed });
-      const note = addedNote?.(next);
-      AccessibilityInfo.announceForAccessibility(note ? `${added} ${note}` : added);
-      return true;
-    },
-    [value, onChange, onAdd, addedNote, t],
-  );
-
-  const add = () => {
-    if (commitEntry(input, true)) {
-      setInput('');
-      setSuggestions([]);
+      onChange(guests);
     }
+    const note = isNew ? addedNote?.(guests) : null;
+    AccessibilityInfo.announceForAccessibility(note ? `${words} ${note}` : words);
+    setError(null);
+    setInput('');
+    setSuggestions([]);
   };
 
-  // Pick a contact from the typeahead — formats it to the "Name <email>" wire
-  // shape and commits (no email-shape validation; the contact is trusted).
-  const pickContact = (contact: Contact) => {
-    if (commitEntry(formatAttendee(contact), false)) {
-      setInput('');
-      setSuggestions([]);
-    }
-  };
-
-  // Contacts typeahead — debounced search over the existing bridge, mirroring
-  // the desktop AttendeePicker: filter out already-listed contacts, cap the
-  // list, and announce the result count politely so the user knows suggestions
-  // appeared without it interrupting their typing.
+  // The contacts that match, looked for once typing pauses. How many there are is said
+  // politely, so it does not interrupt it.
   const lastAnnounced = useRef<number>(-1);
   // A book the search had read in the background comes in: search again.
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -161,24 +111,17 @@ export function AttendeesEditor({
     }
     const handle = setTimeout(() => {
       const counts = question.ask();
-      void searchContacts(trimmed)
-        .then((rows) => {
+      void guestOffers(trimmed, value)
+        .then((offers) => {
           if (!counts()) return;
-          const taken = new Set(value.map((a) => emailOf(a).toLowerCase()));
-          const filtered = rows
-            .filter((c) => {
-              const email = primaryChannelValue(c.emails)?.toLowerCase();
-              return !email || !taken.has(email);
-            })
-            .slice(0, MAX_SUGGESTIONS);
-          setSuggestions(filtered);
+          setSuggestions(offers);
           // Announce once per settled result set (the debounce already gates
           // this to typing pauses), not on every keystroke.
-          if (filtered.length !== lastAnnounced.current) {
-            lastAnnounced.current = filtered.length;
-            if (filtered.length > 0) {
+          if (offers.length !== lastAnnounced.current) {
+            lastAnnounced.current = offers.length;
+            if (offers.length > 0) {
               AccessibilityInfo.announceForAccessibility(
-                t('dialogs.event.attendees.suggestionsCount', { count: filtered.length }),
+                t('dialogs.event.attendees.suggestionsCount', { count: offers.length }),
               );
             }
           }
@@ -251,7 +194,10 @@ export function AttendeesEditor({
         <TextInput
           style={styles.input}
           value={input}
-          onChangeText={setInput}
+          onChangeText={(next) => {
+            setInput(next);
+            setError(null);
+          }}
           placeholder={t('dialogs.event.attendees.placeholder')}
           // Not the heading's word again, nor the Add button's: what goes in.
           accessibilityLabel={t('dialogs.event.attendees.inputLabel')}
@@ -259,13 +205,13 @@ export function AttendeesEditor({
           autoCorrect={false}
           keyboardType="email-address"
           returnKeyType="done"
-          onSubmitEditing={add}
+          onSubmitEditing={() => enter(input)}
         />
         <Pressable
           ref={registerAdd}
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.event.attendees.add')}
-          onPress={add}
+          onPress={() => enter(input)}
           style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
         >
           <Text style={styles.addButtonText}>{t('mobile.add')}</Text>
@@ -279,34 +225,25 @@ export function AttendeesEditor({
           accessibilityLabel={t('dialogs.event.attendees.popupLabel')}
           style={styles.suggestions}
         >
-          {suggestions.map((c) => {
-            const email = primaryChannelValue(c.emails);
-            return (
-              <Pressable
-                key={c.id}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  email
-                    ? t('dialogs.event.attendees.suggestionLabel', {
-                        name: c.display_name,
-                        email,
-                      })
-                    : c.display_name
-                }
-                onPress={() => pickContact(c)}
-                style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}
-              >
-                <Text style={styles.suggestionName} importantForAccessibility="no">
-                  {c.display_name}
-                </Text>
-                {email != null && (
-                  <Text style={styles.suggestionEmail} importantForAccessibility="no">
-                    {email}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
+          {suggestions.map((offer) => (
+            <Pressable
+              key={`${offer.list_id}/${offer.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={t('dialogs.event.attendees.suggestionLabel', {
+                name: offer.name,
+                email: offer.address,
+              })}
+              onPress={() => enter(offer.entry)}
+              style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}
+            >
+              <Text style={styles.suggestionName} importantForAccessibility="no">
+                {offer.name}
+              </Text>
+              <Text style={styles.suggestionEmail} importantForAccessibility="no">
+                {offer.address}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       )}
 

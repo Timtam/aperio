@@ -10,58 +10,37 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  formatAttendee,
+  enterGuest,
+  guestOffers,
   OpenQuestion,
-  primaryChannelValue,
   sameContact,
+  say,
+  type GuestOffer,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { searchContacts } from '../api/client';
-import type { Contact } from '../api/types';
 import { useDialogState } from '../state/dialogStateContext';
 
 /**
- * Attendees picker for the EventDialog (DESIGN.md §10.4).
+ * The guests of an event (DESIGN.md §10.4): a chip for each, and a combobox that
+ * offers contacts with a mail address. Who may be invited, and what is said of it,
+ * comes from the core (`cal_core::guests`).
  *
- * Surface: chips for the current attendees plus a combobox input
- * that autocompletes against the user's contacts. Picks an
- * existing contact (Enter / click) or accepts a free-form
- * email-shaped string (Tab / Enter on an unmatched value) so
- * non-contact recipients still get on the list.
- *
- * ARIA shape (W3C ARIA APG combobox-with-listbox-popup, autoselect
- * variant):
- *  - The input has `role="combobox"`, `aria-autocomplete="list"`,
- *    `aria-controls` pointing at the popup, `aria-expanded`
- *    tracking whether suggestions are visible, and
- *    `aria-activedescendant` referencing the currently-highlighted
- *    option.
- *  - The popup is a `role="listbox"` with `role="option"` rows.
- *  - The current attendees render as a `role="list"` of
- *    `role="listitem"` chips, each with a delete button whose
- *    accessible name is "Max remove" (single-action confirm:
- *    backend has no concept of attendee soft-delete).
+ * ARIA shape: the W3C APG's combobox with a listbox popup. The best offer is
+ * highlighted by itself, but for who typed a whole address of somebody else.
  *
  * Keyboard:
- *  - ArrowDown / ArrowUp move through the popup
- *  - Enter picks the highlighted suggestion (or commits the raw
- *    text when none is highlighted)
- *  - Escape closes the popup without committing
- *  - Backspace on an empty input removes the last chip
- *  - Tab closes the popup; if a suggestion is highlighted it's
- *    committed first (autoselect behaviour the APG calls out as
- *    the friendlier default for email pickers)
+ *  - ArrowDown / ArrowUp move through the offers
+ *  - Enter takes the highlighted offer, or what was typed where none is
+ *  - Tab takes the highlighted offer too; what was typed stays in the field
+ *  - Escape closes the popup without taking anything
+ *  - Backspace in the empty field removes the last guest
  */
 
 const SEARCH_DEBOUNCE_MS = 180;
-const MAX_SUGGESTIONS = 8;
 
 export interface AttendeePickerProps {
-  /** Current attendees — each entry is an opaque string that
-   *  round-trips through the backend's `attendees` field. The
-   *  picker uses `formatAttendee(Contact)` for picks and the raw
-   *  string for free-form entries. */
+  /** Each a mail address, or `Name <address>`. */
   value: string[];
   onChange: (next: string[]) => void;
   /** Optional id used to label the combobox via `aria-labelledby`.
@@ -81,7 +60,7 @@ export function AttendeePicker({
   labelledBy,
   addedNote,
 }: AttendeePickerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -100,13 +79,15 @@ export function AttendeePicker({
     return () => window.clearTimeout(handle);
   }, [query]);
 
-  const [suggestions, setSuggestions] = useState<Contact[]>([]);
+  const [suggestions, setSuggestions] = useState<GuestOffer[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [open, setOpen] = useState(false);
+  /** Why what was entered invites nobody, until something else is typed. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const { dataVersion } = useDialogState();
   const [question] = useState(() => new OpenQuestion());
   /** The query the suggestions answer, and the suggestions. */
-  const answered = useRef<{ query: string; hits: Contact[] } | null>(null);
+  const answered = useRef<{ query: string; hits: GuestOffer[] } | null>(null);
   const highlighted = useRef(-1);
   highlighted.current = highlightedIndex;
   // Two answers may come before the next render, and the second one asks who
@@ -130,33 +111,22 @@ export function AttendeePicker({
       return;
     }
     const counts = question.ask();
-    searchContacts(trimmed)
-      .then((rows) => {
+    guestOffers(trimmed, value)
+      .then((offers) => {
         if (!counts()) return;
-        // Filter out contacts that are already on the chip list —
-        // the picker shouldn't suggest someone the user just added.
-        const taken = new Set(value);
-        const hits = rows.filter((c) => !taken.has(formatAttendee(c)));
-        const filtered = hits.slice(0, MAX_SUGGESTIONS);
         const before =
           answered.current?.query === trimmed ? answered.current.hits : null;
         // The same question, answered again: whoever is highlighted stays in
         // the list and stays it, so Enter adds nobody else.
         const held = before?.[highlighted.current];
-        if (held && !filtered.some((c) => sameContact(c, held))) {
-          filtered.splice(
-            MAX_SUGGESTIONS - 1,
-            1,
-            hits.find((c) => sameContact(c, held)) ?? held,
-          );
-        }
+        const isHeld = (offer: GuestOffer) => held != null && sameContact(offer, held);
+        const filtered =
+          held && !offers.some(isHeld) ? [...offers.slice(0, -1), held] : offers;
         answered.current = { query: trimmed, hits: filtered };
         setSuggestions(filtered);
         if (before !== null && before.length > 0) {
           // A popup the user closed stays closed.
-          highlight(
-            held ? filtered.findIndex((c) => sameContact(c, held)) : -1,
-          );
+          highlight(filtered.findIndex(isHeld));
           if (filtered.length === 0) setOpen(false);
           return;
         }
@@ -165,14 +135,11 @@ export function AttendeePicker({
           filtered.length > 0 &&
             (before === null || document.activeElement === inputRef.current),
         );
-        // Auto-highlight the first hit — APG autoselect pattern.
-        // Saves a keypress for the common case ("type max →
-        // Enter").
-        highlight(filtered.length > 0 ? 0 : -1);
+        highlight(filtered.findIndex((offer) => offer.is_first_choice));
       })
       .catch((err) => {
         if (!counts()) return;
-        console.warn('search_contacts failed', err);
+        console.warn('guest_offers failed', err);
         answered.current = { query: trimmed, hits: [] };
         setSuggestions([]);
         setOpen(false);
@@ -186,27 +153,26 @@ export function AttendeePicker({
 
   const addAttendee = useCallback(
     (entry: string) => {
-      const trimmed = entry.trim();
-      if (!trimmed) return;
-      if (value.includes(trimmed)) {
-        // Soft no-op + SR feedback — the user just confirmed an
-        // already-listed attendee; saying so beats silently
-        // swallowing the keystroke.
-        announce(t('dialogs.event.attendees.alreadyOnList'));
+      if (!entry.trim()) return;
+      const { guests, said, is_refused } = enterGuest(value, entry);
+      const words = say(said, t, i18n.language);
+      if (is_refused) {
+        setRefusal(words);
+        announce(words);
         return;
       }
-      const next = [...value, trimmed];
-      onChange(next);
-      const added = t('dialogs.event.attendees.added', { name: trimmed });
-      const note = addedNote?.(next);
-      announce(note ? `${added} ${note}` : added);
+      const isNew = guests.length > value.length;
+      if (isNew) onChange(guests);
+      const note = isNew ? addedNote?.(guests) : null;
+      announce(note ? `${words} ${note}` : words);
+      setRefusal(null);
       setQuery('');
       setDebouncedQuery('');
       setSuggestions([]);
       setOpen(false);
       setHighlightedIndex(-1);
     },
-    [value, onChange, addedNote, announce, t],
+    [value, onChange, addedNote, announce, t, i18n.language],
   );
 
   const removeAt = useCallback(
@@ -224,15 +190,12 @@ export function AttendeePicker({
     [value, onChange, announce, t],
   );
 
-  const commitCurrentInput = useCallback(() => {
-    if (highlightedIndex >= 0 && suggestions[highlightedIndex]) {
-      addAttendee(formatAttendee(suggestions[highlightedIndex]));
-      return;
-    }
-    const raw = query.trim();
-    if (!raw) return;
-    addAttendee(raw);
-  }, [highlightedIndex, suggestions, query, addAttendee]);
+  /** The highlighted offer, where it answers what is typed by now. */
+  const chosen = useCallback(
+    () =>
+      answered.current?.query === query.trim() ? suggestions[highlightedIndex] : undefined,
+    [query, suggestions, highlightedIndex],
+  );
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -258,7 +221,7 @@ export function AttendeePicker({
           // adding the attendee — which is almost certainly NOT
           // what the user means while typing in the picker.
           event.preventDefault();
-          commitCurrentInput();
+          addAttendee(chosen()?.entry ?? query);
           return;
         case 'Escape':
           if (open) {
@@ -274,8 +237,9 @@ export function AttendeePicker({
           // before focus leaves, then close the popup. The user
           // expects "type-tab" to confirm; the APG autoselect
           // pattern recommends this for email-shaped pickers.
-          if (highlightedIndex >= 0 && suggestions[highlightedIndex]) {
-            addAttendee(formatAttendee(suggestions[highlightedIndex]));
+          {
+            const offer = chosen();
+            if (offer) addAttendee(offer.entry);
           }
           setOpen(false);
           return;
@@ -292,16 +256,16 @@ export function AttendeePicker({
     [
       suggestions,
       open,
-      highlightedIndex,
       query,
       value,
       addAttendee,
       removeAt,
-      commitCurrentInput,
+      chosen,
     ],
   );
 
   const popupId = `${id}-popup`;
+  const refusalId = `${id}-refusal`;
 
   // Picker is a single, self-contained block — no portal, sits
   // where the dialog lays it out. The popup is absolutely
@@ -352,7 +316,10 @@ export function AttendeePicker({
           ref={inputRef}
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setRefusal(null);
+          }}
           onKeyDown={handleKeyDown}
           onFocus={() => {
             if (suggestions.length > 0) setOpen(true);
@@ -370,6 +337,8 @@ export function AttendeePicker({
           aria-expanded={showPopup}
           aria-autocomplete="list"
           aria-activedescendant={ariaActiveDescendant}
+          aria-invalid={refusal != null || undefined}
+          aria-describedby={refusal != null ? refusalId : undefined}
           autoComplete="off"
           spellCheck={false}
           className="attendee-picker__input"
@@ -384,10 +353,9 @@ export function AttendeePicker({
           >
             {suggestions.map((c, i) => {
               const focused = i === highlightedIndex;
-              const email = primaryChannelValue(c.emails);
               return (
                 <li
-                  key={c.id}
+                  key={`${c.list_id}/${c.id}`}
                   id={optionId(i)}
                   role="option"
                   aria-selected={focused}
@@ -397,7 +365,7 @@ export function AttendeePicker({
                   // mouse never lands.
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    addAttendee(formatAttendee(c));
+                    addAttendee(c.entry);
                   }}
                   className={
                     'attendee-picker__option' +
@@ -405,19 +373,22 @@ export function AttendeePicker({
                   }
                 >
                   <span className="attendee-picker__option-name">
-                    {c.display_name}
+                    {c.name}
                   </span>
-                  {email && (
-                    <span className="attendee-picker__option-email">
-                      {email}
-                    </span>
-                  )}
+                  <span className="attendee-picker__option-email">
+                    {c.address}
+                  </span>
                 </li>
               );
             })}
           </ul>
         )}
       </div>
+      {refusal != null && (
+        <p id={refusalId} className="form__error">
+          {refusal}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,9 +1,5 @@
-// Weekday and month names in the reader's language, from the platform.
-//
-// Both editors' repeat pickers spelled these out for themselves, and the
-// repeat summary (84a) needs the same names in the same language on both
-// surfaces. Nothing here is a rule — which day a rule names is decided in the
-// core; this only says what that day is called.
+// Days in the reader's language, from the platform. Nothing here is a rule: which day
+// one names is decided in the core, this only says what it is called.
 
 import type { Weekday } from './generated/Weekday';
 
@@ -17,21 +13,6 @@ export const WEEKDAYS_FROM_MONDAY: Weekday[] = [
   'saturday',
   'sunday',
 ];
-
-/**
- * The name of a weekday in `language`. Falls back to the English name the
- * core uses, so a platform without the locale data still says a word.
- */
-export function weekdayName(language: string, day: Weekday): string {
-  const index = Math.max(0, WEEKDAYS_FROM_MONDAY.indexOf(day));
-  // 2024-01-01 is a Monday, so the index offsets from there.
-  const date = new Date(2024, 0, 1 + index);
-  try {
-    return new Intl.DateTimeFormat(language, { weekday: 'long' }).format(date);
-  } catch {
-    return day;
-  }
-}
 
 /**
  * A day (`YYYY-MM-DD`) written out in `language`: "15 March 2027", „15. März

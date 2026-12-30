@@ -393,6 +393,15 @@ Was die Felder der Wiederholung halten, rechnet der Kern (`cal_core::event_repea
 - Ein Intervall kommt zurück, wenn du auf dem Weg zu einer anderen Häufigkeit eine überspringst, die keines kennt.
 - „Bis Datum“ beginnt mit dem Tag des zehnten Termins. Ein Datum, das noch nicht fertig getippt ist, ändert nichts.
 
+### 3.41 Die Gäste eines Termins
+
+Wen du einlädst, prüft der Kern schon beim Eintragen (`cal_core::guests`; `shared/guests.ts`), auf beiden Oberflächen gleich.
+
+- Ein Gast hat eine Mailadresse, allein oder mit Namen davor. Alles andere wird abgewiesen und bleibt im Feld stehen.
+- Niemand steht zweimal auf der Liste: Verglichen wird die Adresse, ohne Groß und Klein.
+- `guest_offers` bietet höchstens acht passende Kontakte an, nur solche mit Adresse, und keinen, der schon eingeladen ist.
+- Der erste Vorschlag ist der, mit dem es weitergeht. Hast du eine ganze Adresse getippt, ist es nur der mit genau dieser Adresse; sonst zählt, was du getippt hast.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

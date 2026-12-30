@@ -22,7 +22,8 @@ In the event dialog you can also set:
 - **location** and **description**,
 - a **color label** (with a color dot in the picker),
 - a **reminder** (see [Chapter 07](/guides/tutorial/07-notifications/)),
-- **attendees** (name and/or email address),
+- **attendees** (an email address, with a name before it if you like, or a
+  contact that has one),
 - a **repeat** (see below).
 
 > **Start and end are linked:** moving the **start** slides the **end** by the

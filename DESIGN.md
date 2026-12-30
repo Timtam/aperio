@@ -2984,30 +2984,15 @@ Bei der Terminerstellung und -bearbeitung können Teilnehmer aus verbundenen Kon
 
 #### Autocomplete-Suche
 
-Das Teilnehmer-Eingabefeld bietet eine Live-Autocomplete-Suche über alle verbundenen Kontaktbücher:
+Das Teilnehmer-Eingabefeld sucht beim Tippen in allen verbundenen Kontaktbüchern, auch in den Verzeichnissen, die ein Anbieter selbst durchsucht (DESIGN-core-frontends.md §3.41):
 
-```
-Teilnehmer hinzufügen: [max_________]
-                        ┌──────────────────────────────┐
-                        │ Max Mustermann               │
-                        │ max@example.com              │
-                        │ ── Google Contacts ──        │
-                        │                              │
-                        │ Maximilian Muster            │
-                        │ m.muster@firma.de            │
-                        │ ── iCloud ──                 │
-                        └──────────────────────────────┘
-```
-
-- Suche erfolgt lokal gegen den SQLite-Kontakt-Cache (keine API-Anfrage pro Tastendruck)
-- Ergebnisse zeigen Name, primäre E-Mail-Adresse und Kontaktbuch-Quelle
-- Mehrere E-Mail-Adressen eines Kontakts werden als separate Einträge angeboten
-- Freie Eingabe einer E-Mail-Adresse bleibt möglich (für Kontakte, die nicht im Kontaktbuch sind)
+- Angeboten werden höchstens acht Kontakte, jeder mit Name und seiner ersten E-Mail-Adresse. Wer keine Adresse hat, lässt sich nicht einladen und fehlt.
+- Eine E-Mail-Adresse, die in keinem Kontaktbuch steht, lässt sich frei eintippen, auch mit Namen davor.
 
 #### Barrierefreiheit
 
 - Eingabefeld hat `role="combobox"` mit `aria-autocomplete="list"`
-- Vorschlagsliste hat `role="listbox"`, jeder Eintrag `role="option"` mit vollständigem `aria-label` (Name + E-Mail + Quelle)
+- Vorschlagsliste hat `role="listbox"`, jeder Eintrag `role="option"` mit Name und E-Mail-Adresse
 - Auswahl per `Enter`, Navigation per Pfeiltasten, Schließen per `Escape`
 - Ausgewählte Teilnehmer erscheinen als entfernbare Tags in einem `role="list"`-Container; jeder Tag hat `role="listitem"` mit einem Button (`aria-label="Max Mustermann entfernen"`) zum Entfernen
 

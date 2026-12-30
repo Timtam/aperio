@@ -545,13 +545,6 @@ export const foundContacts = async (query: string) => {
 export const getContacts = (listId: string) =>
   hostCall('get_contacts', { list_id: listId });
 
-/** Cross-account contacts search. Hits up to 50 rows per source;
- *  the local adapter caps internally, external adapters do
- *  whatever they do. Empty / whitespace queries return an empty
- *  array without a round-trip cost on the local side. */
-export const searchContacts = (query: string) =>
-  hostCall('search_contacts', { query });
-
 /** Pull the avatar bytes for a contact. Returns `null` when the
  *  contact has no photo — the dialog renders the initials
  *  placeholder in that case. */

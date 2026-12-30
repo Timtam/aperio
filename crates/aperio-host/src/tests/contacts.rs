@@ -61,9 +61,10 @@ fn a_contact_is_made_found_changed_and_deleted() {
     let mut contact = make_contact(&host, &book, new_contact("Ada Lovelace", None));
     let id = id_of(&contact);
     let found = host
-        .ask("search_contacts", json!({ "query": "Lovelace" }))
+        .ask("guest_offers", json!({ "typed": "Lovelace", "guests": [] }))
         .unwrap();
-    assert_eq!(row(&found, &id)["display_name"], "Ada Lovelace");
+    // Nobody can be invited without an address.
+    assert_eq!(found, json!([]));
 
     let view = json!({ "query": "Lovelace", "language": "de" });
     let books = host.ask("found_contacts", view).unwrap();

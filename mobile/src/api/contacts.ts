@@ -45,11 +45,6 @@ export const foundContacts = async (query: string): Promise<ShownBook[]> => {
 export const getContacts = async (listId: string): Promise<Contact[]> =>
   hostCall('get_contacts', { list_id: listId });
 
-/** Cross-account contact search (local FTS + each external provider's search,
- *  incl. directories like the GAL). Local hits first. Read-only — no push. */
-export const searchContacts = async (query: string): Promise<Contact[]> =>
-  hostCall('search_contacts', { query });
-
 // ── Contact photos ───────────────────────────────────────────────────────────
 
 /** The contact's avatar, or `null` when it has none. Call only when the

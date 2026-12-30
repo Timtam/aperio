@@ -24,7 +24,8 @@ Im Termin-Dialog kannst du außerdem festlegen:
 - **Ort** und **Beschreibung**,
 - **Farb-Label** (mit Farbpunkt in der Auswahl),
 - **Erinnerung** (siehe [Kapitel 07](/de/guides/tutorial/07-notifications/)),
-- **Teilnehmer** (Name und/oder E-Mail-Adresse),
+- **Teilnehmer** (eine E-Mail-Adresse, auch mit Namen davor, oder ein Kontakt,
+  der eine hat),
 - **Wiederholung** (siehe unten).
 
 > **Beginn und Ende hängen zusammen:** Verschiebst du den **Beginn**, wandert
