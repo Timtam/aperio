@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent } from '../api/types';
 import {
-  answerTargetId,
-  seenToAnswer,
   isExpandedOccurrence,
   isProviderOverride,
   isSeriesOccurrence,
@@ -259,80 +257,6 @@ describe('an override is an occurrence of its series', () => {
     const first = occurrenceOfSeries(master, master.start);
     expect(isSeriesOccurrence(first)).toBe(true);
     expect(isProviderOverride(first)).toBe(false);
-  });
-});
-
-describe('seenToAnswer', () => {
-  const series = {
-    id: 'M:series',
-    title: 'PUM Runde',
-    start: '2026-12-07T09:00:00Z',
-    end: '2026-12-07T10:00:00Z',
-    all_day: false,
-    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
-  };
-  const slot = '2026-12-14T09:00:00.000Z';
-  const named = 'M:series::rid::2026-12-14T09:00:00Z';
-  const at = (event: { id: string; start: string; end: string }) => [
-    event.id,
-    Date.parse(event.start),
-    Date.parse(event.end),
-  ];
-  const slotAt = [named, Date.parse(slot), Date.parse('2026-12-14T10:00:00Z')];
-
-  it('is the occurrence that was opened, at the time it was shown at', () => {
-    const expanded = {
-      ...series,
-      id: `M:series@${slot}`,
-      series_id: 'M:series',
-      occurrence_start: slot,
-      start: slot,
-      end: '2026-12-14T10:00:00.000Z',
-    };
-    expect(at(seenToAnswer(expanded))).toEqual(slotAt);
-    // One the provider holds apart, at another time than its slot.
-    const own = { ...series, id: named, start: '2026-12-14T15:00:00Z', end: '2026-12-14T16:00:00Z' };
-    expect(seenToAnswer(own)).toEqual(own);
-  });
-
-  it('is a series itself', () => {
-    expect(seenToAnswer(series)).toBe(series);
-  });
-});
-
-describe('answerTargetId', () => {
-  const series = {
-    id: 'M:series',
-    calendar_id: 'c',
-    start: '2026-12-07T09:00:00Z',
-    end: '2026-12-07T10:00:00Z',
-    all_day: false,
-    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
-  } as unknown as CalendarEvent;
-  const expanded = {
-    ...series,
-    id: 'M:series@2026-12-14T09:00:00.000Z',
-    series_id: 'M:series',
-    occurrence_start: '2026-12-14T09:00:00.000Z',
-  } as unknown as CalendarEvent;
-  const override = {
-    ...series,
-    id: 'M:series::rid::2026-12-21T09:00:00Z',
-    start: '2026-12-21T11:00:00Z',
-    recurrence: null,
-  } as unknown as CalendarEvent;
-
-  it('names one occurrence by its series and slot, opened as such or without a scope', () => {
-    expect(answerTargetId(expanded, 'occurrence')).toBe('M:series::rid::2026-12-14T09:00:00Z');
-    expect(answerTargetId(expanded, null)).toBe('M:series::rid::2026-12-14T09:00:00Z');
-    // A provider's changed occurrence by the slot it fills, not where it moved.
-    expect(answerTargetId(override, 'occurrence')).toBe('M:series::rid::2026-12-21T09:00:00Z');
-  });
-
-  it('names the series where the series was opened, and nothing for "this and all following"', () => {
-    expect(answerTargetId(expanded, 'series')).toBe('M:series');
-    expect(answerTargetId(series, null)).toBe('M:series');
-    expect(answerTargetId(expanded, 'this_and_future')).toBeNull();
   });
 });
 

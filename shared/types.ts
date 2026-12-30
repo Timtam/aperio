@@ -54,7 +54,6 @@ export type { WriteLeftover } from './generated/WriteLeftover';
 export type { WriteRefusal } from './generated/WriteRefusal';
 
 // The pending changes (DESIGN-write-operations.md §9.4.7): see `pendingChanges.ts`.
-export type { Answered } from './generated/Answered';
 export type { Said } from './generated/Said';
 export type { SavedBy } from './generated/SavedBy';
 export type { PendingMark } from './generated/PendingMark';
@@ -214,7 +213,6 @@ export type { TaskListRow as TaskList } from './generated/TaskListRow';
 export type { CalendarEvent } from './generated/CalendarEvent';
 export type { NewEvent } from './generated/NewEvent';
 export type { EventRecurrence } from './generated/EventRecurrence';
-export type { AttendeeResponse } from './generated/AttendeeResponse';
 export type { AttendeeStatus } from './generated/AttendeeStatus';
 // What comes next, for the widgets of the phone (`cal_core::upcoming`).
 export type { Upcoming } from './generated/Upcoming';
@@ -224,7 +222,6 @@ export type { UpcomingItem } from './generated/UpcomingItem';
 export type { ImportedEvent } from './generated/ImportedEvent';
 // The answers of the guests a meeting invited by file shows
 // (DESIGN-invitation-file.md, stage 6).
-export type { GuestAnswer } from './generated/GuestAnswer';
 // What creating an invitation someone else organizes does in a calendar (I6).
 export type { InvitationImport } from './generated/InvitationImport';
 // The Live Activity plan for events (DESIGN-live-activities.md), decided by

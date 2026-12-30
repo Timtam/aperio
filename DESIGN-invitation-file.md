@@ -111,7 +111,7 @@ Geschrieben vom vorhandenen `ical-mapping`
 (`invitation_request` legt heute schon eine Anfrage an):
 
 - `METHOD:REQUEST` oder `METHOD:CANCEL`.
-- `ORGANIZER`: die Adresse des Kontos (wie `calendar_current_user_email`).
+- `ORGANIZER`: die Adresse des Kontos (wie `ReadHost::own_address`).
   An sie gehen die Antworten.
 - Je Teilnehmer eine `ATTENDEE`-Zeile mit `RSVP=TRUE` und
   `PARTSTAT=NEEDS-ACTION`. In der Datei selbst steht kein `SCHEDULE-AGENT`:
@@ -296,14 +296,13 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      der Anbieter später eine Antwort desselben Gastes, ersetzt ein Vermerk
      ohne Anzeige Aperios Antwort (auch auf den anderen Geräten), sonst
      würde sie die des Anbieters verdecken.
-   - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
-     ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
+   - „Antworten der Gäste“ im Editor (ein Lesefeld mit einer Zeile je Gast):
+     je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
      sonst „noch keine Antwort“. Aperios Antwort für den ganzen Termin zählt
      nicht für ein Vorkommen, dessen Antwort der Anbieter behält und die
      nicht vor ihr gegeben wurde. Die Regel lebt im Kern
-     (`guest_answers`), die Oberflächen fragen über
-     `invitation_guest_answers`.
+     (`guest_answers`), die Oberflächen fragen über `event_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
      je Antwort ein Satz, „Zusage von … eingetragen: …“, oder warum nicht.
      Nahm der Anbieter eine Antwort nicht an (abgelehnt, ausgelastet, Antwort

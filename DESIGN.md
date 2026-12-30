@@ -1768,26 +1768,27 @@ Host-Befehl `check_availability` (Regel: `host_core::free_busy`).
 Termin-Dialog eine RSVP-Leiste, sobald der Termin Antwortdaten trägt
 (externe Anbieter): Ist der verbundene Account ein **Teilnehmer** (nicht der
 Organisator), erscheinen **Zusagen / Vorläufig / Absagen** mit der aktuellen
-Antwort hervorgehoben; ist er der **Organisator**, erscheinen schreibgeschützte
-Status-Chips je Teilnehmer. Das Modell trägt `Event.organizer` +
+Antwort hervorgehoben; ist er der **Organisator**, steht bei den Gästen ein
+Lesefeld mit den Antworten aller. Was davon zu zeigen ist, sagt der Kern
+(`host_core::event_answers`). Das Modell trägt `Event.organizer` +
 `attendee_responses[{email,name,status}]` (read-only, `AttendeeStatus` =
 NeedsAction/Accepted/Declined/Tentative), beim Lesen aus jedem Anbieter
 befüllt. „Wer bin ich" liefert `CalendarFeature::current_user_email()`
 (CalDAV: `calendar-user-address`; Graph: `/me`; Google: primärer Kalender =
 E-Mail; EWS: Login). Antworten läuft über
 `CalendarFeature::respond_to_event(event, status, send_response)` + den
-Host-Befehl `respond_to_event` (`host_core::event_save::answer_event`). Geht sie
+Host-Aufruf `answer_invitation` (`host_core::event_answers::give_answer`). Geht sie
 nicht sofort hinaus, wartet sie wie eine Änderung am Termin, als eigener Eintrag
 (DESIGN-write-operations.md, Stufe 6-5c).
 
 **Die Antwort folgt dem Umfang, mit dem der Termin geöffnet wurde**
 (2026-11-30, nachdem „Nur diesen Termin“ abgesagt die ganze Exchange-Serie
 abgesagt hatte): Geöffnet als „Nur diesen Termin“ (oder ein Vorkommen ohne
-Umfang) schickt die Oberfläche `{Serie}::rid::{Termin}` (`answerTargetId`), der
-Host (`host_core::rsvp::respond`) ruft dann
+Umfang) geht die Antwort an `{Serie}::rid::{Termin}` (`give_answer`), und
+`host_core::rsvp::respond` ruft dann
 `respond_to_occurrence(series, occurrence, status, send_response)`. Kann ein
-Anbieter dem einen Termin nicht antworten, lehnt er ab, und die Oberfläche sagt
-das in Worten; nie geht die Antwort stattdessen an die Serie. Geöffnet als
+Anbieter dem einen Termin nicht antworten, lehnt er ab, und Aperio sagt das in
+Worten; nie geht die Antwort stattdessen an die Serie. Geöffnet als
 „Ganze Serie“ antwortet die Serie. „Diesen und alle folgenden“ zeigt statt der
 Knöpfe einen Hinweis: Kein Anbieter antwortet einer Reihe ab einem Datum.
 Exchange sucht das Vorkommen wie beim Löschen über `OccurrenceItemId` (Position

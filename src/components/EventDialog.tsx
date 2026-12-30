@@ -51,6 +51,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { timeInputStep } from '../state/timeStep';
+import { useEventAnswers } from '../state/useEventAnswers';
 import { useQuestions } from '../state/useQuestions';
 import { useSettings } from '../state/useSettings';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
@@ -60,8 +61,6 @@ import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { ConferenceSection } from './ConferenceSection';
 import { DescriptionLinks } from './DescriptionLinks';
-import { EventRsvp } from './EventRsvp';
-import { GuestAnswers } from './GuestAnswers';
 import { MeetingControls } from './MeetingControls';
 import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';
@@ -71,6 +70,7 @@ import { SignatureButton } from './SignatureButton';
 import { SoundPrefField } from './SoundPrefField';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import { useStepWriteWait } from './useStepWriteWait';
+import { YourAnswer } from './YourAnswer';
 import { ZonePicker } from './ZonePicker';
 
 export interface EventDialogProps {
@@ -184,6 +184,7 @@ function EventFormDialog({
   const { on } = given;
   const event = useMemo(() => openedRow(on), [on]);
   const isToRead = shown.is_to_read;
+  const answers = useEventAnswers(on);
 
   const { begin, questionDialog } = useQuestions();
   const turn = useCallback(
@@ -400,12 +401,14 @@ function EventFormDialog({
           )}
           {importNote && <FocusableNote className="form__hint">{importNote}</FocusableNote>}
           {keptNote && <FocusableNote className="form__hint">{keptNote}</FocusableNote>}
-          {event && !shown.is_view_only && (
-            <EventRsvp
-              event={event}
-              scope={on.opens === 'stored' && on.slot !== null ? form.scope : null}
+          {on.opens === 'stored' && answers.yours && !shown.is_view_only && (
+            <YourAnswer
+              yours={answers.yours}
+              on={on}
+              scope={form.scope}
+              note={shown.answer_note && words(shown.answer_note)}
               // What was changed besides is still to be saved.
-              onResponded={() =>
+              onAnswered={() =>
                 isToRead || open.changed().is_changed ? invalidateData() : onClose()
               }
             />
@@ -587,7 +590,12 @@ function EventFormDialog({
               />
             </fieldset>
           )}
-          {event && <GuestAnswers event={event} />}
+          {answers.guests && (
+            <ReadOnlyText
+              label={words(answers.guests.label)}
+              value={answers.guests.lines.map(words).join('\n')}
+            />
+          )}
           {event && shown.sends_invitation && (
             <button
               type="button"

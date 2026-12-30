@@ -2464,7 +2464,6 @@
       },
       "rsvp": {
         "yourResponseLabel": "Deine Antwort",
-        "attendeeStatusLabel": "Antworten der Teilnehmer",
         "responded": "Antwort gesendet: {{status}}.",
         "answered": "Deine Antwort: {{status}}.",
         "action": {

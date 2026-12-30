@@ -282,7 +282,7 @@ Siehe DESIGN §4.2.
       - [x] 4-6b: die Gäste.
       - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
       - [x] 4-6d: die Einladung als Datei.
-      - [ ] 4-6e: Einladungen beantworten.
+      - [x] 4-6e: Einladungen beantworten.
       - [ ] 4-6f: Meetings.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -1171,12 +1171,15 @@ Vorschläge sind nicht aufgenommen.
       „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
       statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
       ungeprüft. Aus dem Bau (2026-12-17).
-- [ ] **Zusagen fehlt, wenn die eigene Adresse ausgelastet ist.** Die
+- [~] **Zusagen fehlt, wenn die eigene Adresse ausgelastet ist.** Die
       Zu-/Absage im Termin (`EventRsvp`, beide Geräte) fragt zuerst die
       eigene Adresse des Kontos ab (`resolveCalendarUserEmail`). Scheitert
       das, auch an einem ausgelasteten Anbieter, verschwinden die Knöpfe
       ohne Wort. Besser: einen Satz zeigen und später neu fragen. Aus der
       Planung von PR 7 (2026-10-23).
+      ↳ Seit Stufe 4-6e (2026-12-30) nimmt der Kern die Adresse, die er
+      zuletzt von dem Konto kannte (`host_core::event_answers`). Offen ist
+      nur noch das Konto, dessen Adresse noch nie gelesen werden konnte.
 - [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Die Mitglieder einer
       Liste liest der Desktop direkt beim Anbieter, nicht über den
       Zwischenspeicher. Ein ausgelasteter Anbieter hält dieses Lesen daher
