@@ -8,16 +8,15 @@
 //! A group names its cities by rank ([`super::prominence`]) and says its clock
 //! (fixed, summer time, or a coming change). Picked from the list it stores the
 //! series' own zone if that is in the group (120a), else the device's zone if
-//! that is (118a), else its best-ranked member, always one the calendar stores
-//! and the device can use. The search still finds every city and stores
-//! exactly it (118a); only a query of offsets alone finds groups (121a).
+//! that is (118a), else its best-ranked member, always one the calendar stores.
+//! The search still finds every city and stores exactly it (118a); only a query
+//! of offsets alone finds groups (121a).
 //!
 //! The core reads no clock: `today` is the surface's. The types are in every
-//! build, because a search question carries a groups answer; the computation
-//! needs tzdata's rules and the `zones` feature.
+//! build, because a search is asked with the groups; the computation needs
+//! tzdata's rules and the `zones` feature.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
 
 use super::{ZoneChoice, ZoneOffset, ZoneRef};
 use crate::CalendarZones;
@@ -32,9 +31,7 @@ pub const STANDARD_YEAR_DAYS: i64 = 365;
 pub const NAMED_CITIES: usize = 3;
 
 /// A group's clock from today on, as its entry says it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupClock {
     /// No change in the window: "UTC+05:30, ohne Sommerzeit".
     Fixed { offset: ZoneOffset },
@@ -66,43 +63,8 @@ impl GroupClock {
     }
 }
 
-/// Why a zone or a group cannot be chosen here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum ZoneRefusal {
-    /// The calendar cannot store it (22a).
-    Calendar,
-    /// This device's clock library refuses it.
-    Device,
-}
-
-/// Where a group's pick comes from, so the form writes it as it should.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum PickSource {
-    /// The series' own zone (120a): choosing the group rewrites nothing.
-    Stored,
-    /// The device's zone, written in the device's spelling where the device
-    /// cannot use tzdata's (117a).
-    Device,
-    /// A member by rank, written canonically.
-    Rank,
-}
-
-/// The zone a group stores when it is chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupPick {
-    /// The listed position.
-    pub position: usize,
-    pub source: PickSource,
-}
-
 /// One group: zones with the same rules from today on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneGroup {
     /// Every member by listed position, best-ranked first. The first is the
     /// group's main city, whatever the device or the calendar.
@@ -110,8 +72,9 @@ pub struct ZoneGroup {
     pub clock: GroupClock,
     /// The standard offset as of today (29a), which orders the list.
     pub standard: ZoneOffset,
-    /// What choosing the group stores; `null` when no member can be chosen.
-    pub pick: Option<GroupPick>,
+    /// The zone choosing the group stores, by its listed position. None where the
+    /// calendar stores none of them.
+    pub pick: Option<usize>,
     /// The cities the entry names, at most [`NAMED_CITIES`]: the pick first,
     /// then the other members that can be chosen, by rank. With no pick, the
     /// first members by rank.
@@ -119,15 +82,10 @@ pub struct ZoneGroup {
     /// The members that can be chosen and are not named; with no pick, every
     /// member not named.
     pub more: usize,
-    /// Why the group cannot be chosen: `calendar` when the calendar stores no
-    /// member, `device` otherwise. Set exactly when `pick` is `null`.
-    pub refusal: Option<ZoneRefusal>,
 }
 
 /// Which row above the list a head entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeadKind {
     /// "Aktuell": the zone the series stores.
     Current,
@@ -138,17 +96,13 @@ pub enum HeadKind {
 }
 
 /// A row above the list while the search is empty.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadEntry {
     pub kind: HeadKind,
     pub choice: ZoneChoice,
-    /// Why the row cannot be chosen: `calendar` where the calendar cannot
-    /// store its zone, else `device` where this device refuses it ("Aktuell"
-    /// by its stored spelling). The device's own row is never refused by the
-    /// device. A stored name tzdata does not know is never refused: it says
-    /// its own reason, and keeping it changes nothing.
-    pub refusal: Option<ZoneRefusal>,
+    /// The calendar cannot store its zone. Never so for a stored name tzdata
+    /// does not know: it says its own reason, and keeping it changes nothing.
+    pub is_refused: bool,
     /// Whether the row says the zone the series stores: "Aktuell" always, the
     /// device's row where "Aktuell" is left out for it or where it keeps the
     /// series' zone, the UTC row for a series on UTC. Also where the row is
@@ -160,37 +114,21 @@ pub struct HeadEntry {
 }
 
 /// The question [`zone_groups`] answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneGroupsQuestion {
     /// Today, from the surface's clock, as given.
     pub today: DateTime<Utc>,
     /// The zone the series stores, as it stores it.
-    #[serde(default)]
     pub stored: Option<String>,
     /// The zone name the device reports, as it reports it.
-    #[serde(default)]
     pub device: Option<String>,
     /// The zones the series' calendar stores, as the calendar says (97a, T8).
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
     pub calendar_zones: CalendarZones,
-    /// Names this device's clock library refuses: every listed name it
-    /// refuses, and the series' stored name in its own spelling when it
-    /// refuses that. A stored zone is kept as it is spelled (120a), so its
-    /// spelling decides, not its listed name; compared in any ASCII case, as
-    /// clock libraries match zone ids.
-    #[serde(default)]
-    pub unusable: Vec<String>,
 }
 
 /// The list as groups, the rows above it, and the marks of every listed zone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneGroups {
-    pub today: DateTime<Utc>,
-    /// Where the grouping window ends: `today` plus [`GROUP_HORIZON_DAYS`].
-    pub until: DateTime<Utc>,
     /// Every group, in the order of the list.
     pub groups: Vec<ZoneGroup>,
     /// The UTC entry and every group, in the order of the list: standard
@@ -200,13 +138,10 @@ pub struct ZoneGroups {
     /// The rows above the list: "Aktuell" (unless it is the device's zone or
     /// UTC), "Dieses Gerät" (for a zone tzdata knows) and UTC.
     pub head: Vec<HeadEntry>,
-    /// By listed position: why each zone cannot be chosen, for city hits.
-    pub refused: Vec<Option<ZoneRefusal>>,
+    /// By listed position: whether the calendar cannot store the zone, for city hits.
+    pub refused: Vec<bool>,
     /// The listed position whose city and group keep the series' zone as it
-    /// is spelled (120a): the stored zone's, where the calendar stores it and
-    /// this device can use its stored spelling. That city hit is then not
-    /// refused for the device, though its listed name may be. `null` where no
-    /// listed entry keeps it.
+    /// is spelled (120a): the stored zone's, where the calendar stores it.
     pub kept: Option<usize>,
 }
 
@@ -218,7 +153,7 @@ pub use compute::{year_standard_seconds, zone_groups};
 #[cfg(feature = "zones")]
 mod compute {
     use std::cmp::Reverse;
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
     use chrono::{DateTime, TimeDelta, Utc};
 
@@ -367,33 +302,11 @@ mod compute {
             .map(|name| choice_of(Some(name), true));
         let device_position = device.as_ref().and_then(listed_at);
         let stored_position = listed_at(&choice_of(question.stored.as_deref(), true));
-        // The series' own zone is kept in its stored spelling (120a): the
-        // calendar must store its zone, and the device use that spelling.
-        let stored_unusable = question.stored.as_deref().is_some_and(|stored| {
-            question
-                .unusable
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(stored))
-        });
-        let kept = stored_position.filter(|position| {
-            question.calendar_zones.stores(listed[*position]) && !stored_unusable
-        });
-
-        let unusable: BTreeSet<&str> = question.unusable.iter().map(String::as_str).collect();
-        let refused: Vec<Option<ZoneRefusal>> = listed
-            .iter()
-            .enumerate()
-            .map(|(position, name)| {
-                if !question.calendar_zones.stores(name) {
-                    Some(ZoneRefusal::Calendar)
-                } else if unusable.contains(name) && Some(position) != device_position {
-                    Some(ZoneRefusal::Device)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let choosable = |position: usize| refused[position].is_none();
+        let refuses = |zone: &str| !question.calendar_zones.stores(zone);
+        let refused: Vec<bool> = listed.iter().map(|zone| refuses(zone)).collect();
+        let choosable = |position: &usize| !refused[*position];
+        // The series' own zone is kept in its stored spelling (120a).
+        let kept = stored_position.filter(choosable);
 
         let mut by_rules: BTreeMap<(i32, Vec<(i64, i32)>), Vec<usize>> = BTreeMap::new();
         for (position, zone) in rules.iter().enumerate() {
@@ -410,48 +323,27 @@ mod compute {
                 members.sort_by_cached_key(|position| rank_key(*position, &labels, &counts));
                 let rules = &rules[members[0]];
                 let in_group = |position: &usize| members.contains(position);
-                let stored = kept
-                    .filter(|position| in_group(position))
-                    .map(|position| GroupPick {
-                        position,
-                        source: PickSource::Stored,
-                    });
-                let pick = stored.or_else(|| {
-                    device_position
-                        .filter(in_group)
-                        .map(|position| (position, PickSource::Device))
-                        .into_iter()
-                        .chain(members.iter().map(|position| (*position, PickSource::Rank)))
-                        .find(|(position, _)| choosable(*position))
-                        .map(|(position, source)| GroupPick { position, source })
-                });
-                let (named, more, refusal) = match pick {
+                let own = kept.into_iter().chain(device_position);
+                let pick = own
+                    .filter(in_group)
+                    .chain(members.iter().copied())
+                    .find(choosable);
+                let (named, more) = match pick {
                     Some(pick) => {
                         let others: Vec<usize> = members
                             .iter()
                             .copied()
-                            .filter(|position| *position != pick.position && choosable(*position))
+                            .filter(|position| *position != pick && choosable(position))
                             .collect();
                         let shown = others.len().min(NAMED_CITIES - 1);
-                        let named = std::iter::once(pick.position)
+                        let named = std::iter::once(pick)
                             .chain(others[..shown].iter().copied())
                             .collect();
-                        (named, others.len() - shown, None)
+                        (named, others.len() - shown)
                     }
                     None => {
                         let shown = members.len().min(NAMED_CITIES);
-                        let stores_one = members
-                            .iter()
-                            .any(|position| refused[*position] != Some(ZoneRefusal::Calendar));
-                        (
-                            members[..shown].to_vec(),
-                            members.len() - shown,
-                            Some(if stores_one {
-                                ZoneRefusal::Device
-                            } else {
-                                ZoneRefusal::Calendar
-                            }),
-                        )
+                        (members[..shown].to_vec(), members.len() - shown)
                     }
                 };
                 ZoneGroup {
@@ -461,7 +353,6 @@ mod compute {
                     pick,
                     named,
                     more,
-                    refusal,
                 }
             })
             .collect();
@@ -501,31 +392,22 @@ mod compute {
                 .zip(question.device.as_deref())
                 .is_some_and(|(stored, device)| stored.eq_ignore_ascii_case(device)),
         };
-        // "Aktuell" is marked as the zone's other rows are: where the calendar
-        // cannot store it, else where this device refuses its stored
-        // spelling. A name tzdata does not know says its own reason instead.
-        let current_refusal = match &stored {
-            ZoneChoice::Listed { position } => Some(listed[*position]),
-            ZoneChoice::NotListed { canonical, .. } => Some(canonical.as_str()),
-            ZoneChoice::Utc | ZoneChoice::Unreadable { .. } => None,
-        }
-        .and_then(|canonical| {
-            if !question.calendar_zones.stores(canonical) {
-                Some(ZoneRefusal::Calendar)
-            } else if stored_unusable {
-                Some(ZoneRefusal::Device)
-            } else {
-                None
-            }
-        });
+        // "Aktuell" is marked as the zone's other rows are. A name tzdata does not
+        // know says its own reason instead.
+        let is_refused = |choice: &ZoneChoice| match choice {
+            ZoneChoice::Listed { position } => refused[*position],
+            ZoneChoice::NotListed { canonical, .. } => refuses(canonical),
+            ZoneChoice::Utc | ZoneChoice::Unreadable { .. } => false,
+        };
         let mut head = Vec::new();
         if !on_utc && !same_as_device {
+            let is_refused = is_refused(&stored);
             head.push(HeadEntry {
                 kind: HeadKind::Current,
                 choice: stored,
-                refusal: current_refusal,
+                is_refused,
                 current: true,
-                keeps: current_refusal.is_none(),
+                keeps: !is_refused,
             });
         }
         // The device's row keeps the series' zone where it is the kept listed
@@ -536,26 +418,19 @@ mod compute {
                 head.push(HeadEntry {
                     kind: HeadKind::Device,
                     choice,
-                    refusal: refused[position],
+                    is_refused: refused[position],
                     current: same_as_device || keeps,
                     keeps,
                 });
             }
             Some(choice @ ZoneChoice::NotListed { .. }) => {
-                let refusal = match &choice {
-                    ZoneChoice::NotListed { canonical, .. }
-                        if !question.calendar_zones.stores(canonical) =>
-                    {
-                        Some(ZoneRefusal::Calendar)
-                    }
-                    _ => None,
-                };
+                let is_refused = is_refused(&choice);
                 head.push(HeadEntry {
                     kind: HeadKind::Device,
                     choice,
-                    refusal,
+                    is_refused,
                     current: same_as_device,
-                    keeps: same_as_device && refusal.is_none() && !stored_unusable,
+                    keeps: same_as_device && !is_refused,
                 });
             }
             _ => {}
@@ -563,14 +438,12 @@ mod compute {
         head.push(HeadEntry {
             kind: HeadKind::Utc,
             choice: ZoneChoice::Utc,
-            refusal: None,
+            is_refused: false,
             current: on_utc,
             keeps: on_utc,
         });
 
         ZoneGroups {
-            today,
-            until: today + TimeDelta::days(GROUP_HORIZON_DAYS),
             groups,
             order,
             head,

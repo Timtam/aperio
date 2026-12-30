@@ -45,8 +45,8 @@ pub(crate) use groups::same_rules;
 #[cfg(feature = "zones")]
 pub use groups::zone_groups;
 pub use groups::{
-    GroupClock, GroupPick, HeadEntry, HeadKind, PickSource, ZoneGroup, ZoneGroups,
-    ZoneGroupsQuestion, ZoneRefusal, GROUP_HORIZON_DAYS, NAMED_CITIES, STANDARD_YEAR_DAYS,
+    GroupClock, HeadEntry, HeadKind, ZoneGroup, ZoneGroups, ZoneGroupsQuestion, GROUP_HORIZON_DAYS,
+    NAMED_CITIES, STANDARD_YEAR_DAYS,
 };
 
 /// The part of the world a listed zone's id starts with.
@@ -79,6 +79,21 @@ impl ZoneRegion {
         ZoneRegion::Pacific,
     ];
 
+    /// The word it crosses as, and its name stands under in the locale files.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Africa => "africa",
+            Self::America => "america",
+            Self::Antarctica => "antarctica",
+            Self::Asia => "asia",
+            Self::Atlantic => "atlantic",
+            Self::Australia => "australia",
+            Self::Europe => "europe",
+            Self::Indian => "indian",
+            Self::Pacific => "pacific",
+        }
+    }
+
     fn of_area(area: &str) -> Option<Self> {
         Some(match area {
             "Africa" => ZoneRegion::Africa,
@@ -97,8 +112,7 @@ impl ZoneRegion {
 
 /// A listed zone, named in parts. Its position in [`listed_zone_labels`] is
 /// its position in [`crate::listed_zones`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedZone {
     /// The tzdata id, `America/Indiana/Indianapolis`.
     pub zone: String,
@@ -111,9 +125,7 @@ pub struct ListedZone {
 
 /// One entry of the list: the UTC entry, a listed zone by its position, or a
 /// group of [`ZoneGroups`] by its index (118a).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneRef {
     Utc,
     Zone { position: usize },
@@ -121,17 +133,14 @@ pub enum ZoneRef {
 }
 
 /// Whether an offset is east of UTC (or zero) or west of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OffsetSign {
     Plus,
     Minus,
 }
 
 /// An offset from UTC, with the parts a surface writes it from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneOffset {
     /// The whole offset. Old local mean times carry seconds.
     pub seconds: i32,
@@ -164,8 +173,7 @@ impl ZoneOffset {
 }
 
 /// A listed zone's offsets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedOffset {
     /// At the instant asked for: the offset the entry shows.
     pub offset: ZoneOffset,
@@ -175,8 +183,7 @@ pub struct ListedOffset {
 }
 
 /// The question [`zone_offsets`] answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneOffsetsQuestion {
     /// The instant the entries show their offset for: the series' start.
     pub at: DateTime<Utc>,
@@ -186,8 +193,7 @@ pub struct ZoneOffsetsQuestion {
 }
 
 /// Every listed zone's offsets, and the order of the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneOffsets {
     pub at: DateTime<Utc>,
     pub today: DateTime<Utc>,
@@ -208,8 +214,7 @@ pub struct RegionName {
 }
 
 /// A search over the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneSearchQuestion {
     /// What the person typed. Words separated by spaces must all match.
     pub query: String,
@@ -218,19 +223,16 @@ pub struct ZoneSearchQuestion {
     /// The offsets the list shows, from [`zone_offsets`]. With them hits come in
     /// the list's order; without them no word matches an offset, and hits come
     /// with the UTC entry first and then by position.
-    #[serde(default)]
     pub offsets: Option<ZoneOffsets>,
     /// The list as groups, from [`zone_groups`]. With them a query of offsets
     /// alone, or of nothing, finds the UTC entry and groups by the offsets
     /// their entries say (121a); any other word still finds cities.
-    #[serde(default)]
     pub groups: Option<ZoneGroups>,
 }
 
 /// Which part of an entry a word matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum MatchField {
     City,
     Area,
@@ -241,8 +243,7 @@ pub enum MatchField {
 }
 
 /// Another tzdata name for an entry, and how the list calls it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneAlias {
     /// The tzdata name, `Europe/Oslo`.
     pub name: String,
@@ -253,8 +254,7 @@ pub struct ZoneAlias {
 }
 
 /// An entry the search found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneHit {
     pub entry: ZoneRef,
     /// For each word, in order, the first part of the entry it matched.
@@ -267,66 +267,40 @@ pub struct ZoneHit {
 /// Whether a search's hits are groups (and the UTC entry) or cities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ListingKind {
     Groups,
     Zones,
 }
 
 /// What a search found, in the order of the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneSearchAnswer {
     pub query: String,
     pub kind: ListingKind,
     pub hits: Vec<ZoneHit>,
 }
 
-/// A search question the core cannot answer.
+/// A region the question has no name for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ZoneSearchError {
-    /// A region the question has no name for.
-    MissingRegion(ZoneRegion),
-    /// Offsets for another list than this build's.
-    OffsetsDoNotFit,
-    /// Groups for another list than this build's.
-    GroupsDoNotFit,
-}
+pub struct MissingRegion(pub ZoneRegion);
 
-impl fmt::Display for ZoneSearchError {
+impl fmt::Display for MissingRegion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ZoneSearchError::MissingRegion(region) => {
-                write!(f, "the zone search has no name for the region {region:?}")
-            }
-            ZoneSearchError::OffsetsDoNotFit => write!(
-                f,
-                "the offsets handed to the zone search are for another list than this one"
-            ),
-            ZoneSearchError::GroupsDoNotFit => write!(
-                f,
-                "the groups handed to the zone search are for another list than this one"
-            ),
-        }
+        write!(f, "the zone search has no name for the region {:?}", self.0)
     }
 }
 
 /// The question [`zone_choice`] answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneChoiceQuestion {
     /// The zone the series stores, as it stores it.
-    #[serde(default)]
     pub stored: Option<String>,
     /// The zone name the device reports, as it reports it.
-    #[serde(default)]
     pub device: Option<String>,
 }
 
 /// How a zone name relates to the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZoneChoice {
     /// No zone, or a UTC name: the UTC entry.
     Utc,
@@ -340,8 +314,7 @@ pub enum ZoneChoice {
 }
 
 /// Where the stored zone and the device's zone stand in the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneChoiceAnswer {
     /// A stored zone counts as listed only in a listed zone's own spelling (in
     /// any ASCII case): an untouched stored name is never rewritten, and the
@@ -587,25 +560,17 @@ fn digits(text: &str, at_least: usize) -> Option<i32> {
 /// Search the list: every word of the query must match an entry. A query of
 /// nothing but spaces has no word to fail, so every entry is a hit, in list
 /// order — the list as it stands.
-pub fn zone_search(question: &ZoneSearchQuestion) -> Result<ZoneSearchAnswer, ZoneSearchError> {
+pub fn zone_search(question: &ZoneSearchQuestion) -> Result<ZoneSearchAnswer, MissingRegion> {
     let words: Vec<Word> = question.query.split_whitespace().map(Word::read).collect();
     let mut regions = BTreeMap::new();
     for named in &question.region_names {
         regions.insert(named.region, Folded::new(&named.name));
     }
     if let Some(missing) = ZoneRegion::ALL.iter().find(|r| !regions.contains_key(r)) {
-        return Err(ZoneSearchError::MissingRegion(*missing));
+        return Err(MissingRegion(*missing));
     }
     let labels = listed_zone_labels();
-    if let Some(offsets) = &question.offsets {
-        if offsets.zones.len() != labels.len() || offsets.order.len() != labels.len() + 1 {
-            return Err(ZoneSearchError::OffsetsDoNotFit);
-        }
-    }
     if let Some(groups) = &question.groups {
-        if !groups_fit(groups, labels.len()) {
-            return Err(ZoneSearchError::GroupsDoNotFit);
-        }
         if words.iter().all(|word| matches!(word, Word::Offset { .. })) {
             return Ok(search_groups(&question.query, &words, groups));
         }
@@ -630,11 +595,10 @@ pub fn zone_search(question: &ZoneSearchQuestion) -> Result<ZoneSearchAnswer, Zo
                     &utc_aliases,
                     question.offsets.as_ref().map(|_| 0),
                 ),
-                ZoneRef::Group { .. } => return Err(ZoneSearchError::OffsetsDoNotFit),
+                // The list of cities holds none.
+                ZoneRef::Group { .. } => continue,
                 ZoneRef::Zone { position } => {
-                    let label = labels
-                        .get(position)
-                        .ok_or(ZoneSearchError::OffsetsDoNotFit)?;
+                    let label = &labels[position];
                     let mut texts = vec![(MatchField::City, Folded::new(&label.city))];
                     if let Some(area) = &label.area {
                         texts.push((MatchField::Area, Folded::new(area)));
@@ -662,35 +626,6 @@ pub fn zone_search(question: &ZoneSearchQuestion) -> Result<ZoneSearchAnswer, Zo
         kind: ListingKind::Zones,
         hits,
     })
-}
-
-/// Whether `groups` is an answer for a list of `listed` zones: a mark for
-/// every zone, every zone in exactly one group, and an order that holds the
-/// UTC entry once and every group once.
-fn groups_fit(groups: &ZoneGroups, listed: usize) -> bool {
-    let mut seen = vec![false; listed];
-    for member in groups.groups.iter().flat_map(|group| &group.members) {
-        match seen.get_mut(*member) {
-            Some(seen) if !*seen => *seen = true,
-            _ => return false,
-        }
-    }
-    let mut in_order = vec![false; groups.groups.len()];
-    let mut utc = 0;
-    for entry in &groups.order {
-        match entry {
-            ZoneRef::Utc => utc += 1,
-            ZoneRef::Group { group } => match in_order.get_mut(*group) {
-                Some(seen) if !*seen => *seen = true,
-                _ => return false,
-            },
-            ZoneRef::Zone { .. } => return false,
-        }
-    }
-    groups.refused.len() == listed
-        && seen.iter().all(|seen| *seen)
-        && in_order.iter().all(|seen| *seen)
-        && utc == 1
 }
 
 /// A query of offsets alone, or of nothing, over the groups (121a): the UTC
@@ -944,7 +879,7 @@ mod table {
     }
 
     #[test]
-    fn a_search_the_core_cannot_answer_is_refused() {
+    fn a_search_without_a_regions_name_is_refused() {
         let names = |skip: usize| -> Vec<RegionName> {
             ZoneRegion::ALL
                 .iter()
@@ -955,29 +890,16 @@ mod table {
                 })
                 .collect()
         };
-        let asked = |region_names, offsets| {
+        let asked = |region_names| {
             zone_search(&ZoneSearchQuestion {
                 query: "berlin".into(),
                 region_names,
-                offsets,
+                offsets: None,
                 groups: None,
             })
         };
-        assert_eq!(
-            asked(names(1), None),
-            Err(ZoneSearchError::MissingRegion(ZoneRegion::ALL[0]))
-        );
-        let at = DateTime::<Utc>::UNIX_EPOCH;
-        let short = ZoneOffsets {
-            at,
-            today: at,
-            zones: Vec::new(),
-            order: Vec::new(),
-        };
-        assert_eq!(
-            asked(names(0), Some(short)),
-            Err(ZoneSearchError::OffsetsDoNotFit)
-        );
+        assert_eq!(asked(names(1)), Err(MissingRegion(ZoneRegion::ALL[0])));
+        assert!(asked(names(0)).is_ok());
     }
 
     #[cfg(feature = "zones")]
@@ -1413,16 +1335,6 @@ mod contract {
                 stored: row["stored"].as_str().map(str::to_string),
                 device: row["device"].as_str().map(str::to_string),
                 calendar_zones,
-                unusable: row
-                    .get("unusable")
-                    .and_then(Value::as_array)
-                    .map(|zones| {
-                        zones
-                            .iter()
-                            .map(|zone| zone.as_str().expect("a zone").to_string())
-                            .collect()
-                    })
-                    .unwrap_or_default(),
             }
         }
 
@@ -1470,10 +1382,6 @@ mod contract {
                     "next_on": next_on.to_string()
                 }),
             }
-        }
-
-        fn refusal_json(refusal: Option<ZoneRefusal>) -> Value {
-            serde_json::to_value(refusal).expect("a refusal")
         }
 
         fn main_of(groups: &ZoneGroups, entry: &ZoneRef) -> String {
@@ -1527,16 +1435,7 @@ mod contract {
                     );
                 }
                 if let Some(pick) = row.get("pick") {
-                    let got = group.pick.map(|pick| {
-                        serde_json::json!({
-                            "zone": zone_name(pick.position),
-                            "source": serde_json::to_value(pick.source).expect("a source")
-                        })
-                    });
-                    assert_eq!(got.unwrap_or(Value::Null), *pick, "{}", at("pick"));
-                }
-                if let Some(refusal) = row.get("refusal") {
-                    assert_eq!(refusal_json(group.refusal), *refusal, "{}", at("refusal"));
+                    assert_eq!(group.pick.map(zone_name), pick.as_str(), "{}", at("pick"));
                 }
                 if let Some(excludes) = row.get("excludes") {
                     for zone in strings(excludes) {
@@ -1550,7 +1449,7 @@ mod contract {
                 if let Some(refused) = row.get("refused") {
                     for (zone, want) in refused.as_object().expect("refused") {
                         assert_eq!(
-                            refusal_json(answer.refused[position(zone)]),
+                            answer.refused[position(zone)],
                             *want,
                             "{}",
                             at(&format!("refused {zone}"))
@@ -1559,17 +1458,9 @@ mod contract {
                 }
                 // What every group holds whatever the row pins.
                 for group in &answer.groups {
-                    match group.pick {
-                        Some(pick) => {
-                            assert_eq!(
-                                group.named.first(),
-                                Some(&pick.position),
-                                "{}",
-                                at("pick named first")
-                            );
-                            assert!(group.refusal.is_none(), "{}", at("a pick and a refusal"));
-                        }
-                        None => assert!(group.refusal.is_some(), "{}", at("no pick, no refusal")),
+                    if let Some(pick) = &group.pick {
+                        let first = group.named.first();
+                        assert_eq!(first, Some(pick), "{}", at("pick named first"));
                     }
                     assert!(
                         group.named.len() <= NAMED_CITIES,
@@ -1599,7 +1490,6 @@ mod contract {
             for row in doc()["groupOrder"].as_array().expect("order rows") {
                 let note = row["note"].as_str().unwrap_or("");
                 let answer = zone_groups(&question(row));
-                assert_eq!(answer.until, instant(&row["until"]), "{note}: until");
                 let entries: Vec<String> = answer
                     .order
                     .iter()
@@ -1705,19 +1595,6 @@ mod contract {
         }
 
         #[test]
-        fn groups_for_another_list_are_refused() {
-            let mut groups = zone_groups(&question(&Value::Null));
-            groups.refused.pop();
-            let asked = zone_search(&ZoneSearchQuestion {
-                query: "+2".into(),
-                region_names: region_names(&doc(), "en"),
-                offsets: None,
-                groups: Some(groups),
-            });
-            assert_eq!(asked, Err(ZoneSearchError::GroupsDoNotFit));
-        }
-
-        #[test]
         fn every_head_row_holds() {
             for row in doc()["head"].as_array().expect("head rows") {
                 let note = row["note"].as_str().unwrap_or("");
@@ -1725,18 +1602,11 @@ mod contract {
                 let want = row["expect"].as_array().expect("expect");
                 assert_eq!(answer.head.len(), want.len(), "{note}: {:?}", answer.head);
                 for (got, want) in answer.head.iter().zip(want) {
-                    assert_eq!(
-                        serde_json::to_value(got.kind).expect("a kind"),
-                        want["kind"],
-                        "{note}"
-                    );
+                    let kind = format!("{:?}", got.kind).to_lowercase();
+                    assert_eq!(kind, want["kind"], "{note}");
                     choice_is(&got.choice, &want["choice"]);
-                    assert_eq!(
-                        refusal_json(got.refusal),
-                        want.get("refusal").cloned().unwrap_or(Value::Null),
-                        "{note}: refusal"
-                    );
                     let flag = |key: &str| want.get(key).and_then(Value::as_bool).unwrap_or(false);
+                    assert_eq!(got.is_refused, flag("refused"), "{note}: refused");
                     assert_eq!(got.current, flag("current"), "{note}: current");
                     assert_eq!(got.keeps, flag("keeps"), "{note}: keeps");
                 }

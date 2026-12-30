@@ -211,15 +211,17 @@ pub mod wall_clock;
 pub mod write_error;
 pub mod write_leftover;
 pub mod write_refusal;
-// Which tzdata zone runs a clock a provider defines by its rules; it reads
-// offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
 pub mod written_anew;
+// Which tzdata zone runs a clock a provider defines by its rules; it reads
+// offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
 pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
 // `zones` feature, which pulls in cal-zone (jiff and the bundled tzdata).
 pub mod zone_list;
+#[cfg(feature = "zones")]
+pub mod zone_picker;
 // Anti-silence, as for `collation` above: without the feature the offsets and
 // their tests are compiled out, and a green run would have run none.
 #[cfg(all(test, not(feature = "zones")))]
@@ -378,13 +380,3 @@ pub use cal_zone::{
     tzdata_version, OffsetChange, OffsetInfo, Reading, UnknownZone, WallPolicy, Zone, COVERED_YEARS,
 };
 pub use calendar_zones::CalendarZones;
-pub use zone_list::{
-    listed_zone_labels, zone_choice, zone_search, GroupClock, GroupPick, HeadEntry, HeadKind,
-    ListedOffset, ListedZone, ListingKind, MatchField, OffsetSign, PickSource, RegionName,
-    ZoneAlias, ZoneChoice, ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneGroup, ZoneGroups,
-    ZoneGroupsQuestion, ZoneHit, ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef,
-    ZoneRefusal, ZoneRegion, ZoneSearchAnswer, ZoneSearchError, ZoneSearchQuestion,
-    GROUP_HORIZON_DAYS, NAMED_CITIES, STANDARD_YEAR_DAYS,
-};
-#[cfg(feature = "zones")]
-pub use zone_list::{zone_groups, zone_offsets};

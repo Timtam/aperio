@@ -74,6 +74,10 @@ use crate::task_repeat::number_typed;
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
+#[cfg(feature = "zones")]
+use crate::zone_list::RegionName;
+#[cfg(feature = "zones")]
+use crate::zone_picker::{zone_picker, ZonePicker, ZonesAsked};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -441,19 +445,10 @@ rules! {
     event_zone_form(question: EventZoneQuestion) -> Option<EventZoneAnswer> =
         Ok(event_zone_form(&question));
 
-    /// The zones of the world list, by position.
-    listed_zone_labels() -> Vec<ListedZone> = Ok(listed_zone_labels());
-    /// The zones a search finds.
-    zone_search(question: ZoneSearchQuestion) -> ZoneSearchAnswer =
-        zone_search(&question).map_err(|e| e.to_string());
-    /// The rows above the list: what is stored, and the device's zone.
-    zone_choice(question: ZoneChoiceQuestion) -> ZoneChoiceAnswer = Ok(zone_choice(&question));
-    /// The offsets of the listed zones at a time.
+    /// The list a time zone is chosen from, for what was typed.
     #[cfg(feature = "zones")]
-    zone_offsets(question: ZoneOffsetsQuestion) -> ZoneOffsets = Ok(zone_offsets(&question));
-    /// The listed zones that share a clock.
-    #[cfg(feature = "zones")]
-    zone_groups(question: ZoneGroupsQuestion) -> ZoneGroups = Ok(zone_groups(&question));
+    zone_picker(asked: ZonesAsked, query: String, region_names: Vec<RegionName>) -> ZonePicker =
+        zone_picker(&asked, &query, region_names).map_err(|e| e.to_string());
 
     /// What an error a host handed over says: its code and its facts.
     read_shell_error(handed: HandedError) -> ShellError = Ok(read_shell_error(&handed));
@@ -503,9 +498,9 @@ mod tests {
             call_rule("is_mail_address", r#"["kim@example.org"]"#).unwrap(),
             "true"
         );
-        assert!(call_rule("listed_zone_labels", "null")
+        assert!(call_rule("unset_settings", "null")
             .unwrap()
-            .contains("Europe/Berlin"));
+            .contains("week_starts_on"));
     }
 
     /// A value nobody wrote is an error, not a default.
