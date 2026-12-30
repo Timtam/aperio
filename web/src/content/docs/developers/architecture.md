@@ -24,7 +24,7 @@ title: "Architecture"
                 │  cal_core traits           │  C ABI vtables
                 │  (in-process, local store) │  (FFI, plugins)
 ┌───────────────┴────────────┐  ┌────────────▼──────────────────┐
-│  cal-core (crates/cal-core) │  │  Adapters (adapters/*)        │
+│  cal-core (crates/cal-core) │  │  Adapters (aperio-cal/<name>) │
 │  Domain types + feature     │  │  Google, CalDAV, Graph, EWS,  │
 │  traits (CalendarFeature,   │  │  Vikunja, Todoist, …,         │
 │  TasksFeature, …)           │  │  each behind a plugin.        │
@@ -39,13 +39,6 @@ The repository is one Cargo workspace. Key members:
   `Calendar`, `TaskList`, `Contact`, colour types, and the feature traits
   (`CalendarFeature`, `TasksFeature`, `ContactsFeature`). Every
   adapter implements a subset of these; the host speaks only `cal-core`.
-- **`adapters/<provider>`** — one folder per provider (`google`, `caldav`,
-  `microsoft-graph`, `ews`, `vikunja`, `todoist`, `ical`), with three crates:
-  `adapter-<provider>` is a normal Rust library implementing the relevant
-  `cal-core` traits, `-plugin` a thin wrapper that exposes it over the C ABI as
-  a plugin (see below), and `-cdylib` the same wrapper as a library that can be
-  loaded at run time. The sync targets (`webdav`, `ftp`, `sftp`, `dropbox`)
-  implement `sync-core`'s trait, `webex` implements `vc-core`'s.
 - **`crates/adapter-local`**, **`crates/adapter-device-calendar`** — the
   calendars Aperio keeps itself and those the phone holds. They are part of the
   host and no plugins.
@@ -92,6 +85,16 @@ The repository is one Cargo workspace. Key members:
   repeat rules.
 - **`crates/cal-core-wasm`** — the core's rules as WebAssembly: for the desktop's
   webview, and for the tests of everything written in TypeScript.
+
+**Each adapter** is a repository of its own under
+[aperio-cal](https://github.com/aperio-cal) (`google`, `caldav`,
+`microsoft-graph`, `ews`, `vikunja`, `todoist`, `ical`, and the sync targets
+`webdav`, `ftp`, `sftp`, `dropbox`, and `webex`), with two crates:
+`adapter-<name>` is a normal Rust library implementing the relevant traits of
+`cal-core`, `sync-core` or `vc-core`, and `-plugin` a thin wrapper that exposes
+it over the C ABI as a plugin (see below). It takes the core's crates from this
+repository by git. An app names each adapter it brings, with a tag, and points
+those crates at its own copy of the core (`[patch]`), so there is exactly one.
 
 Beside the crates: `shared/` is the TypeScript both apps use, `locales/` holds the
 texts, and `web/` this documentation and the landing page.
