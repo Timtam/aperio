@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
-import { button, field, settled, showEditor } from '../testing/eventDialog';
+import { button, field, showEditor } from '../testing/eventDialog';
 import { aForm, aMonday, anEditor, stored } from '../testing/eventForm';
 
 /**

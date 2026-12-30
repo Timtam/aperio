@@ -237,6 +237,7 @@ pub fn event_form_filled(
     let homes: Vec<_> = given.calendars.iter().map(NamedHome::from).collect();
     let goes = FilledGoes::of(&earlier.calendar_id, &homes, stays);
     let mut next = form.clone();
+    let is_unsigned = form.signature.is_some() && signature_in(&form.description).is_none();
     if goes == FilledGoes::There && next.calendar_id != earlier.calendar_id {
         next.calendar_id.clone_from(&earlier.calendar_id);
         next.signature = None;
@@ -274,8 +275,13 @@ pub fn event_form_filled(
         let long = (earlier.end - earlier.start).max(chrono::Duration::zero());
         next.times.lasting(long, device);
     }
-    let own = given.calendar(&next.calendar_id);
-    next.sign(own.and_then(|calendar| calendar.signature.as_deref()));
+    if is_unsigned {
+        // It was taken out, and stays out.
+        next.signature.clone_from(&form.signature);
+    } else {
+        let own = given.calendar(&next.calendar_id);
+        next.sign(own.and_then(|calendar| calendar.signature.as_deref()));
+    }
     EventFormFilled {
         note: goes.note(
             "dialogs.event.prefillCalendar",

@@ -823,3 +823,23 @@ fn a_rule_the_fields_cannot_hold_stays_where_you_choose_what_is_chosen() {
         assert_ne!(other.repeat.rrule.as_deref(), Some(rrule));
     }
 }
+
+/// A rule shown as none stands beside it, and one that cannot move with its start is to be
+/// chosen again: both go by choosing what the field has already.
+#[test]
+fn what_is_chosen_counts_again_where_its_rule_is_not_told_by_it() {
+    let hourly = stored(series("FREQ=HOURLY", "2026-07-06T14:30:00Z"));
+    let form = opened(&hourly, WHOLE);
+    assert_eq!(rule_shown(&form, &hourly).as_deref(), Some("FREQ=HOURLY"));
+    let gone = repeats(&form, EventRepeatChange::Frequency(None), &hourly);
+    assert_eq!(rule_shown(&gone, &hourly), None);
+
+    let last = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1";
+    let given = stored(series(last, "2026-07-31T14:30:00Z"));
+    let form = changed(&opened(&given, WHOLE), start_day("2026-07-30"), &given);
+    assert_eq!(rule_shown(&form, &given).as_deref(), Some(last));
+    let monthly = Some(RecurrenceFrequency::Monthly);
+    let again = repeats(&form, EventRepeatChange::Frequency(monthly), &given);
+    let rule = rule_shown(&again, &given).expect("a rule");
+    assert!(rule.starts_with("FREQ=MONTHLY") && rule != last, "{rule}");
+}

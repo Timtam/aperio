@@ -142,11 +142,19 @@ impl<'a> Form<'a> {
     /// days from the present start on.
     pub(super) fn repeating(&self, change: EventRepeatChange) -> (EventForm, Message) {
         let mut next = self.held.clone();
-        let shown = self.shown_repeat().repeat;
+        let ShownRepeat {
+            repeat: shown,
+            refused,
+        } = self.shown_repeat();
         let changed = shown.clone().with(change, &self.repeat_given());
-        // What is chosen already, also where its rule says more than its fields.
+        // What is chosen already, also where its rule says more than its fields. One they show
+        // as none, or that is to be chosen again, counts by what it says.
+        let is_told = refused.is_none() && shown.frequency.is_some();
         let as_it_was = EventRepeat {
-            rrule: shown.rrule.clone(),
+            rrule: match is_told {
+                true => shown.rrule.clone(),
+                false => changed.rrule.clone(),
+            },
             ..changed.clone()
         };
         if as_it_was == shown {
