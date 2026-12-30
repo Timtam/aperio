@@ -84,6 +84,7 @@ import type { MeetingShown } from "./MeetingShown";
 import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
 import type { NewContainer } from "./NewContainer";
+import type { NewSyncPlaces } from "./NewSyncPlaces";
 import type { NewTask } from "./NewTask";
 import type { OsAccessReport } from "./OsAccessReport";
 import type { Outcome } from "./Outcome";
@@ -841,6 +842,10 @@ sync_log: CallShape<Record<symbol, never>, Array<SyncLogLine>>, clear_sync_log: 
  * encrypts the one that begins there; the answer says where one is needed.
  */
 choose_sync_place: CallShape<{ place: SyncPlace, passphrase?: string | null, said: Said, lang?: string | null, }, Step<SyncPlaceChosen>>, 
+/**
+ * Where a device that starts can put the dataset, for the form of [`SyncPlace::New`].
+ */
+new_sync_places: CallShape<{ lang?: string | null, }, NewSyncPlaces>, 
 /**
  * Stop syncing on this device. An account that was only for that goes.
  */
