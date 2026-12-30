@@ -113,10 +113,12 @@ describe('saving a contact', () => {
   });
 
   it('stays open with why nothing was written', async () => {
-    saves(refused('Ein Name fehlt.'));
+    saves(refused('Das Kontaktbuch gibt es nicht mehr.'));
     const onClose = open(null);
+    type('Vorname', 'Anna');
     press('Anlegen');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ein Name fehlt.');
+    const why = await screen.findByRole('alert');
+    expect(why).toHaveTextContent('Das Kontaktbuch gibt es nicht mehr.');
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Anlegen' })).toBeInTheDocument();
   });
