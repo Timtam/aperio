@@ -27,7 +27,6 @@ import type { ChangeCarried } from "./ChangeCarried";
 import type { ChangeToCarry } from "./ChangeToCarry";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorLabelId } from "./ColorLabelId";
-import type { CompactionReport } from "./CompactionReport";
 import type { ConflictCard } from "./ConflictCard";
 import type { Contact } from "./Contact";
 import type { ContactDone } from "./ContactDone";
@@ -44,7 +43,6 @@ import type { DayMarker } from "./DayMarker";
 import type { DayNote } from "./DayNote";
 import type { DayStartReview } from "./DayStartReview";
 import type { DayStartRing } from "./DayStartRing";
-import type { DeviceSummary } from "./DeviceSummary";
 import type { Earlier } from "./Earlier";
 import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
@@ -68,13 +66,10 @@ import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { FileIntoCalendar } from "./FileIntoCalendar";
 import type { FileOpened } from "./FileOpened";
-import type { FormValues } from "./FormValues";
 import type { Grouping } from "./Grouping";
 import type { GroupingOf } from "./GroupingOf";
 import type { GuestAnswer } from "./GuestAnswer";
 import type { HostDetails } from "./HostDetails";
-import type { HostKeyPinInfo } from "./HostKeyPinInfo";
-import type { HostKeyPreview } from "./HostKeyPreview";
 import type { ImportFormat } from "./ImportFormat";
 import type { ImportedEvent } from "./ImportedEvent";
 import type { InvitationFile } from "./InvitationFile";
@@ -89,7 +84,6 @@ import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
 import type { NewContainer } from "./NewContainer";
 import type { NewTask } from "./NewTask";
-import type { OnboardingReport } from "./OnboardingReport";
 import type { OsAccessReport } from "./OsAccessReport";
 import type { Outcome } from "./Outcome";
 import type { PassEnd } from "./PassEnd";
@@ -106,7 +100,6 @@ import type { ResolutionChoice } from "./ResolutionChoice";
 import type { RetriedChange } from "./RetriedChange";
 import type { ReviewDecided } from "./ReviewDecided";
 import type { ReviewDecision } from "./ReviewDecision";
-import type { Rewritten } from "./Rewritten";
 import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
 import type { SavedItem } from "./SavedItem";
@@ -128,11 +121,14 @@ import type { SourceKind } from "./SourceKind";
 import type { StatusChange } from "./StatusChange";
 import type { Step } from "./Step";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
-import type { SyncLogEntry } from "./SyncLogEntry";
-import type { SyncPreview } from "./SyncPreview";
+import type { SyncDeviceNamed } from "./SyncDeviceNamed";
+import type { SyncDevices } from "./SyncDevices";
+import type { SyncLogLine } from "./SyncLogLine";
+import type { SyncPage } from "./SyncPage";
+import type { SyncPlace } from "./SyncPlace";
+import type { SyncPlaceChosen } from "./SyncPlaceChosen";
 import type { SyncRoundReport } from "./SyncRoundReport";
 import type { SyncStanding } from "./SyncStanding";
-import type { SyncTargetSummary } from "./SyncTargetSummary";
 import type { SyncTrigger } from "./SyncTrigger";
 import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
@@ -821,9 +817,9 @@ tzdata_version: CallShape<Record<symbol, never>, string>,
  */
 get_sync_status: CallShape<Record<symbol, never>, SyncStanding>, 
 /**
- * What this device syncs through; `null` where it does not.
+ * Where this device syncs, and the accounts it could sync through.
  */
-get_sync_adapter_summary: CallShape<Record<symbol, never>, SyncTargetSummary | null>, 
+sync_page: CallShape<{ lang?: string | null, }, SyncPage>, 
 /**
  * One round: send what is new here, and take over what is new elsewhere.
  * `trigger` is why, for the log.
@@ -844,74 +840,43 @@ send_before_leaving: CallShape<Record<symbol, never>, null>,
  * Write the whole dataset anew and delete what it makes needless, as a
  * round does by itself once there is enough of that.
  */
-compact_now: CallShape<Record<symbol, never>, CompactionReport>, 
+compact_now: CallShape<Record<symbol, never>, Outcome>, 
 /**
  * The last rounds, the newest first.
  */
-list_sync_log_entries: CallShape<{ limit?: number | null, }, Array<SyncLogEntry>>, clear_sync_log: CallShape<Record<symbol, never>, null>, 
+sync_log: CallShape<Record<symbol, never>, Array<SyncLogLine>>, clear_sync_log: CallShape<{ said: Said, }, Step<Outcome>>, 
 /**
- * What is at a place described by its form, before it is chosen. Refused
- * with `host_key_not_trusted` for a server not confirmed on this device.
+ * Sync through this place from now on: an account you have, or, on a device that starts,
+ * one described by its form. It asks about a server nobody confirmed here, and before
+ * this device goes on with a dataset it is not on. `passphrase` opens that dataset, or
+ * encrypts the one that begins there; the answer says where one is needed.
  */
-preview_sync_target_values: CallShape<{ kind: string, values: FormValues, }, SyncPreview>, 
-/**
- * Join the dataset at that place, with its passphrase where it has one.
- */
-accept_remote_dataset_values: CallShape<{ kind: string, values: FormValues, device_name?: string | null, passphrase?: string | null, }, OnboardingReport>, 
-/**
- * Start a dataset at that place with what is on this device, encrypted
- * where a passphrase is given.
- */
-adopt_local_dataset_values: CallShape<{ kind: string, values: FormValues, device_name?: string | null, passphrase?: string | null, }, OnboardingReport>, 
-/**
- * What is at the place an account you have reaches. Writes nothing.
- */
-preview_sync_account: CallShape<{ account_id: string, }, SyncPreview>, 
-/**
- * Sync through an account you have. `passphrase` answers
- * `encryption_key_mismatch`.
- */
-select_sync_account: CallShape<{ account_id: string, passphrase?: string | null, }, null>, 
+choose_sync_place: CallShape<{ place: SyncPlace, passphrase?: string | null, said: Said, lang?: string | null, }, Step<SyncPlaceChosen>>, 
 /**
  * Stop syncing on this device. An account that was only for that goes.
  */
-disconnect_sync: CallShape<Record<symbol, never>, null>, 
+disconnect_sync: CallShape<{ said: Said, }, Step<Outcome>>, 
+/**
+ * Trust the server of an account no longer.
+ */
+forget_sync_server: CallShape<{ account_id: string, said: Said, }, Step<Outcome>>, 
 /**
  * Bring a device up to date that was away for too long.
  */
-resume_stale_device: CallShape<Record<symbol, never>, OnboardingReport>, 
+resume_stale_device: CallShape<Record<symbol, never>, Outcome>, 
 /**
  * Encrypt the dataset. The other devices ask for the passphrase at their
  * next round.
  */
-enable_sync_encryption: CallShape<{ new_passphrase: string, }, Rewritten>, 
+enable_sync_encryption: CallShape<{ passphrase: string, said: Said, }, Step<Outcome>>, 
 /**
  * Take the encryption away. The other devices have to join anew.
  */
-disable_sync_encryption: CallShape<{ current_passphrase: string, }, Rewritten>, change_sync_passphrase: CallShape<{ old_passphrase: string, new_passphrase: string, }, null>, 
+disable_sync_encryption: CallShape<{ passphrase: string, said: Said, }, Step<Outcome>>, change_sync_passphrase: CallShape<{ old: string, new: string, }, Outcome>, 
 /**
  * Go along with an encryption another device switched on. A round follows by itself.
  */
-adopt_remote_encryption: CallShape<{ passphrase: string, }, null>, 
-/**
- * The fingerprint a server shows, beside the one confirmed here. Confirms
- * nothing.
- */
-preview_sftp_host_key: CallShape<{ host_name: string, port?: number | null, }, HostKeyPreview>, 
-/**
- * The same for the server of an account.
- */
-preview_sync_account_host_key: CallShape<{ account_id: string, }, HostKeyPreview>, 
-/**
- * What was confirmed for the server of an account. `null` for one that is
- * gone or has no such server; a `host_port` of `null` where its settings do
- * not say which.
- */
-sync_account_host_key_pin: CallShape<{ account_id: string, }, HostKeyPinInfo | null>, 
-/**
- * Confirm the fingerprint of a server. Only ever because somebody said so.
- */
-trust_sftp_host_key: CallShape<{ host_port: string, fingerprint: string, }, null>, forget_sftp_host_key: CallShape<{ host_port: string, }, null>, 
+adopt_remote_encryption: CallShape<{ passphrase: string, }, Outcome>, 
 /**
  * What this device is called on the others; `null` where it has no name.
  */
@@ -920,16 +885,16 @@ sync_device_name: CallShape<Record<symbol, never>, string | null>,
  * Call this device something else, or nothing. The others hear of it with
  * the next round.
  */
-set_sync_device_name: CallShape<{ name: string, }, null>, 
+set_sync_device_name: CallShape<{ name: string, }, Outcome>, 
 /**
  * The devices that take part, as the dataset has them now.
  */
-list_sync_devices: CallShape<Record<symbol, never>, Array<DeviceSummary>>, 
+sync_devices: CallShape<Record<symbol, never>, SyncDevices>, 
 /**
  * Take a device off that list. It locks nobody out: one that still runs is
  * back with its next round.
  */
-forget_sync_device: CallShape<{ device_id: string, }, null>, 
+forget_sync_device: CallShape<{ device: SyncDeviceNamed, said: Said, }, Step<Outcome>>, 
 /**
  * What two devices changed at once and is to be decided, by item. `device` is the
  * zone of the device, by whose clock its days are named.
