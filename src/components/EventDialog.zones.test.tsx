@@ -75,8 +75,8 @@ describe('choosing a time zone', () => {
     );
     const zone = button(/^Zeitzone Beginn: New York/);
     expect(document.activeElement).toBe(zone);
-    // It counts for what was typed.
-    expect(field('Startzeit (New York)').value).toBe('09:00');
+    // Its moment stays.
+    expect(field('Startzeit (New York)').value).toBe('03:00');
   });
 
   it('changes nothing where the picker is only closed', async () => {
