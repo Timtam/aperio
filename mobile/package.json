@@ -58,6 +58,7 @@
     "check:bindings": "node scripts/check-ffi-bridges.mjs",
     "android": "npm run check:bindings && expo run:android",
     "ios": "expo run:ios",
+    "test": "vitest run",
     "postinstall": "patch-package"
   },
   "private": true
