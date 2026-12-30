@@ -314,8 +314,9 @@ Siehe DESIGN §4.2.
     - [ ] Die Adapter bekommen eigene Repositorys, und jede App holt sich ihre
       (`DESIGN-core-frontends.md` §4.3): anlegen, Liste und Hüllen in die Apps,
       dann den Kern ohne sie, mit Muster-Plugins für seine Tests.
-    - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
-      Repository braucht, was hineingehört und woher der Wert kommt.
+    - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
+      Repository braucht, was hineingehört und woher der Wert kommt
+      (übergeben am 2026-12-30).
     - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
       Application) und von Apple geprüft (notarisiert), wie es RABBIT schon
       tut (`Timtam/rabbit`, `setup-macos-signing`). Es sind dieselben sechs
