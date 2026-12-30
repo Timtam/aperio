@@ -11,9 +11,9 @@ import { Modal } from './Modal';
  * and one that takes none: whoever cancels leaves everything as it is.
  *
  * The first focus is on a choice that takes nothing away, or on Cancel where there is
- * none or the core wants it there, so that nobody deletes by pressing Enter too often. The question itself is read
- * as the dialog opens. One of many sentences, or one that is only there to be read, stands
- * sentence by sentence, each a stop of its own to read it again.
+ * none or the core wants it there, so that nobody deletes by pressing Enter too often. The
+ * question itself is read as the dialog opens. One of many sentences, or one that is only
+ * there to be read, stands sentence by sentence, each a stop of its own to read it again.
  */
 export function QuestionDialog({
   question,

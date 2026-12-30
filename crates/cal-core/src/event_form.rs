@@ -21,14 +21,14 @@ use crate::expansion::device_zone;
 use crate::invitation_way::{ask_own_way, InvitationWay, Inviting};
 use crate::message::{key, Message};
 use crate::question::{Ahead, Choices, Halt, Question, Said, Step, Sure};
-use crate::reminder_rows::{defaults_attached, KeepsReminders};
+use crate::reminder_rows::defaults_attached;
 use crate::save_question::ImportedAs;
 use crate::series_split::TailZoneAnswer;
 use crate::task_repeat::RepeatTakes;
 use crate::typed_times::{TimePart, TypedTimes};
 use crate::{
     apply_signature, signature_in, CalendarZones, ColorLabelId, Event, ImportedEvent,
-    PlacedReminder, Zone,
+    KeepsReminders, PlacedReminder, Zone,
 };
 
 mod linked;
