@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Scout for code that may no longer be needed. Read-only, no dependencies.
 //
-//   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]
-//   (also --out=<dir> / --keep=<file>; npm run scout:unused -- …)
+//   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--mobile <dir>]
+//   (also --out=<dir> and so on; npm run scout:unused -- …)
+//
+// What the phone's app uses of the core is seen only with its repository at hand
+// (aperio-cal/mobile): `--mobile` names a checkout of it, whose files are read as if they
+// stood in `mobile/`. Without it much of `shared/` and of the texts looks unused.
 //
 // A crude name search over the tracked files: it lists CANDIDATES, never
 // verdicts. Every hit still needs a look (platform files, wasm/UniFFI names in
@@ -24,13 +28,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fail = (message) => {
-  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]`);
+  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--mobile <dir>]`);
   process.exit(2);
 };
 const options = {};
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
-  const m = args[i].match(/^--(out|keep)(?:=(.*))?$/);
+  const m = args[i].match(/^--(out|keep|mobile)(?:=(.*))?$/);
   if (!m) fail(`unknown argument: ${args[i]}`);
   const value = m[2] ?? args[++i];
   if (!value || value.startsWith('--')) fail(`--${m[1]} needs a path`);
@@ -46,14 +50,21 @@ const kept = new Set(KEEP ? JSON.parse(readFileSync(KEEP, 'utf8')) : []);
 // stays out even on a run without `--keep`, which lists everything.
 const notInput = new Set(['scripts/scout-unused.mjs', 'scripts/scout-unused.keep.json']);
 if (KEEP) notInput.add(relative(ROOT, resolve(KEEP)).split(sep).join('/'));
-const files = execFileSync('git', ['-C', ROOT, 'ls-files'], { encoding: 'utf8' })
-  .split('\n')
-  .filter((f) => f && !notInput.has(f));
+const tracked = (folder) =>
+  execFileSync('git', ['-C', folder, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+const PHONE = 'mobile/';
+if (!options.mobile) console.warn('without --mobile: what only the phone uses is listed too');
+const files = [
+  ...tracked(ROOT),
+  ...(options.mobile ? tracked(options.mobile).map((f) => PHONE + f) : []),
+].filter((f) => !notInput.has(f));
+const pathOf = (f) =>
+  f.startsWith(PHONE) ? join(options.mobile, f.slice(PHONE.length)) : join(ROOT, f);
 const cache = new Map();
 const read = (f) => {
   if (!cache.has(f)) {
     try {
-      cache.set(f, readFileSync(join(ROOT, f), 'utf8'));
+      cache.set(f, readFileSync(pathOf(f), 'utf8'));
     } catch {
       cache.set(f, '');
     }

@@ -97,18 +97,16 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npx tsc --noEmit && npm run lint && npm test
-
-# The phone
-cd ../mobile/rust
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cd ..
-npm run check:bindings
-npm run types && npm run lint && npm test
 ```
 
 A green local run here means a green CI run.
+
+The phone's app is not among these: it has a repository of its own,
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile), and takes a
+new core when its submodule is moved there. Where you change what it uses (a
+rule's name or arguments, a type in `shared/`, a text in `locales/`), point
+`core/` there at your branch and run its checks as well: its type check and its
+tests say what the change asks of it.
 
 > **Line endings.** The repo is mostly LF with a few CRLF files. When a
 > script edits files, write in binary mode (or use an editor that

@@ -25,6 +25,10 @@ pnpm-debug.log*
 !.vscode/settings.shared.json
 *.iml
 
+# The phone's app lived here until it had a repository of its own (aperio-cal/mobile). What
+# an old checkout still holds there is a key of a store among it: never committed.
+/mobile/
+
 # OS
 .DS_Store
 Thumbs.db

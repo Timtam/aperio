@@ -6,7 +6,7 @@ title: "Architecture"
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│  Frontend  (React + TypeScript, desktop/src/, mobile/src/)   │
+│  Frontend  (React + TypeScript: desktop/src/, the phone's)   │
 │  Accessible views, dialogs, the keyboard model. No provider  │
 │  logic, no persistence — it only asks the host and hears     │
 │  what the host tells by itself.                              │
@@ -90,9 +90,9 @@ The repository is one Cargo workspace. Key members:
 - **`crates/cal-core-wasm`** — the core's rules as WebAssembly: for the desktop's
   webview, and for the tests of everything written in TypeScript.
 
-Beside the crates: `desktop/` and `mobile/` are the two apps, `shared/` is the
-TypeScript both use, `locales/` holds the texts, and `web/` this documentation
-and the landing page.
+Beside the crates: `desktop/` is the app for the computer, `shared/` is the
+TypeScript both apps use, `locales/` holds the texts, and `web/` this
+documentation and the landing page.
 
 **`desktop/`** stands on its own: a Cargo workspace, npm packages and build tasks
 of its own, which reach the core by paths (`../crates/…`, `../shared`,
@@ -101,9 +101,12 @@ the window, the tray, notifications, sounds, files, plugins and the browser
 sign-in — and `src/` its React interface. The plugins are built by the core's
 workspace, into the core's `target/`, and staged beside the desktop's binary.
 
-**`mobile/`** stands on its own the same way. Its Rust is `mobile/rust/` (crate
-`cal-ffi`, a workspace of its own): the core's rules and `aperio-host` as a UniFFI
-library, with every adapter linked in, as iOS loads none at run time.
+**The phone's app** is a repository of its own,
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile). It has this
+one in it as the submodule `core/`, which points at one commit, and reaches it by
+paths the same way. Its Rust is `rust/` there (crate `cal-ffi`): the core's rules
+and `aperio-host` as a UniFFI library, with every adapter linked in, as iOS loads
+none at run time.
 
 ## Frontend ↔ host communication
 
@@ -135,7 +138,8 @@ How a call reaches Rust is the frontend's own:
   `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs` in `desktop/`). The
   wrappers the UI calls live in `desktop/src/api/client.ts`.
 - **The phone** has one function in each native module and one event
-  (`mobile/modules/cal-ffi`). Its wrappers live in `mobile/src/api/client.ts`.
+  (`modules/cal-ffi` in its repository). Its wrappers live in `src/api/client.ts`
+  there.
 
 What only one system can do stays with its app. On the desktop that is a
 `#[tauri::command]` in `desktop/src-tauri/src/commands/`: windows, the tray, sounds,
@@ -183,7 +187,8 @@ text: a `cal_core::Message` names keys of `locales/<language>/translation.json` 
 what fills their slots. `say(message, t)` (`shared/say.ts`) puts it in words. Which
 sentence a failure gets is decided in `cal_core::failure_words`, whose tests read the
 real locale files. Texts only one app says, for its own buttons and windows, are its own
-(`desktop/locales/`, `mobile/locales/`); i18next looks there after the core's.
+(`desktop/locales/`, `locales/` in the phone's repository); i18next looks there after the
+core's.
 
 The desktop's Content Security Policy (`desktop/src-tauri/tauri.conf.json`) carries
 `'wasm-unsafe-eval'` in `script-src`: a webview compiles WebAssembly only with

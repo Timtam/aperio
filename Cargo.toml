@@ -113,8 +113,8 @@ members = [
     # first-run path can be walked again without regenerating them.
     "crates/dev-secret-export",
 ]
-# Each app is a workspace of its own.
-exclude = ["desktop", "mobile"]
+# The desktop is a workspace of its own.
+exclude = ["desktop"]
 
 [workspace.package]
 version = "0.3.0"

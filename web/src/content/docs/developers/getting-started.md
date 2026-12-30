@@ -104,10 +104,10 @@ npm run build        # tsc --noEmit && vite build (what CI runs)
 
 What both apps share (`shared/`) has its tests, its type check and its lint in the
 main folder: `npm ci` there, then `npm run types`, `npm run lint` and `npm test`.
-The phone's own are in `mobile/`, by the same names.
+The phone's app has its own repository,
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile), whose readme says how to build it.
 
-Rust, in the main folder for the core, in `desktop/` for the desktop's app and in
-`mobile/rust/` for the phone's binding:
+Rust, in the main folder for the core and in `desktop/` for the desktop's app:
 
 ```sh
 cargo test --workspace
@@ -143,7 +143,7 @@ Pick the layer that matches your interest:
 | Domain types & traits shared by everything | `crates/cal-core` |
 | What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
 | The desktop app around it: window, tray, notifications, plugins | `desktop/src-tauri/src` |
-| The UI | `desktop/src/` (React/TS), `mobile/src/` (React Native), `shared/` |
+| The UI | `desktop/src/` (React/TS), `shared/`; for the phone [aperio-cal/mobile](https://github.com/aperio-cal/mobile) (React Native) |
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
