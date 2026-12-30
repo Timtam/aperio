@@ -1765,10 +1765,10 @@ Handy im selben PR.
    auch in New York und Auckland, hinter einem Wächter). Gebaut, Schritt 1
    (2026-11-22): Die Teile, die eine Regel vom Tag des Beginns nimmt
    (Wochentag, Tag im Monat, der wievielte Wochentag, letzte Woche, Monat),
-   liest der Kern aus dem Tages-Schlüssel (`cal_core::day_parts`, Tür
-   `shared/dayParts.ts`, Fixture `dayParts.json`), nicht mehr ein `Date` auf
-   der Uhr des Geräts; beide Editoren nehmen dafür eine gemeinsame Regel
-   (`resolveAgainstDay`) statt je einer Kopie. WKST bleibt beim Bearbeiten
+   liest der Kern aus dem Tages-Schlüssel (`cal_core::day_parts`, Fixture
+   `dayParts.json`), nicht mehr ein `Date` auf der Uhr des Geräts; beide
+   Editoren nehmen dafür eine gemeinsame Regel (heute
+   `cal_core::event_repeat`) statt je einer Kopie. WKST bleibt beim Bearbeiten
    erhalten. Gebaut, Schritt 2: die Wanduhr-Regel `cal_core::wall_clock`
    (`wallOf`, `instantOf`: Lücke ohne Zeitpunkt mit den Versätzen
    davor und danach, Doppelstunde die frühere Lesart und die spätere

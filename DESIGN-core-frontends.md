@@ -382,6 +382,17 @@ Wo dieses Gerät synchronisiert, welche Konten dafür taugen, wer teilnimmt und 
 - Leerzeichen um eine Passphrase zählen nie.
 - Wie ein Gerät heißen könnte, weiß nur die Oberfläche (der Name des Rechners oder des Telefons). Sie schlägt ihn vor; gespeichert wird er erst, wenn du es willst.
 
+### 3.40 Die Wiederholung eines Termins
+
+Was die Felder der Wiederholung halten, rechnet der Kern (`cal_core::event_repeat`; `shared/eventRepeat.ts`). Die Oberflächen zeichnen sie, und beide benutzen dieselben Regeln.
+
+- `EventRepeat` hält die Auswahl und dazu die Regel, für die sie steht. Solange niemand etwas ändert, bleibt die Regel wörtlich, auch eine, die die Felder nicht ganz zeigen können. Dann sagt der Editor sie in Worten (`event_repeat_is_whole`).
+- Eine Änderung schreibt die Regel neu. Den Tag im Monat oder im Jahr, den sie offen ließ, nennt sie danach selbst. Ein Ende, das niemand angefasst hat, bleibt, wie es geschrieben war.
+- „Wiederholen am“ bietet die Tage an, die der Beginn hergibt (der 24., der vierte Dienstag, in der letzten Woche auch der letzte), und den Tag der Regel, wenn er ein anderer ist. Die Worte sind dieselben, mit denen Aperio eine Wiederholung sonst beschreibt.
+- Was der Kalender nicht speichern kann, steht in `EventRepeatShown`: am Desktop ausgegraut, am Handy weggelassen, die eigene Auswahl bleibt auf beiden zu sehen.
+- Ein Intervall kommt zurück, wenn du auf dem Weg zu einer anderen Häufigkeit eine überspringst, die keines kennt.
+- „Bis Datum“ beginnt mit dem Tag des zehnten Termins. Ein Datum, das noch nicht fertig getippt ist, ändert nichts.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

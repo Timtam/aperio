@@ -2512,22 +2512,8 @@
         "countLabel": "Number of occurrences",
         "untilLabel": "End date",
         "untilLabelWithClock": "Repeat until ({{clock}})",
-        "untilUnavailable": "The repeat end date can't be written on this device. Update Aperio and try again.",
         "by": {
-          "label": "Repeat on",
-          "monthlyOnDay": "on day {{day}}",
-          "monthlyOnWeekday": "on the {{position}} {{weekday}}",
-          "monthlyOnLastWeekday": "on the last {{weekday}}",
-          "yearlyOnDay": "on {{month}} {{day}}",
-          "yearlyOnWeekday": "on the {{position}} {{weekday}} of {{month}}",
-          "yearlyOnLastWeekday": "on the last {{weekday}} of {{month}}"
-        },
-        "ordinal": {
-          "1": "first",
-          "2": "second",
-          "3": "third",
-          "4": "fourth",
-          "5": "fifth"
+          "label": "Repeat on"
         },
         "unsupportedHint": "Not supported by this calendar's account.",
         "intervalOnlyOneHint": "This account can only store 1 here.",
