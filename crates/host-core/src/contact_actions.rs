@@ -65,7 +65,7 @@ impl ContactDone {
 impl ContactActions<'_> {
     /// Save a contact as its editor has it, or create it.
     pub async fn save(&self, save: ContactToSave, said: &Said) -> Step<ContactDone> {
-        self.asked_and_saved(save, said).await.into()
+        Box::pin(self.asked_and_saved(save, said)).await.into()
     }
 
     async fn asked_and_saved(&self, save: ContactToSave, said: &Said) -> Result<ContactDone, Halt> {
