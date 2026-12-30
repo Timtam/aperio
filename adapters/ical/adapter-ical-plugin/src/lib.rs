@@ -222,6 +222,12 @@ mod tests {
         assert!(crate::CALENDAR_VTABLE.get_series_rows.is_some());
     }
 
+    /// A feed is only read: nothing new goes there, least of all with changed occurrences.
+    #[test]
+    fn a_feed_takes_no_changed_occurrences() {
+        assert!(!manifest().recurrence.takes_changed_occurrences);
+    }
+
     /// The format the manifest offers is the one the handler reads, and an
     /// iCalendar file reaches it through the export.
     #[test]
@@ -229,6 +235,7 @@ mod tests {
         let manifest = manifest();
         assert_eq!(manifest.file_imports.len(), 1);
         assert_eq!(manifest.file_imports[0].id, "ics");
+        assert_eq!(manifest.file_imports[0].mime_types, ["text/calendar"]);
         use base64::Engine as _;
         let content = base64::engine::general_purpose::STANDARD.encode(
             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\n\

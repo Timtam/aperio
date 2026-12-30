@@ -841,6 +841,8 @@ mod tests {
         assert!(manifest.recurrence.ends_by_date);
         assert!(manifest.recurrence.deletions_in_steps);
         assert!(!manifest.tasks.recurrence.ends_by_date);
+        // The changed occurrences of a new series are written after it, in the same steps.
+        assert!(manifest.recurrence.takes_changed_occurrences);
     }
 
     #[test]

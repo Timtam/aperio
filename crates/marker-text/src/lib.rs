@@ -6,8 +6,9 @@
 //! where a host reads data, and that error would miss every classifier.
 //!
 //! [`none_in`] parses every Rust file under the folders it is given. The
-//! core's crates ask it in `tests/crates.rs`, each app of its own sources in a
-//! test there: only a dev-dependency anywhere. Test code is skipped: items
+//! core's crates ask it in `tests/crates.rs`, each adapter through
+//! `adapter-checks`, each app of its own sources in a test there: it is in no
+//! program anybody runs. Test code is skipped: items
 //! under a test-only `cfg` (`test`, a `test-*` feature, `all` naming one,
 //! `any` naming only such), files of a `tests` directory, and `tests.rs` /
 //! `*_tests.rs` files, which only a test-only `mod` reaches. Expected texts in

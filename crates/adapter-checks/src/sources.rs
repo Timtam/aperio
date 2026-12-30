@@ -146,10 +146,9 @@ fn last_is(path: &syn::Path, name: &str) -> bool {
     path.segments.last().is_some_and(|last| last.ident == name)
 }
 
-/// The fields of the struct `name`.
-fn fields_of(file: syn::File, name: &str) -> syn::Fields {
+fn struct_of(file: syn::File, name: &str) -> syn::ItemStruct {
     let found = file.items.into_iter().find_map(|item| match item {
-        syn::Item::Struct(it) if it.ident == name => Some(it.fields),
+        syn::Item::Struct(it) if it.ident == name => Some(it),
         _ => None,
     });
     found.unwrap_or_else(|| panic!("no `struct {name}`"))
@@ -158,7 +157,7 @@ fn fields_of(file: syn::File, name: &str) -> syn::Fields {
 /// The slots of the vtable `name`.
 fn slots(name: &str, source: &str) -> BTreeSet<String> {
     let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let fields = fields_of(file, name);
+    let fields = struct_of(file, name).fields;
     let names = fields.into_iter().filter_map(|field| field.ident);
     names.map(|name| name.to_string()).collect()
 }
@@ -244,25 +243,36 @@ pub fn hands_over_what_it_does(manifest: &PluginManifest, folder: &str) {
 }
 
 /// What the plugin in `folder` is opened with: the keys of its `InitConfig`, and whether each
-/// can be left out.
+/// can be left out. Of what serde can be told, this reads `default` and `rename = "…"`; any
+/// other word may change the keys, so it is an error here instead of a guess.
 fn opened_with(folder: &str) -> BTreeMap<String, bool> {
     let file = parse(&Path::new(folder).join("src/lib.rs"));
+    let config = struct_of(file, "InitConfig");
+    let of_serde = |it: &&syn::Attribute| it.path().is_ident("serde");
+    assert!(
+        !config.attrs.iter().any(|it| of_serde(&it)),
+        "write what serde is told about `InitConfig` at its fields, or nobody checks its keys",
+    );
     let mut keys = BTreeMap::new();
-    for field in fields_of(file, "InitConfig") {
+    for field in config.fields {
         let mut key = field.ident.map(|it| it.to_string()).unwrap_or_default();
         let mut optional = matches!(&field.ty, syn::Type::Path(it) if last_is(&it.path, "Option"));
-        for attr in field.attrs.iter().filter(|it| it.path().is_ident("serde")) {
+        for attr in field.attrs.iter().filter(of_serde) {
             let read = attr.parse_nested_meta(|it| {
-                optional |= it.path.is_ident("default");
-                if it.input.peek(syn::Token![=]) {
-                    let said: syn::LitStr = it.value()?.parse()?;
-                    if it.path.is_ident("rename") {
-                        key = said.value();
+                let given = it.input.peek(syn::Token![=]);
+                if it.path.is_ident("default") {
+                    optional = true;
+                    if given {
+                        it.value()?.parse::<syn::LitStr>()?;
                     }
+                } else if it.path.is_ident("rename") && given {
+                    key = it.value()?.parse::<syn::LitStr>()?.value();
+                } else {
+                    return Err(it.error("only `default` and `rename = \"…\"` can be checked"));
                 }
                 Ok(())
             });
-            read.unwrap_or_else(|e| panic!("{key} in {folder}: {e}"));
+            read.unwrap_or_else(|e| panic!("`{key}` of `InitConfig`: {e}"));
         }
         keys.insert(key, optional);
     }
@@ -295,6 +305,13 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
             .iter()
             .map(|it| (it.field.as_str(), true)),
     );
+    // What the host adds where it can: the plugin has to do without.
+    let host_token = plugin_core::abi::HOST_TOKEN_CONFIG_KEY;
+    let added = [
+        account.state_dir_field.as_deref(),
+        account.host_channel.then_some(host_token),
+    ];
+    asked.extend(added.into_iter().flatten().map(|key| (key, false)));
     let fields = account.fields.iter();
     asked.extend(fields.map(|field| (field.key.as_str(), field.required)));
 

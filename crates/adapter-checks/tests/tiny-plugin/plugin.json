@@ -1,0 +1,74 @@
+{
+  "id": "com.example.tiny",
+  "name": "Tiny",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": ["contacts"],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "adapter_kind": "tiny",
+  "adopts_adapter_kinds": ["wee"],
+  "min_call_gap_ms": 100,
+  "kind_names": {
+    "tiny": { "name": "Tiny server", "name_key": "kind.tiny" },
+    "wee": { "name": "Wee server", "name_key": "kind.wee" }
+  },
+  "account": {
+    "fields": [
+      {
+        "key": "server",
+        "kind": "text",
+        "label": "Server",
+        "label_key": "account.server",
+        "required": true
+      },
+      {
+        "key": "token",
+        "kind": "secret",
+        "secret_slot": "api_token",
+        "label": "Token",
+        "label_key": "account.token",
+        "required": true
+      },
+      {
+        "key": "certificate",
+        "kind": "file",
+        "label": "Certificate",
+        "label_key": "account.certificate",
+        "device_local": true
+      }
+    ],
+    "actions": [
+      {
+        "key": "look_up",
+        "entry": "discover",
+        "label": "Find the server",
+        "label_key": "account.look_up",
+        "inputs": { "server": "server" },
+        "fills": { "server": "server" }
+      }
+    ],
+    "state_dir_field": "state_dir",
+    "host_channel": true
+  },
+  "strings": {
+    "en": {
+      "account.certificate": "Certificate",
+      "account.look_up": "Find the server",
+      "account.server": "Server",
+      "account.token": "Token",
+      "kind.tiny": "Tiny server",
+      "kind.wee": "Wee server",
+      "list.all": "Everybody"
+    },
+    "de": {
+      "account.certificate": "Zertifikat",
+      "account.look_up": "Server suchen",
+      "account.server": "Server",
+      "account.token": "Token",
+      "kind.tiny": "Kleiner Server",
+      "kind.wee": "Winziger Server",
+      "list.all": "Alle"
+    }
+  }
+}

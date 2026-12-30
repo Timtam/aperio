@@ -840,6 +840,17 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
+    /// iCloud and every other CalDAV server keep the object as it was written, so a reminder
+    /// may ring after the start or before the end, and a new series goes there with the
+    /// occurrences that were changed.
+    #[test]
+    fn the_manifest_offers_what_an_ical_object_can_hold() {
+        let manifest = manifest();
+        assert!(manifest.reminders.after_start);
+        assert!(manifest.reminders.before_end);
+        assert!(manifest.recurrence.takes_changed_occurrences);
+    }
+
     #[test]
     fn the_credential_is_named_for_what_the_plugin_reads_not_for_the_slot() {
         use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};

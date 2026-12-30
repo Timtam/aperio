@@ -1279,6 +1279,16 @@ mod tests {
             defaults.interval_frequencies
         );
         assert!(!manifest.tasks.recurrence.deletions_in_steps);
+        // Its changed occurrences go with it, in the same steps.
+        assert!(manifest.recurrence.takes_changed_occurrences);
+    }
+
+    /// Google counts the minutes before the start and knows no other reminder.
+    #[test]
+    fn a_reminder_rings_before_the_start_alone() {
+        let reminders = manifest().reminders;
+        assert!(!reminders.after_start);
+        assert!(!reminders.before_end);
     }
 
     #[test]

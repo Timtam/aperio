@@ -105,6 +105,9 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
 `cal-core::conferencing` und beide Frontends haben ihre `MeetingControls`.
 - [ ] Zoom / Teams / Meet: je ein Adapter, wenn sie gebraucht werden (§11.1)
 - [ ] (optional) Raumverwaltung als zusätzliche Capability (§11.2)
+- [ ] Der Webex-Adapter liest zwei Einstellungen je Konto, die sein Formular
+  nie abfragt: `use_personal_room` und `send_webex_emails`. Beides
+  entscheidet sich heute je Termin; also entweder anbieten oder entfernen.
 - Einstieg: `adapters/webex/adapter-webex/src/lib.rs`, `crates/vc-core`, `EventDialog.tsx`.
 
 ### A5 · Benachrichtigungs-Aktionen (§14.3)

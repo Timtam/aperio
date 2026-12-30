@@ -49,11 +49,15 @@ dependencies = [
 name = "adapter-checks"
 version = "0.3.0"
 dependencies = [
+ "async-trait",
  "cal-core",
  "marker-text",
  "plugin-core",
+ "plugin-sdk",
+ "serde",
  "serde_json",
  "syn 2.0.117",
+ "tempfile",
 ]
 
 [[package]]

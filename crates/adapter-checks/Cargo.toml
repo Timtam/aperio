@@ -20,5 +20,12 @@ syn = { version = "2", features = ["full", "visit"] }
 # A manifest names its texts in many places, which are all `…_key` in its JSON.
 serde_json.workspace = true
 
+[dev-dependencies]
+# The adapter of nobody the checks are tried on (`tests/tiny`, `tests/tiny-plugin`).
+async-trait.workspace = true
+plugin-sdk.workspace = true
+serde.workspace = true
+tempfile = "3"
+
 [lints]
 workspace = true

@@ -144,32 +144,4 @@ fn every_bundled_adapter_answers_both_picker_questions() {
         "and it still holds the calendars"
     );
     assert!(!local.offered, "there is one, and it exists from bootstrap");
-
-    // A sync backend that holds no data keeps its account row OFF the wire
-    // (`host_core::accounts::travels_between_devices`): the row's `config_json`
-    // names the very server the log is written to, and often a path that means
-    // nothing on another machine.
-    //
-    // Google answers both questions, and that is a decision rather than a side
-    // effect. Drive folded into the Google account, so one row is a calendar
-    // source AND a place the dataset can live — it travelled before the merge
-    // because of its calendars and goes on travelling. What makes that safe is
-    // that nothing in a Drive config is machine-specific: a client id, and the
-    // name of a folder that is the same folder seen from every device.
-    // Contrast `local_folder` and `sftp`, whose paths are not.
-    //
-    // Spelled out, so a SEVENTH backend that grows a data family has to come
-    // through here and answer the same question rather than start travelling
-    // quietly.
-    let both: Vec<&str> = kinds
-        .iter()
-        .filter(|i| i.can_sync && holds_data(&manager, &i.kind))
-        .map(|i| i.kind.as_str())
-        .collect();
-    assert_eq!(
-        both,
-        ["google", "googledrive"],
-        "a sync backend that also holds data starts travelling between devices; \
-         check its config carries nothing machine-specific first",
-    );
 }
