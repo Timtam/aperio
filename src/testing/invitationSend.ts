@@ -2,7 +2,7 @@
 // the surfaces that show and hand them over. Whom it offers which, and what it says, is tested
 // in `host_core::invitation_send`.
 
-import type { InvitationOffered, InvitationToSend, MailPlan } from '@aperio/shared';
+import type { InvitationOffered, InvitationToSend } from '@aperio/shared';
 
 import { anEvent } from './items';
 import { words } from './removals';
@@ -18,12 +18,4 @@ export const offered = (
   how: words('Aperio öffnet eine neue Mail.'),
   send: words('Verschicken'),
   leave: words('Später'),
-});
-
-/** A mail to `address`, for the whole event. */
-export const mailTo = (address: string): MailPlan => ({
-  recipients: [{ name: null, address }],
-  occurrences: [],
-  cancel: false,
-  left_out: [],
 });

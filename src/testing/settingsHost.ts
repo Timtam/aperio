@@ -36,7 +36,6 @@ export const stored = {
   signatures: [] as Signature[],
   /** Your address at every account. */
   own: null as string | null,
-  usedAddresses: [] as string[],
   visibility: nothingChosen(),
   lastUsed: {} as LastUsed,
   /** By list. */
@@ -55,7 +54,6 @@ export function nothingStored(): void {
     sounds: {},
     signatures: [],
     own: null,
-    usedAddresses: [],
     visibility: nothingChosen(),
     lastUsed: {},
     sections: {},
@@ -157,11 +155,5 @@ export const settingsHost = {
     const { reply_to } = settingsOf(calendar_id);
     return { first: reply_to ?? stored.own ?? '', own: stored.own };
   },
-  known_reply_addresses: () => [
-    ...new Set([...(stored.own ? [stored.own] : []), ...stored.usedAddresses]),
-  ],
-  used_reply_address: ({ address }: Taken<'used_reply_address'>) => {
-    stored.usedAddresses = [...new Set([address, ...stored.usedAddresses])];
-    return null;
-  },
+  known_reply_addresses: () => (stored.own ? [stored.own] : []),
 };

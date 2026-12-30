@@ -266,15 +266,10 @@ describe('eventWriteFailureReason', () => {
   });
 
   it("says a code of the host's own by its text, never the code in the middle of a sentence", () => {
-    // A file the desktop could not save, an invitation the phone cannot
-    // answer from (stage 2-3c).
+    // A file the desktop could not save.
     expect(
       eventWriteFailureReason(command('invitation_file', 'could not save C:/x/Planning.ics'), t),
     ).toBe('could not save C:/x/Planning.ics');
-    const phone = Object.assign(new Error('no reply address'), {
-      code: 'invitation_no_reply_address',
-    });
-    expect(eventWriteFailureReason(phone, t)).toBe('no reply address');
     expect(
       writeFailureSentence(
         'dialogs.sendInvitation.failed',

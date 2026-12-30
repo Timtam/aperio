@@ -21,7 +21,6 @@
 //! The writes, their order and what undoes them are the host's (`split_series`).
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::Deserialize;
 
 use crate::expansion::{occurrence_named, occurrences_between, Row, Series};
 use crate::rrule_parts::parse_parts;
@@ -316,9 +315,7 @@ impl SeriesFromCut {
 
 /// What the zone answers of one editing session came to: the start and the rule of the
 /// last one, and how far the occurrences moved in all, in minutes of their clock.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug)]
 pub struct TailZoneAnswer {
     pub start: DateTime<Utc>,
     pub rrule: String,
