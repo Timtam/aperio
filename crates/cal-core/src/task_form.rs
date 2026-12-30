@@ -505,16 +505,17 @@ impl TaskForm {
             let (day, time, until) = typed.counts();
             TypedDay { day, time, until }
         };
-        let repeats = self.repeat.frequency.is_some();
+        let repeat = match self.repeat.frequency {
+            Some(_) => self.repeat.clone(),
+            None => Default::default(),
+        };
         Self {
             status: TaskStatus::Open,
             status_chosen: false,
             unimportant: self.priority,
             planned: day(&self.planned),
             deadline: day(&self.deadline),
-            repeat: Some(self.repeat.clone())
-                .filter(|_| repeats)
-                .unwrap_or_default(),
+            repeat,
             left_on: BTreeMap::new(),
             ..self.clone()
         }

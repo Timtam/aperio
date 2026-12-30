@@ -226,6 +226,22 @@ async fn a_meeting_is_made_and_removed_in_words() {
     assert_eq!(office.rooms.asked(), ["drop m-9, telling"]);
 }
 
+/// The meeting is gone at once, and its link as soon as the calendar can be reached.
+#[tokio::test]
+async fn what_still_waits_is_said_of_a_meeting_that_is_removed() {
+    let away = Provider {
+        unreached: &["update"],
+        ..Provider::default()
+    };
+    let office = Office::new(away, Rooms::default());
+    office.with_copies();
+    let gone = office.does(&on("ev-1"), MeetingAct::Remove).await;
+    let (said, stands) = of(&gone);
+    let waits = "Meeting entfernt. 3 Änderungen sind bisher nur auf diesem Gerät gespeichert.";
+    assert!(said.starts_with(waits), "{said}");
+    assert_eq!(stands, Stands::Whole);
+}
+
 /// It stands at its service, so it is there to be removed.
 #[tokio::test]
 async fn one_that_was_made_in_part_is_there_to_be_removed() {
@@ -251,6 +267,34 @@ async fn a_refusal_leaves_what_the_editor_shows() {
     let (said, stands) = of(&made);
     assert!(said.starts_with("Das Meeting konnte nicht bearbeitet werden: "));
     assert_eq!((stands, made.shown), (Stands::Nothing, None));
+}
+
+/// Why it did not work is said in the words of the meeting, and where nobody knows whether it
+/// was made, where to look first.
+#[tokio::test]
+async fn a_failure_says_what_to_do_about_it() {
+    const NO_ROOM: &str = "This Webex account has no Personal Meeting Room link.";
+    let cases: [(fn(String) -> Error, &str); 2] = [
+        (
+            Error::Network,
+            "Bitte sieh beim Anbieter nach, bevor du noch ein Meeting erzeugst: Ob dieses \
+             angelegt wurde, ist unklar, denn die Verbindung zum Anbieter ist gescheitert (no).",
+        ),
+        (
+            |_| Error::Unsupported(NO_ROOM.into()),
+            "Das Meeting konnte nicht bearbeitet werden: ",
+        ),
+    ];
+    for (makes, begins) in cases {
+        let rooms = Rooms {
+            makes: Some(makes),
+            ..Rooms::default()
+        };
+        let office = Office::new(Provider::default(), rooms);
+        let (said, _) = of(&office.does(&on("ev-1"), make()).await);
+        assert!(said.starts_with(begins), "{said}");
+        assert_eq!(said.contains(NO_ROOM), begins.ends_with(": "), "{said}");
+    }
 }
 
 /// Removed in part it is gone, though an event still has its link. The editor gets the event
@@ -291,6 +335,45 @@ async fn a_date_of_a_series_says_for_which_of_them_the_meeting_is() {
 
     office.keeps_dates(false);
     assert_eq!(offers(one), [OWN_EVENT_FIRST]);
+    // Pressed on a button that was offered for something else, none is made for the series.
+    let made = office.does(&on_date(10, one), make()).await;
+    assert_eq!(of(&made), (OWN_EVENT_FIRST.to_owned(), Stands::Nothing));
+    assert_eq!(in_words(&made.shown.unwrap()), [OWN_EVENT_FIRST]);
+    assert!(office.rooms.asked().is_empty());
+}
+
+/// A changed date has a row of its own. One its provider holds is in the series whatever the
+/// calendar can; one that only this device shows is where the calendar keeps those.
+#[tokio::test]
+async fn a_changed_date_can_have_a_meeting_where_its_provider_holds_it() {
+    use cal_core::operation::PendingMark::{Deleting, NotSaved, NotSent};
+    let series = repeating(&event("ev-1", "cal-a"), WEEKLY);
+    let id = override_id("ev-1", date(10));
+    let held = Some("7");
+    for (etag, pending, stays) in [
+        (held, None, true),
+        (held, Some(NotSent), true),
+        (None, None, true),
+        (None, Some(Deleting), false),
+        (None, Some(NotSaved), false),
+    ] {
+        let office = Office::new(Provider::default(), Rooms::default());
+        let changed = Event {
+            id: id.clone(),
+            etag: etag.map(String::from),
+            pending,
+            start: date(10),
+            end: date(10) + chrono::Duration::hours(1),
+            ..event("ev-1", "cal-a")
+        };
+        caches(&office.store, &[series.clone(), changed]);
+        for keeps in [true, false] {
+            office.keeps_dates(keeps);
+            let (says, _) = office.shows(&on(&id));
+            let is_offered = says[0] == "Meeting erzeugen";
+            assert_eq!(is_offered, keeps || stays, "{etag:?} {pending:?} {keeps}");
+        }
+    }
 }
 
 /// Opened from one of its dates, the meeting of the series goes from all of them.

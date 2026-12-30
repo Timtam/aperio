@@ -66,6 +66,8 @@ const isSameEvent = (one: MeetingAsked | null, other: MeetingAsked) =>
 export function holdMeeting(): HeldMeeting {
   let now: MeetingNow = { shown: null, isWorking: false, error: null };
   let asked: MeetingAsked | null = null;
+  /** What `now.shown` belongs to. Until the next one is known that is not `asked`. */
+  let shownFor: MeetingAsked | null = null;
   /** `asked` and the language, once there was something to ask. */
   let question = '';
   let isOpen = false;
@@ -81,7 +83,9 @@ export function holdMeeting(): HeldMeeting {
   const find = async (on: MeetingAsked | null, language: string) => {
     const mine = (latest = {});
     const show = (shown: MeetingShown | null) => {
-      if (latest === mine) set({ shown });
+      if (latest !== mine) return;
+      shownFor = on;
+      set({ shown });
     };
     try {
       const { shown, looks } = await hostCall('event_meeting', { on, language });
@@ -119,7 +123,8 @@ export function holdMeeting(): HeldMeeting {
     },
     async act(act, by) {
       const on = asked;
-      if (isActing || on === null) return;
+      // What the buttons were offered for may not be what is open by now.
+      if (isActing || on === null || shownFor !== on) return;
       // The button can be pressed all the same: one that is disabled would lose the focus.
       if (act.does === 'make' && now.shown?.is === 'to_make' && now.shown.waits) return;
       isActing = true;
@@ -147,6 +152,7 @@ export function holdMeeting(): HeldMeeting {
       } else if (isShown && answer?.shown) {
         // A look that is still on may have begun before this.
         latest = {};
+        shownFor = asked;
         set({ shown: answer.shown });
       }
       by.tell(said, failed, isShown);
