@@ -21,6 +21,7 @@ import type { CalendarSetting } from "./CalendarSetting";
 import type { CalendarSettings } from "./CalendarSettings";
 import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
+import type { CarryBack } from "./CarryBack";
 import type { ChangeCarried } from "./ChangeCarried";
 import type { ChangeToCarry } from "./ChangeToCarry";
 import type { ColorLabel } from "./ColorLabel";
@@ -35,9 +36,12 @@ import type { ContactsSyncStatus } from "./ContactsSyncStatus";
 import type { ContainerAt } from "./ContainerAt";
 import type { ContainerMade } from "./ContainerMade";
 import type { CustomSound } from "./CustomSound";
+import type { DayBegun } from "./DayBegun";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
 import type { DayNote } from "./DayNote";
+import type { DayStartReview } from "./DayStartReview";
+import type { DayStartRing } from "./DayStartRing";
 import type { DeviceSummary } from "./DeviceSummary";
 import type { Earlier } from "./Earlier";
 import type { EventBrought } from "./EventBrought";
@@ -100,6 +104,8 @@ import type { ReplyAddress } from "./ReplyAddress";
 import type { RequestedItem } from "./RequestedItem";
 import type { ResolutionChoice } from "./ResolutionChoice";
 import type { RetriedChange } from "./RetriedChange";
+import type { ReviewDecided } from "./ReviewDecided";
+import type { ReviewDecision } from "./ReviewDecision";
 import type { Rewritten } from "./Rewritten";
 import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
@@ -304,6 +310,41 @@ save_section: CallShape<{ section: SectionToSave, }, SectionSaved>,
  * Delete a section. Its tasks stay, except where its provider deletes them too.
  */
 delete_section: CallShape<{ section: Section, said: Said, }, Step<Outcome>>, 
+/**
+ * Whether the day is still to begin here. Asked again and again, it costs little.
+ */
+day_start_due: CallShape<{ device?: string | null, }, boolean>, 
+/**
+ * Begin it, once the accounts were read: plan what is due today for today, and carry what
+ * was left over where its list has it so. `rings_ahead`: the system rings for the days to
+ * come ([`day_start_rings`]), so nobody is told twice.
+ */
+begin_day: CallShape<{ device?: string | null, rings_ahead: boolean, }, DayBegun>, 
+/**
+ * What there is to decide today, and what you are reminded of.
+ */
+day_start_review: CallShape<{ device?: string | null, }, DayStartReview>, 
+/**
+ * Decide it.
+ */
+decide_in_review: CallShape<{ decision: ReviewDecision, device?: string | null, }, ReviewDecided>, 
+/**
+ * Take back what the start of the day carried.
+ */
+take_back_carry: CallShape<{ back: CarryBack, device?: string | null, }, Outcome>, 
+/**
+ * The review comes later, also the one that is open. The answer says when.
+ */
+put_off_review: CallShape<Record<symbol, never>, Message>, 
+/**
+ * The review was gone through: one that was put off does not come again.
+ */
+end_review: CallShape<Record<symbol, never>, null>, 
+/**
+ * When the system is to ring for the start of today and of the next `days` days, and for
+ * a review that was put off, as the tasks are now.
+ */
+day_start_rings: CallShape<{ days: number, device?: string | null, }, Array<DayStartRing>>, 
 /**
  * Add the device's own calendars as an account. The permission is asked for
  * before.
@@ -627,10 +668,11 @@ refresh_external_cache_in_background: CallShape<Record<symbol, never>, null>,
  */
 refresh_accounts_cache: CallShape<{ account_ids: Array<string>, }, null>, 
 /**
- * The pass of the refresh interval, now. Address books that cannot be changed
- * only where that is set.
+ * Until every account was read, for `within_ms` at most: with a pass of the refresh
+ * interval, or without (`reads`) only until those that were asked for are through.
+ * Whether they are.
  */
-warm_cache_on_interval: CallShape<Record<symbol, never>, null>, 
+settle_cache: CallShape<{ reads: boolean, within_ms: number, }, boolean>, 
 /**
  * Read an account from scratch: for one that says "nothing new" over events
  * that are missing. What it shows stays until that is through.
@@ -912,9 +954,9 @@ list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>,
  */
 get_tasks: CallShape<{ list_id: string, }, Array<Task>>, 
 /**
- * One task of this device by its id.
+ * One task by its id. Without its list only one of this device is found.
  */
-get_task_by_id: CallShape<{ id: string, }, Task | null>, 
+get_task_by_id: CallShape<{ id: string, list_id?: string | null, }, Task | null>, 
 /**
  * The subtasks a task takes along when it moves.
  */

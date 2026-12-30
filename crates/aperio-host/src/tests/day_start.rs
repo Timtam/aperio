@@ -1,4 +1,7 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use cal_core::message::{spoken::say, Message};
+use cal_core::{Error, NewTask, Task, TaskList, TasksFeature};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
 use super::*;
@@ -21,6 +24,7 @@ fn is_due(host: &Opened) -> bool {
 }
 
 fn begin(host: &Opened) -> Value {
+    host.ask("app_in_front", json!({ "yes": true })).unwrap();
     let day = json!({ "rings_ahead": true });
     host.ask("begin_day", day).unwrap()
 }
@@ -84,6 +88,96 @@ fn a_review_that_was_put_off_rings_then() {
     let wait = at - Utc::now();
     assert!(wait > Duration::hours(3) && wait <= Duration::hours(4));
     assert_eq!(body, "1 Aufgabe braucht heute deine Aufmerksamkeit.");
+    // Gone through before then, it does not come again.
+    host.noticed();
+    for told in [vec!["changed"], vec![]] {
+        host.ask("end_review", json!({})).unwrap();
+        assert_eq!(host.noticed(), told);
+    }
+    assert_eq!(rings(&host), []);
+    assert!(!is_due(&host));
+}
+
+/// Nobody would hear of it.
+#[test]
+fn a_day_does_not_begin_while_the_app_is_away() {
+    let (_dir, host) = open_host();
+    with_one_left_over(&host);
+    let day = json!({ "rings_ahead": true });
+    let begun = host.ask("begin_day", day).unwrap();
+    assert_eq!(begun["opens"], json!(false));
+    assert!(is_due(&host));
+    assert_eq!(begin(&host)["opens"], json!(true));
+}
+
+/// An account that names its list, counted, and cannot read it.
+#[derive(Default)]
+struct Broken(AtomicUsize);
+
+#[async_trait::async_trait]
+impl TasksFeature for Broken {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let list = json!([{ "id": "L1", "name": "L1", "read_only": false }]);
+        Ok(serde_json::from_value(list).unwrap())
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        Err(Error::Network("no route".into()))
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("nothing is written")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("nothing is written")
+    }
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
+        unreachable!("nothing is written")
+    }
+}
+
+/// Asked each minute whether the day has come, it would else have every account read each
+/// minute.
+#[test]
+fn a_day_tried_in_vain_is_due_once_the_accounts_were_read_again() {
+    let (_dir, host) = open_host();
+    let account = Arc::new(Broken::default());
+    tasks::serve(
+        &host,
+        "acc-x",
+        "vikunja",
+        &["L1"],
+        Arc::clone(&account) as _,
+    );
+    let asked = || account.0.load(Ordering::SeqCst);
+    let read_again = || host.runtime.block_on(host.cache_refresher.warm_periodic());
+    assert!(is_due(&host));
+    begin(&host);
+    let once = asked();
+    assert!(once > 0);
+    assert!(!is_due(&host), "the list is as unknown as before");
+
+    read_again();
+    let twice = asked();
+    assert!(twice > once && is_due(&host));
+    begin(&host);
+    assert_eq!(asked(), twice, "somebody else had the accounts read");
+    // A list that can never be read does not keep the day open.
+    read_again();
+    assert!(!is_due(&host));
+}
+
+#[test]
+fn a_day_tried_in_vain_asks_for_itself_again_once_the_app_is_back() {
+    let (_dir, host) = open_host();
+    let account = Arc::new(Broken::default());
+    let served = Arc::clone(&account) as _;
+    tasks::serve(&host, "acc-x", "vikunja", &["L1"], served);
+    begin(&host);
+    let once = account.0.load(Ordering::SeqCst);
+    host.ask("app_in_front", json!({ "yes": false })).unwrap();
+    begin(&host);
+    assert!(account.0.load(Ordering::SeqCst) > once);
+    assert!(!is_due(&host));
 }
 
 /// Not at midnight, which stands for the first look at the app.

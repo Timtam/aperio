@@ -25,6 +25,8 @@ const t = (key: string, values?: Record<string, unknown>): string =>
 const ALL_HANDLED = 'Alle Einträge bearbeitet.';
 const REMINDERS_ONLY = t('dialogs.dayStartReview.hintRemindersOnly');
 const LATER = 'Bis später.';
+/** What it told the host, but for its reads. */
+let told: string[];
 
 /** What the host has open, or why it cannot be read. */
 let held: DayStartReview | Error;
@@ -35,6 +37,7 @@ let before: HostDoor | null;
 beforeEach(() => {
   held = reviewOf();
   gates = null;
+  told = [];
   before = installHost(
     hostThat({
       day_start_review: async () => {
@@ -43,7 +46,11 @@ beforeEach(() => {
         if (now instanceof Error) throw now;
         return now;
       },
-      put_off_review: () => words(LATER),
+      put_off_review: () => {
+        told.push('later');
+        return words(LATER);
+      },
+      end_review: () => void told.push('over'),
     }),
   );
 });
@@ -130,7 +137,7 @@ describe('a review on opening', () => {
     const { review, said, seen } = aReview({ lead: 'Zwei verschoben.' });
     await review.read();
     expect(said).toEqual([`Zwei verschoben. ${ALL_HANDLED}`]);
-    expect(seen.closed).toBe(1);
+    expect([seen.closed, told]).toEqual([1, ['over']]);
     expect(seen.shown?.notice ?? null).toBeNull();
   });
 
@@ -280,22 +287,56 @@ describe('something you decide in it', () => {
     expect(said).toEqual([]);
   });
 
+  /** One that waits, as for a question or a slow account. */
+  const waiting = (review: { act: (acts: () => Promise<ReviewTold | null>) => Promise<void> }) => {
+    let finish = (_told: ReviewTold | null) => {};
+    const over = review.act(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    return (told: ReviewTold | null) => {
+      finish(told);
+      return over;
+    };
+  };
+
+  it('is told to its end, also where all is handled before', async () => {
+    held = slipped('Müll');
+    const { review, said, seen } = aReview();
+    await review.read();
+    const ends = waiting(review);
+    // Its own row is written, and what is below it is not yet.
+    held = reviewOf();
+    await review.read();
+    expect([said, seen.closed]).toEqual([[], 0]);
+    await ends({ said: 'Nur zum Teil.', stands: 'partly', gone: ['Müll'] });
+    await seen.reads;
+    expect(seen.shown?.notice).toBe(`Nur zum Teil. ${ALL_HANDLED}`);
+  });
+
+  it('shows what went meanwhile where nothing came of it', async () => {
+    held = slipped('Müll', 'Post');
+    const { review, titles } = aReview();
+    await review.read();
+    const ends = waiting(review);
+    held = slipped('Post');
+    await review.read();
+    expect(titles()).toEqual(['Müll', 'Post']);
+    await ends(null);
+    expect(titles()).toEqual(['Post']);
+  });
+
   it('goes one at a time', async () => {
     held = slipped('Müll', 'Post');
     const { review, does } = aReview();
     await review.read();
-    let finish = (_told: null) => {};
-    const first = review.act(
-      () =>
-        new Promise<null>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const ends = waiting(review);
     const second = vi.fn();
     await review.act(second);
     expect(second).not.toHaveBeenCalled();
-    finish(null);
-    await first;
+    await ends(null);
     await does(null);
   });
 });
@@ -307,7 +348,7 @@ describe('a review you leave', () => {
     await review.read();
     await review.putOff();
     expect(said).toEqual([LATER]);
-    expect(seen.closed).toBe(1);
+    expect([seen.closed, told]).toEqual([1, ['later']]);
   });
 
   it('says first what you did last, and what the start of the day did', async () => {
@@ -329,7 +370,13 @@ describe('a review you leave', () => {
     await review.read();
     review.acknowledge();
     expect(said).toEqual([]);
-    expect(seen.closed).toBe(1);
+    expect([seen.closed, told]).toEqual([1, ['over']]);
+  });
+
+  it('comes again where it was left before it showed anything', () => {
+    const { review, seen } = aReview();
+    review.acknowledge();
+    expect([seen.closed, told]).toEqual([1, []]);
   });
 
   it('still says what comes back after it is gone', async () => {
