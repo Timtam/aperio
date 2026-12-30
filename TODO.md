@@ -309,8 +309,11 @@ Siehe DESIGN §4.2.
       Benachrichtigungs-Plugins, `jest-dom` am Handy.
     - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
-    - [x] Jeder Adapter hat einen Ordner für sich (`adapters/ews/` und so weiter),
-      der später sein Repository wird.
+    - [x] Jeder Adapter hat einen Ordner für sich (`adapters/ews/` und so weiter)
+      und prüft selbst, was Aperio von jedem verlangt (`crates/adapter-checks`).
+    - [ ] Die Adapter bekommen eigene Repositorys, und jede App holt sich ihre
+      (`DESIGN-core-frontends.md` §4.3): anlegen, Liste und Hüllen in die Apps,
+      dann den Kern ohne sie, mit Muster-Plugins für seine Tests.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt.
     - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
