@@ -4943,7 +4943,7 @@ Dispatch-Helfer, Slots, die ihr Ergebnis selbst verpacken (etwa
 `open_instance`, `close_instance`, `discover`, `interactive_auth`,
 `probe_host_key`, `strings` und die vier Makro-Exporte. Aus einer Panik wird
 `PLUGIN_CALL_ERR_INTERNAL` mit ihrer eigenen Meldung, die Instanz bleibt
-benutzbar. `crates/host-plugins/tests/panic_boundary.rs` lässt keinen neuen
+benutzbar. `adapter_checks::catches_its_panics` lässt keinen neuen
 Eintrittspunkt durch, der das nicht tut — die erste Fassung dieser Absicherung
 umschloss sechs Helfer, während Header und Doku „jeden Slot“ versprachen, und
 17 handgeschriebene Slots brachen weiterhin ab.
@@ -5267,7 +5267,7 @@ zufällig als Plugin verpackt wird. `adapter-local` und
 `adapter-device-calendar` sind Teil der App-Binary und werden nie als Plugin
 geladen; sie hätten für ein FFI-SDK erst recht keinen Grund.
 
-`crates/host-plugins/tests/one_door.rs` fragt die **Manifeste**, nicht die
+`adapter_checks::names_only_the_sdk` fragt die **Manifeste**, nicht die
 Quellen: ein `use` lässt sich umschreiben, eine Abhängigkeit muss deklariert
 werden — und genau die wird beim Umzug zum zusätzlichen Pin.
 
@@ -5361,8 +5361,20 @@ trägt keine Adapternamen mehr.
 
 #### Wonach die Tests fragen
 
-Was ein Adapter *verspricht* — welche Kind-Zeichenkette er beansprucht, ob er
-ein Konten-Schema deklariert, wie viele Personen er einer Aufgabe zuweisen kann
+Was für jeden Adapter gilt, prüft er selbst: `crates/adapter-checks` hält es
+fest, und jede Plugin-Kiste lässt es mit einer Zeile in `tests/aperio.rs`
+laufen (`every_check!`). Aperio nimmt ihn auf; seine freiwilligen Exporte sind
+die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
+Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen; er
+sagt, wie schnell er gefragt werden darf; jeder Eintrittspunkt fängt seine
+Panik; und was er über die Vorgaben seiner Traits hinaus kann, steht in der
+Vtable. Die Kinds stehen dort absichtlich ein zweites Mal: Jedes Konto ist
+unter ihnen gespeichert, eine andere Schreibweise ließe es ohne Adapter zurück.
+Ob sich die Adapter **miteinander** vertragen, weiß erst, wer sie zusammen
+nimmt; das fragt `adapter_checks::together`.
+
+Was der Host von den gebündelten Adaptern wissen muss — welche einen
+Datenbestand halten, wo ihre Zugangsdaten liegen
 — wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
 (`crates/host-plugins/tests/manifests_parse.rs`). Quelle ist ein
 `PluginManager`, den `register_all_static` gefüllt hat, plus
@@ -5491,7 +5503,8 @@ Modus, den ein Host umschaltet, sondern *welcher Host es ist*:
 - **Mobile.** `cal-ffi` hängt von `host-plugins` ab und schaltet dessen
   Adapter-Features einzeln ein (`caldav`, `ical`, `google`, …, je ein
   `dep:adapter-X-plugin`); `register_all_static` übergibt jedes an
-  `PluginManager::register_static`. Ein Adapter ist dort **Quelltext, den die
+  `PluginManager::register_linked`. Welche freiwilligen Exporte ein Plugin hat,
+  sagt es dabei selbst (`linked()`, geschrieben von `declare_linked!`). Ein Adapter ist dort **Quelltext, den die
   App mitkompiliert**.
 
 Die Feature-Liste `static` in `crates/host-plugins/Cargo.toml` ist damit die

@@ -85,6 +85,8 @@ The repository is one Cargo workspace. Key members:
   Desktop and phone both ask it.
 - **`crates/aperio-db`** — the SQLite schema and its migrations.
 - **`crates/host-plugins`** — links the bundled plugins into a host.
+- **`crates/adapter-checks`** — what Aperio asks of every adapter, as tests each
+  adapter runs itself.
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
 - **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
   repeat rules.

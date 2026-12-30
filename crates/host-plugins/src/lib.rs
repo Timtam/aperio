@@ -11,11 +11,11 @@
 //! collide).
 //!
 //! [`register_all_static`] is the static counterpart to `scan_dir`:
-//! for each bundled plugin it parses the crate's own `plugin.json`
-//! — read from that crate's `MANIFEST` const, so it is the SAME
-//! manifest the desktop ships and the two paths can't drift — and
-//! hands the crate-mangled `build_descriptor()` + `DESTROY_FN` to
-//! [`plugin_core::manager::PluginManager::register_static`].
+//! it hands each bundled plugin to
+//! [`plugin_core::manager::PluginManager::register_linked`], as the
+//! plugin's own `linked()` gives it: with the crate's own
+//! `plugin.json`, so it is the SAME manifest the desktop ships and
+//! the two paths can't drift, and with its optional exports.
 //!
 //! The manifest arrives through the plugin crate's own public const
 //! rather than an `include_bytes!` path into its source directory.

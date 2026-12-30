@@ -119,7 +119,34 @@ plugin_sdk::declare_lifecycle! {
     open_instance: plugin_open_instance,
     close_instance: plugin_close_instance,
 }
+
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+}
 ```
+
+`declare_linked!` writes `linked()`: your plugin for an app that builds it in
+instead of loading it, as the phone does. `MANIFEST` is your `plugin.json`:
+`pub const MANIFEST: &[u8] = include_bytes!("../plugin.json");`. Name the
+optional exports your crate declares as well, in the same words as in
+`declare_cdylib_exports!`, such as `interactive_auth: yes`.
+
+### 5. Check it
+
+`adapter-checks` holds what Aperio asks of every adapter. Take it as a
+dev-dependency, and write one line into `tests/aperio.rs`:
+
+```rust
+adapter_checks::every_check!(my_plugin, kinds: ["my-service"]);
+```
+
+That is a test for each of these: Aperio takes the plugin in; its optional
+exports are the ones its manifest speaks of; its kinds and what it lists have
+names in every language it speaks; its form can be filled in; it says how fast
+it may be asked; every entry point catches its panics; and whatever the adapter
+does beyond the defaults has its slot in the vtable. `kinds` are the names
+accounts are stored with. Once somebody uses your adapter they never change,
+which is why they stand here a second time.
 
 ### Reading files for an import
 
@@ -144,8 +171,8 @@ plugin_sdk::declare_import_file! {
 It is synchronous: no account, no network, only the file. The `Err` string
 goes to the log; the person hears the host's own sentence that the file could
 not be read. The companion `-cdylib` crate
-opts in with `import_file: yes` in `declare_cdylib_exports!`, and a statically
-linked build registers the hook with `register!(your_crate, import_file)`.
+opts in with `import_file: yes` in `declare_cdylib_exports!`, and
+`declare_linked!` takes the same line.
 
 ## What you get for free
 
