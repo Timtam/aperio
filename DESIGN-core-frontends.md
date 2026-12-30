@@ -335,7 +335,7 @@ Der Editor hält ein `TaskForm` und gibt es dem Kern, wo mehr geschieht, als das
 - `task_form_shown` sagt, was der Editor zeigt: welche Felder die Liste behält, wie viele Personen eine Aufgabe haben kann, was am Rhythmus nicht geht, und warum sich die Liste nicht wechseln lässt. Der Desktop graut aus, was nicht geht, das Handy lässt es weg.
 - Was der Editor nicht zeigt, bleibt in derselben Liste, wie es war. Google Tasks und Todoist etwa führen manche Wiederholung nur in den Notizen der Aufgabe: Der Editor zeigt sie nicht, und das Speichern nimmt sie nicht weg. In eine andere Liste geht nur mit, was sie behält.
 - Gespeichert wird mit einem Aufruf (`save_task`), für eine neue Aufgabe wie für eine geänderte. Der Kern prüft, was fehlt, vergleicht mit der Aufgabe, wie sie geöffnet wurde, und schreibt nur den Unterschied. Eine Aufgabe aus dem schnellen Hinzufügen (`add_task`) geht denselben Weg.
-- Was jemand tippt, bleibt im Feld: Eine Zahl oder ein Datum zählt erst, wenn es ganz ist, und bis dahin gilt das vorige.
+- Was jemand tippt, bleibt im Feld: Eine Zahl oder ein Datum zählt erst, wenn es ganz ist, und bis dahin gilt das vorige. Ein Jahr aus zwei Ziffern liest das Datumsfeld am Desktop als eines dieses Jahrhunderts, sobald man es verlässt.
 - Das Formular merkt sich nichts im Kern. Auch wen eine Aufgabe in der Liste hatte, aus der du sie gerade nimmst, steht im Formular selbst.
 
 ### 3.36 Das Formular eines Kontakts

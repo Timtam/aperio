@@ -35,18 +35,21 @@ export const NumberField = forwardRef<TextInputInstance, NumberFieldProps>(funct
   ref,
 ) {
   const styles = useThemedStyles(makeStyles);
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<{ text: string; of: number | null } | null>(null);
   return (
     <TextInput
       ref={ref}
       style={[styles.input, !editable && styles.disabled, style]}
-      value={typed ?? (value === null ? '' : String(value))}
+      // Something else can change the number while the field still has the focus.
+      value={typed?.of === value ? typed.text : (value?.toString() ?? '')}
       onChangeText={(text) => {
         const number = numberTyped(text, least, most);
         // One that is too big becomes the biggest at once.
-        setTyped(number === null || number === Number(text) ? text : null);
+        const isWhole = number === null || number === Number(text);
+        const emptied = text === '' && onEmpty !== undefined;
+        setTyped(isWhole ? { text, of: number ?? (emptied ? null : value) } : null);
         if (number !== null) onChange(number);
-        else if (text === '') onEmpty?.();
+        else if (emptied) onEmpty();
       }}
       onBlur={() => {
         setTyped(null);
