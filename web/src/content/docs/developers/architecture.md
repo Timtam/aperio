@@ -100,10 +100,10 @@ Each app is a repository of its own and has this one in it as the submodule
 [aperio-cal/desktop](https://github.com/aperio-cal/desktop): a Cargo
 workspace, npm packages and build tasks of its own, which reach the core by paths
 (`core/crates/…`, `core/shared`, `core/locales`). `src-tauri/` (crate `aperio`) is
-the app around the host —
-the window, the tray, notifications, sounds, files, plugins and the browser
-sign-in — and `src/` its React interface. The plugins are built by the core's
-workspace, into the core's `target/`, and staged beside the desktop's binary.
+the app around the host — the window, the tray, notifications, sounds, files,
+plugins and the browser sign-in — and `src/` its React interface. The plugins are
+built by the core's workspace, into the core's `target/`, and staged beside the
+desktop's binary.
 
 **The phone's app** is
 [aperio-cal/mobile](https://github.com/aperio-cal/mobile) and reaches
