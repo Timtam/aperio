@@ -479,6 +479,17 @@ Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
 
 Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern rechnet aus ihnen den nächsten Zustand. Frei getippter Text bleibt im Feld, der Kern ändert ihn nur, wenn eine Regel es verlangt; sonst bricht das Diktat auf dem iPhone ab.
 
+### 4.1 Was wo liegt (Stufe 5)
+
+Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern. Was heute `..` heißt, ist nach dem Auszug das Submodul `core/`.
+
+- **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
+- **Der Desktop** ist `desktop/` mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
+- **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
+- **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace des Desktops sind die Crates des Kerns Bibliotheken; deshalb nennt `desktop/Cargo.toml` jede einzeln, und ein Test vergleicht die Liste mit der Lockfile.
+- **Ein Test** steht neben dem, was er prüft: die des Geteilten in `shared/`, die einer App bei ihr. Alle fragen den echten Kern als WebAssembly.
+- **GitHub** prüft den Desktop in einem eigenen Ablauf (`desktop.yml`) und baut nur dort die Pakete.
+
 ## 5. Ein Verhalten statt zweier
 
 Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines. Tonis Entscheidungen (2026-12-29):
