@@ -5,7 +5,6 @@ import type { PendingLeft } from "./PendingLeft";
 import type { PendingList } from "./PendingList";
 import type { RequestedItem } from "./RequestedItem";
 import type { RetriedChange } from "./RetriedChange";
-import type { SavedItem } from "./SavedItem";
 import type { ToldNews } from "./ToldNews";
 
 export type PendingCalls = { 
@@ -15,12 +14,6 @@ export type PendingCalls = {
  * told; `lang` names the calendars and contact books that have no name of their own.
  */
 pending_changes: CallShape<{ device?: string | null, lang?: string | null, }, PendingList>, 
-/**
- * What is said beside a save where some of `saved` wait: that they are kept,
- * and until when. Nothing where every one arrived. `many`: the action was on
- * several.
- */
-waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
 /**
  * What is left of them now.
  */

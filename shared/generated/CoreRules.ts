@@ -8,8 +8,7 @@ import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorSources } from "./ColorSources";
-import type { ConferenceLink } from "./ConferenceLink";
-import type { ConferenceSourcesInput } from "./ConferenceSourcesInput";
+import type { ConferenceShown } from "./ConferenceShown";
 import type { ContactForm } from "./ContactForm";
 import type { ContactFormChange } from "./ContactFormChange";
 import type { ContactFormOn } from "./ContactFormOn";
@@ -172,9 +171,9 @@ hex_typed: RuleShape<[string], string | null>,
  */
 places_for: RuleShape<[string, Array<ListPlace>], ListPlaces>, 
 /**
- * The online meeting in an event, `null` when there is none.
+ * The online meeting an event names in its place or its description.
  */
-detect_conference: RuleShape<[ConferenceSourcesInput], ConferenceLink | null>, 
+conference_shown: RuleShape<[string, string], ConferenceShown | null>, 
 /**
  * The accounts with their calendars, task lists and address books, in order.
  */

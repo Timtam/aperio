@@ -17,6 +17,7 @@ const { invokeMock, answers } = vi.hoisted(() => {
   const invokeMock = vi.fn((command: string) => {
     if (command === 'check_availability') return answers.next();
     if (command === 'event_answers') return Promise.resolve(null);
+    if (command === 'event_meeting') return Promise.resolve({ shown: null, looks: false });
     if (command === 'get_user_pref') return Promise.resolve(null);
     return Promise.resolve([]);
   });
