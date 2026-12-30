@@ -152,7 +152,7 @@ fn they_get_an_update_of_what_they_see() {
     }
     let not_seen: [&dyn Fn(&mut Event); 3] =
         [&|_| {}, &|it| it.location = Some(String::new()), &|it| {
-            it.color_label = Some("red".into())
+            it.color_label = Some(cal_core::ColorLabelId("red".into()))
         }];
     for change in not_seen {
         is(&of(change), &[]);
