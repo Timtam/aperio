@@ -12,7 +12,7 @@ use crate::{Host, HostError, HostResult};
 
 /// Not among the keys that go to the other devices (`sync_engine::whitelist`).
 const KEY: &str = "device.visibility";
-const LAST_USED: &str = "device.lastUsed";
+pub(super) const LAST_USED: &str = "device.lastUsed";
 
 host_calls! { VisibilityCalls, host;
     /// What you chose to show and to hide on this device.
