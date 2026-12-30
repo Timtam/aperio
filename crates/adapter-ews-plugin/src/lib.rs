@@ -843,12 +843,12 @@ mod tests {
         // Its patterns count to the fourth of a weekday and know the last, and
         // the yearly ones have no interval. What the editors still let
         // through, the adapter refuses (`rule-not-storable`).
-        use plugin_sdk::plugin_core::manifest::RecurrenceFreq;
+        use plugin_sdk::cal_core::RecurrenceFrequency;
         let recurrence = manifest().recurrence;
         assert!(!recurrence.fifth_weekday);
         assert!(!recurrence
             .interval_frequencies
-            .contains(&RecurrenceFreq::Yearly));
+            .contains(&RecurrenceFrequency::Yearly));
     }
 
     #[test]

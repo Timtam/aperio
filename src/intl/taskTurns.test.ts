@@ -1,53 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  TASK_RECURRENCE_DEFAULT,
-  isRecurringProjection,
-  nextTaskOccurrence,
-  recurringSeriesTaskId,
-  turnToCome,
-  type TaskRecurrenceValue,
-} from '@aperio/shared';
+import { isRecurringProjection, recurringSeriesTaskId, turnToCome } from '@aperio/shared';
 
-import type { Task } from '../api/types';
-
-const baseTask: Task = {
-  id: 't1',
-  list_id: 'list',
-  title: 'thing',
-  description: null,
-  status: 'open',
-  priority: 'medium',
-  effort: 'medium',
-  scheduled_date: null,
-  scheduled_time: null,
-  scheduled_end_time: null,
-  deadline_date: null,
-  deadline_time: null,
-  deadline_reminder_days: null,
-  recurrence: null,
-  resurface_date: null,
-  series_id: null,
-  parent_id: null,
-  section_id: null,
-  color_label: null,
-  reminders: [],
-  assignees: [],
-  sound: null,
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-  completed_at: null,
-  etag: null,
-};
+import { aTask } from '../testing/items';
 
 describe('turnToCome / isRecurringProjection / recurringSeriesTaskId', () => {
   it('makes a turn that leads back to its task and waits for nothing', () => {
-    const task: Task = {
-      ...baseTask,
+    const task = aTask({
+      id: 't1',
       scheduled_date: '2026-05-01',
       scheduled_time: '09:00',
       pending: 'not_sent',
-    };
+    });
     const turn = turnToCome(task, '2026-05-02');
     expect(turn).toEqual({
       ...task,
@@ -77,31 +41,5 @@ describe('turnToCome / isRecurringProjection / recurringSeriesTaskId', () => {
     // A base id that itself contains " occ " still round-trips: only the final
     // occurrence suffix is stripped.
     expect(recurringSeriesTaskId('my occ notes occ 2026-05-02')).toBe('my occ notes');
-  });
-});
-
-describe('nextTaskOccurrence', () => {
-  const val = (patch: Partial<TaskRecurrenceValue>): TaskRecurrenceValue => ({
-    ...TASK_RECURRENCE_DEFAULT,
-    ...patch,
-  });
-
-  it('advances a daily rule by its interval', () => {
-    expect(nextTaskOccurrence('2026-06-25', val({ freq: 'DAILY', interval: 2 }))).toBe(
-      '2026-06-27',
-    );
-  });
-
-  it('advances a plain weekly rule by seven days', () => {
-    expect(nextTaskOccurrence('2026-06-25', val({ freq: 'WEEKLY' }))).toBe('2026-07-02');
-  });
-
-  it('returns null once the next step is past an UNTIL end', () => {
-    expect(
-      nextTaskOccurrence(
-        '2026-06-25',
-        val({ freq: 'DAILY', endMode: 'UNTIL', until: '2026-06-25' }),
-      ),
-    ).toBeNull();
   });
 });

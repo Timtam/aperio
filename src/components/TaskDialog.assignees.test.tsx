@@ -11,6 +11,7 @@ import type { Task, TaskList } from '../api/types';
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
+import { aTask } from '../testing/items';
 import { isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 import { stored } from '../testing/settingsHost';
@@ -107,9 +108,12 @@ async function open(listId: string) {
   render(<TaskDialog isOpen onClose={() => {}} task={null} defaultListId={listId} />);
 }
 
+const shopping = (over: Partial<Task>): Task =>
+  aTask({ id: 't1', list_id: 'list-shared', title: 'Einkaufen', ...over });
+
 const poolReads = () =>
   invokeMock.mock.calls.filter((call) => call[0] === 'task_list_members').length;
-const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ edit }) => edit);
+const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ save }) => save);
 
 describe('TaskDialog → "Assigned to"', () => {
   it('names the permission a refused token lacks, and reads again on request', async () => {
@@ -174,18 +178,7 @@ describe('TaskDialog → "Assigned to"', () => {
       () => Promise.resolve([{ id: '3', name: 'bob', email: null }]),
       () => Promise.resolve([{ id: '5', name: 'carol', email: null }]),
     ];
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [{ id: '3', name: 'bob', email: null }],
-      reminders: [],
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
+    const task = shopping({ assignees: [{ id: '3', name: 'bob', email: null }] });
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
 
@@ -203,10 +196,10 @@ describe('TaskDialog → "Assigned to"', () => {
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
     await waitFor(() => expect(saves()).toHaveLength(1));
     // One request for the task and its subtasks: the core takes them along.
-    const [{ task: opened, edited }] = saves();
+    const [{ task: opened, form }] = saves();
     expect(opened).toMatchObject({ id: 't1', list_id: 'list-shared' });
-    expect(edited.list_id).toBe('list-other');
-    expect(edited.assignees.map((a) => a.id)).toEqual(['5']);
+    expect(form.list_id).toBe('list-other');
+    expect(form.assignees.map((a) => a.id)).toEqual(['5']);
   });
 
   /** People are read for each list: Haushalt has bob and alice, Arbeit carol. */
@@ -240,18 +233,7 @@ describe('TaskDialog → "Assigned to"', () => {
     // another list on the way must not cost the task its people, neither the
     // saved bob nor alice, picked before the list changed.
     members.answers = byList();
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [{ id: '3', name: 'bob', email: null }],
-      reminders: [],
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
+    const task = shopping({ assignees: [{ id: '3', name: 'bob', email: null }] });
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
     const picker = screen.getByRole('combobox', { name: /zugewiesen an|assigned to/i });
@@ -283,22 +265,7 @@ describe('TaskDialog → "Assigned to"', () => {
     const S = byList()[0];
     const O = byList()[1];
     members.answers = [S, O, S, O, S];
-    const offer = {
-      id: 'earlier',
-      list_id: 'list-other',
-      title: 'Einkaufen',
-      description: null,
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [],
-      reminders: [],
-      recurrence: null,
-      color_label: null,
-      deadline_reminder_days: null,
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
+    const offer = shopping({ id: 'earlier', list_id: 'list-other' });
     const dialog = (prefillFrom: Task | null) => (
       <TaskDialog
         isOpen
@@ -332,18 +299,7 @@ describe('TaskDialog → "Assigned to"', () => {
     // refresh of the list catalog resets it. The people picked on Arbeit
     // before coming back still return there.
     members.answers = [...byList(), byList()[1]];
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [{ id: '3', name: 'bob', email: null }],
-      reminders: [],
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
+    const task = shopping({ assignees: [{ id: '3', name: 'bob', email: null }] });
     const dialog = () => <TaskDialog isOpen onClose={() => {}} task={task} />;
     const view = render(dialog());
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
@@ -406,18 +362,7 @@ describe('TaskDialog → moving to another list', () => {
       'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
     };
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [],
-      reminders: [],
-      parent_id: null,
-      section_id: 's1',
-    } as unknown as Task;
+    const task = shopping({ section_id: 's1' });
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
 
     const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
@@ -428,7 +373,7 @@ describe('TaskDialog → moving to another list', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
     await waitFor(() => expect(saves()).toHaveLength(1));
-    const [{ edited }] = saves();
-    expect([edited.list_id, edited.section_id]).toEqual(['list-other', 's9']);
+    const [{ form }] = saves();
+    expect([form.list_id, form.section_id]).toEqual(['list-other', 's9']);
   });
 });

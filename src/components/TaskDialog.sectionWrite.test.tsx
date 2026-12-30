@@ -3,9 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { DEFAULT_TASK_CAPABILITIES, hostTold } from '@aperio/shared';
 
-import type { Task, TaskList } from '../api/types';
+import type { TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
+import { aTask } from '../testing/items';
 import { stored } from '../testing/settingsHost';
 import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
@@ -81,18 +82,6 @@ const made = () => {
   stored.sections = { L1: [EINKAUF] };
   return Promise.resolve(sectionSaved(EINKAUF, 'Abschnitt „Einkauf“ wurde angelegt.'));
 };
-const aTask = {
-  id: 't1',
-  list_id: 'L1',
-  title: 'Milch',
-  status: 'open',
-  priority: 'medium',
-  effort: 'medium',
-  assignees: [],
-  reminders: [],
-  parent_id: null,
-};
-
 beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 afterEach(() => {
@@ -141,7 +130,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     stored.unread = { L1: BUSY };
     // Another server gives a section of its own the same id.
     stored.sections = { L2: [{ ...EINKAUF, list_id: 'L2', name: 'Büro' }] };
-    const task = { ...aTask, section_id: 's1' } as unknown as Task;
+    const task = aTask({ list_id: 'L1', section_id: 's1' });
     const { TaskDialog } = await import('./TaskDialog');
     render(
       <CalendarStoreProvider>
@@ -179,7 +168,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     answers.list_task_lists = [() => Promise.resolve([LIST])];
     const BAD = { ...EINKAUF, id: 's0', name: 'Bad' };
     stored.sections = { L1: [BAD] };
-    const task = { ...aTask, section_id: 's1' } as unknown as Task;
+    const task = aTask({ list_id: 'L1', section_id: 's1' });
     const { TaskDialog } = await import('./TaskDialog');
     render(
       <CalendarStoreProvider>
@@ -231,16 +220,16 @@ describe('TaskDialog → a section written where none could be read', () => {
     expect(picker.value).toBe('');
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
     // And the save sends what the picker says: no section.
-    answers.create_task_with_subtasks = [() => Promise.resolve(isDone('„Milch“ hinzugefügt.'))];
+    answers.save_task = [() => Promise.resolve(isDone('„Milch“ hinzugefügt.'))];
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Milch' },
     });
     const dialogForm = within(picker.closest('form') as HTMLElement);
     fireEvent.click(dialogForm.getAllByRole('button', { name: 'Anlegen' }).at(-1) as HTMLElement);
-    const created = () => wentOut(invokeMock.mock.calls, 'create_task_with_subtasks');
+    const created = () => wentOut(invokeMock.mock.calls, 'save_task');
     await waitFor(() => expect(created()).toHaveLength(1));
-    const [{ new: asked }] = created();
-    expect([asked.list_id, asked.task.section_id]).toEqual(['L2', null]);
+    const [{ form }] = created().map(({ save }) => save);
+    expect([form.list_id, form.section_id]).toEqual(['L2', null]);
   });
 
   it('takes a section failure away once the next try lands', async () => {

@@ -13,25 +13,18 @@
 //! still pins the rule, read by the reminder scheduler's test in
 //! `host_core::reminders`.
 //!
-//! # The three rules around it
+//! # Who holds it after a status change
 //!
-//! Who holds a task after a status change ([`self_assign_on_status_change`]:
-//! take it when starting or finishing a task nobody owns, step back when
-//! reopening one I hold), how many people a list can hold on one task
-//! ([`task_assignment_mode`]: an undeclared capability is none), and what a
-//! list of assignees is trimmed to where a list keeps one ([`clamp_assignees`]:
-//! the FIRST stays, the same one Todoist's adapter keeps). The first is asked
-//! in the core by the request that changes the status (`host_core::task_status`,
-//! `host_core::task_edit`), the other two by both surfaces' task editors. A user
-//! is its id — the rules compare ids alone — and the answer is positions (which
-//! of the given assignees stay) or a state ("take me"), never a user row
-//! (DESIGN §4.5 a). Pinned by `tests/fixtures/taskAssignment.json`, measured
-//! from the TypeScript this replaced; the `contract` module below reads it, and
-//! the TypeScript contract test reads the rows of the other two.
+//! [`self_assign_on_status_change`]: take it when starting or finishing a task
+//! nobody owns, step back when reopening one I hold. The request that changes
+//! the status asks it (`host_core::task_status`, `host_core::task_edit`). A user
+//! is its id, and the answer is positions (which of the given assignees stay) or
+//! a state ("take me"), never a user row (DESIGN §4.5 a). Pinned by
+//! `tests/fixtures/taskAssignment.json`, measured from the TypeScript this
+//! replaced. How many people a list keeps on one task is the editor's question
+//! (`crate::task_form`).
 
-use serde::Deserialize;
-
-use crate::{TaskAssignment, TaskStatus, TaskUser};
+use crate::{TaskStatus, TaskUser};
 
 /// Is this task mine to act on?
 ///
@@ -117,62 +110,10 @@ pub fn self_assign_on_status_change(
     SelfAssignOutcome::Unchanged
 }
 
-/// The slice of a list's capabilities this rule reads; the rest of the block
-/// is the plugin manifest's (`plugin_core::TaskCapabilities`), and a full one
-/// deserializes into this.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AssignmentCapabilities {
-    #[serde(default)]
-    pub task_assignment: TaskAssignment,
-}
-
-/// The question [`task_assignment_mode`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AssignmentModeInput {
-    /// The list's capabilities, or none when the list has none or is unknown.
-    #[serde(default)]
-    pub capabilities: Option<AssignmentCapabilities>,
-}
-
-/// How many people a list can hold on one task. Absent capabilities, or a
-/// block that does not say, mean `None`: an adapter that has not said it can
-/// assign is taken at its word rather than credited with an ability whose
-/// failure is silent — the editor would offer a choice the source cannot keep.
-pub fn task_assignment_mode(capabilities: Option<&AssignmentCapabilities>) -> TaskAssignment {
-    capabilities.map(|c| c.task_assignment).unwrap_or_default()
-}
-
-/// The question [`clamp_assignees`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct ClampAssigneesInput {
-    pub mode: TaskAssignment,
-    /// The assignee ids as the form holds them, in order.
-    pub assignees: Vec<String>,
-}
-
-/// Which of `count` assignees a list in `mode` can hold: positions, in order.
-/// `Single` keeps the FIRST — the same one Todoist's adapter keeps when it
-/// clamps (`first_assignee_id`), so the editor and the wire agree about who
-/// survives. `None` is deliberately NOT emptied: the editor simply does not
-/// show the picker there, and the task may still carry assignees another
-/// client wrote — clearing them on open would destroy what the user was never
-/// shown, which is the whole failure this capability exists to stop.
-pub fn clamp_assignees(mode: TaskAssignment, count: usize) -> Vec<usize> {
-    let kept = match mode {
-        TaskAssignment::Single => count.min(1),
-        TaskAssignment::None | TaskAssignment::Multiple => count,
-    };
-    (0..kept).collect()
-}
-
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/state/taskAssignment.contract.test.ts`, reading
-/// this same file through the doors. The fixture was written by running the
-/// TypeScript BEFORE the port, so the port is measured against what was.
+/// The fixture was written by running the TypeScript BEFORE the port, so the port is
+/// measured against what was.
 #[cfg(test)]
 mod contract {
     use super::*;
@@ -239,66 +180,6 @@ mod contract {
             };
             assert_eq!(got, case["expect"], "{}: {}", case["name"], case["note"]);
         }
-    }
-
-    #[test]
-    fn every_mode_row_holds() {
-        let doc = doc();
-        let cases = doc["mode"].as_array().expect("mode is an array");
-        has_row(
-            cases,
-            "a-capabilities-block-without-the-field-cannot-assign",
-        );
-        for case in cases {
-            let caps = &case["input"]["capabilities"];
-            let caps: Option<AssignmentCapabilities> = if caps.is_null() || caps == "absent" {
-                None
-            } else {
-                Some(serde_json::from_value(caps.clone()).expect("a capabilities block"))
-            };
-            let got = task_assignment_mode(caps.as_ref());
-            assert_eq!(json!(got), case["expect"], "{}", case["name"]);
-        }
-    }
-
-    #[test]
-    fn every_clamp_row_holds() {
-        let doc = doc();
-        let cases = doc["clamp"].as_array().expect("clamp is an array");
-        has_row(cases, "single-keeps-the-first");
-        has_row(cases, "none-never-empties-what-it-cannot-show");
-        for case in cases {
-            let assignees = ids(&case["input"]["assignees"]);
-            let mode: TaskAssignment =
-                serde_json::from_value(case["input"]["mode"].clone()).expect("a mode");
-            let kept: Vec<&String> = clamp_assignees(mode, assignees.len())
-                .into_iter()
-                .map(|p| &assignees[p])
-                .collect();
-            assert_eq!(json!(kept), case["expect"], "{}", case["name"]);
-        }
-    }
-
-    #[test]
-    fn the_wire_reads_a_full_capabilities_block() {
-        // A full manifest block deserializes: the other fields are ignored.
-        assert_eq!(
-            crate::rule_call::ask(
-                "task_assignment_mode",
-                r#"{"capabilities": {"nested_projects": true, "task_span": false,
-                    "task_assignment": "multiple", "subtasks": true}}"#
-            )
-            .expect("valid"),
-            r#""multiple""#
-        );
-        assert_eq!(
-            crate::rule_call::ask(
-                "clamp_assignees",
-                r#"{"mode": "single", "assignees": ["a", "b"]}"#
-            )
-            .expect("valid"),
-            "[0]"
-        );
     }
 }
 

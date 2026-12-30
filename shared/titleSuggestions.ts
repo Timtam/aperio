@@ -89,55 +89,6 @@ export function eventPrefillFrom(
   };
 }
 
-/** What an accepted TASK offer fills in. Everything except when it is due. */
-export interface TaskPrefill {
-  title: string;
-  list_id: string;
-  description: string | null;
-  priority: string;
-  effort: string;
-  color_label: string | null;
-  reminders: R[];
-  /** The stored recurrence, exactly as it came — the editors convert it with
-   *  their own `fromBackend`, and re-encoding it here would be a second
-   *  spelling of that. */
-  recurrence: unknown;
-  deadline_reminder_days: number | null;
-}
-
-/** The task fields this module reads. */
-export interface PrefillableTask extends SuggestibleItem {
-  list_id: string;
-  description: string | null;
-  priority: string;
-  effort: string;
-  color_label: string | null;
-  reminders: R[];
-  recurrence: unknown;
-  deadline_reminder_days: number | null;
-}
-
-/**
- * Everything an earlier task can lend a new one.
- *
- * Not its dates, not its status, and not who it was assigned to: a task copied
- * from one that was assigned to a colleague would quietly put work on their
- * plate, which is not what "fill in the rest" means to anybody.
- */
-export function taskPrefillFrom(source: PrefillableTask): TaskPrefill {
-  return {
-    title: source.title,
-    list_id: source.list_id,
-    description: source.description,
-    priority: source.priority,
-    effort: source.effort,
-    color_label: source.color_label,
-    reminders: source.reminders,
-    recurrence: source.recurrence,
-    deadline_reminder_days: source.deadline_reminder_days,
-  };
-}
-
 /** A container an offer can be filled into, as far as these rules care. */
 export interface OfferContainer {
   id: string;

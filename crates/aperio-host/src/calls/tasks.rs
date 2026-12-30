@@ -5,8 +5,7 @@ use cal_core::earlier::Earlier;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::question::{Said, Step};
 use cal_core::{CollationLanguage, Event, NewTask, Section, Task};
-use host_core::task_actions::{TaskDone, TaskToChange};
-use host_core::task_edit::{TaskEdit, TaskToCreate};
+use host_core::task_actions::{TaskDone, TaskToAdd, TaskToChange, TaskToSave};
 use host_core::task_family::{self, FamilyMove, TaskToCopy};
 use host_core::task_status::{StatusChange, SubtaskToCreate, TaskToDelete};
 use host_core::task_write::{self, TaskSave};
@@ -41,11 +40,11 @@ host_calls! { TaskCalls, host;
         task_write::update_task(&host.task_writes(), TaskSave { task, before, may_wait: true, by })
             .await;
     /// Save a task as its editor has it, with everything that goes along.
-    Send save_task(edit: TaskEdit, said: Said) -> Step<TaskDone> =
-        Ok::<_, HostError>(host.task_actions().save(edit, &said).await);
-    /// Create a task as its editor has it, with the subtasks entered there.
-    Send create_task_with_subtasks(new: TaskToCreate, said: Said) -> Step<TaskDone> =
-        Ok::<_, HostError>(host.task_actions().create(new, &said).await);
+    Send save_task(save: TaskToSave, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().save(save, &said).await);
+    /// Create a task of a title alone.
+    Send add_task(new: TaskToAdd, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().add(new, &said).await);
     /// Create a subtask, and have the tasks above it follow.
     Send create_subtask(subtask: SubtaskToCreate) -> TaskDone =
         Ok::<_, HostError>(host.task_actions().add_subtask(subtask).await);

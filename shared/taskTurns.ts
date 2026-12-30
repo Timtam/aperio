@@ -3,11 +3,9 @@
 // Which days they fall on the core says (`cal_core::task_occurrences`), with the days of
 // a calendar (`calendarWindow.ts`). Here is what a surface makes of one: a copy of the
 // task with an id of its own (`<id> occ <day>`), and the way back from that id to the
-// task. And when one repeating task comes next.
+// task.
 
-import { coreRule } from './core';
-import { toBackend, type TaskRecurrenceValue } from './taskRecurrence';
-import type { NextOccurrenceInput, Task } from './types';
+import type { Task } from './types';
 
 const OCC_SEP = ' occ ';
 // A projection id is EXACTLY the base id followed by ` occ ` + an ISO date, at
@@ -48,17 +46,4 @@ export function turnToCome(task: Task, dateKey: string): Task {
     // What waits to be sent is the current turn's.
     pending: null,
   };
-}
-
-/** The next scheduled occurrence key (`YYYY-MM-DD`) strictly after `scheduledKey`
- *  for a repeating task, or `null` when the rule has no next step or that was the
- *  last turn of the series. One step of the walk the projector uses. Used by
- *  "skip only this occurrence" on a device reminder, where the current due date
- *  is rolled forward one step instead of deleting the series. */
-export function nextTaskOccurrence(
-  scheduledKey: string,
-  rule: TaskRecurrenceValue,
-): string | null {
-  const input: NextOccurrenceInput = { scheduled: scheduledKey, rule: toBackend(rule) };
-  return coreRule('next_task_occurrence', input);
 }

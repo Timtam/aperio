@@ -19,6 +19,7 @@ use cal_core::operation::SavedBy;
 use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Choices, Halt, Said, Step, Sure};
 use cal_core::task_change::{ChangedIn, TaskChange};
+use cal_core::task_form::{task_form, TaskForm, TaskFormOn, TaskListTakes};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{
     ask_deletion, ask_times, ask_turns, Comes, Times, TurnsGo, WithoutTimes,
@@ -52,6 +53,30 @@ pub struct TaskToChange {
     #[serde(flatten)]
     pub change: TaskChange,
     /// The day it is where it was changed.
+    pub today: NaiveDate,
+}
+
+/// A task as its editor has it.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct TaskToSave {
+    pub form: TaskForm,
+    /// The task as it was opened; none for a new one.
+    pub task: Option<Task>,
+    /// The titles of the subtasks to create below it.
+    pub subtasks: Vec<String>,
+    /// The day it is where it is saved.
+    pub today: NaiveDate,
+}
+
+/// A task of a title alone.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct TaskToAdd {
+    pub list_id: String,
+    pub title: String,
+    /// The day it is planned for; none for the backlog.
+    pub day: Option<NaiveDate>,
     pub today: NaiveDate,
 }
 
@@ -298,7 +323,69 @@ impl TaskActions<'_> {
     }
 
     /// Save a task as its editor has it, with everything that goes along.
-    pub async fn save(&self, mut edit: TaskEdit, said: &Said) -> Step<TaskDone> {
+    pub async fn save(&self, save: TaskToSave, said: &Said) -> Step<TaskDone> {
+        let TaskToSave {
+            form,
+            task,
+            subtasks,
+            today,
+        } = save;
+        let takes = self.takes(&form.list_id);
+        if let Some(why) = form.refused(&takes, &subtasks) {
+            return Step::Done(TaskDone::of(Outcome::refused(why), None));
+        }
+        let Some(task) = task else {
+            let new = TaskToCreate {
+                list_id: form.list_id.clone(),
+                task: form.as_new(&takes),
+                subtasks,
+                today,
+            };
+            return self.create(new, said).await;
+        };
+        let edit = TaskEdit {
+            status_chosen: form.status_chosen,
+            edited: form.over(&task, &takes),
+            task,
+            without_times: false,
+            days_only_moved: false,
+            subtasks,
+            today,
+        };
+        self.edit(edit, said).await
+    }
+
+    /// Create a task of a title alone.
+    pub async fn add(&self, new: TaskToAdd, said: &Said) -> Step<TaskDone> {
+        let TaskToAdd {
+            list_id,
+            title,
+            day,
+            today,
+        } = new;
+        let form = task_form(TaskFormOn::New {
+            list_id,
+            parent_id: None,
+            title,
+            day,
+        });
+        let save = TaskToSave {
+            form,
+            task: None,
+            subtasks: Vec::new(),
+            today,
+        };
+        self.save(save, said).await
+    }
+
+    /// What `list_id` keeps of a task.
+    fn takes(&self, list_id: &str) -> TaskListTakes {
+        let writes = &self.writes;
+        let account = writes.account_of(list_id);
+        TaskListTakes::from(&writes.operations.task_capabilities(&account))
+    }
+
+    async fn edit(&self, mut edit: TaskEdit, said: &Said) -> Step<TaskDone> {
         let TaskEdit { task, edited, .. } = &edit;
         if let Some(why) = self.only_to_read(task).await {
             return Step::Done(why);
@@ -329,8 +416,7 @@ impl TaskActions<'_> {
         })
     }
 
-    /// Create a task as its editor has it, with the subtasks entered there.
-    pub async fn create(&self, mut new: TaskToCreate, said: &Said) -> Step<TaskDone> {
+    async fn create(&self, mut new: TaskToCreate, said: &Said) -> Step<TaskDone> {
         let times = Times::from(&new.task);
         let without = self.loses_times(Comes::Saved, &new.list_id, times, None, said);
         match without.await {

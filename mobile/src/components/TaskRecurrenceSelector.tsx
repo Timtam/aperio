@@ -1,224 +1,130 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type {
-  RecurrenceCapabilities,
-  RecurrenceFreq,
-  TaskAnchor,
-  TaskFixedDate,
-  TaskFreq,
-  TaskPlacement,
-  TaskRecurrenceValue,
+import {
+  type MonthDay,
+  type RepeatEnds,
+  type RepeatShown,
+  type TaskFormChange,
+  type TaskRepeat,
+  todayIsoKey,
+  type Weekday,
 } from '@aperio/shared';
 
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { DateTimeFieldButton } from './DateTimeFieldButton';
 import { MultiSelectFieldButton } from './MultiSelectFieldButton';
+import { NumberField } from './NumberField';
 import { SelectFieldButton } from './SelectFieldButton';
 
-// Mobile recurrence editor — faithful RN port of the desktop
-// TaskRecurrenceSelector. The value model + backend converters are shared
-// (@aperio/shared). `capabilities` (the owning list's recurrence caps, stamped
-// by the Host from the adapter's plugin manifest) FILTERS options the backend
-// can't store — an unsupported frequency / interval / weekday picker /
-// day-of-month / end-mode is dropped rather than offered then silently lost on
-// save. Absent → full RFC-5545 (DEFAULT_RECURRENCE_CAPABILITIES). <select> →
-// collapsed picker, numbers → numeric TextInput, weekday checkboxes → a
-// collapsed multi-select, fixed-dates → rows.
-
-type EndMode = TaskRecurrenceValue['endMode'];
-
-/**
- * The end modes to offer, in the order the desktop lists them.
- *
- * Unsupported modes are DROPPED here rather than shown greyed out — that is
- * this editor's house style, and a picker with an untappable row is worse on a
- * touch screen than one that simply does not offer it.
- *
- * The exception is the mode the task ALREADY carries. A rule that arrived from
- * a provider whose capabilities later narrowed would otherwise leave the picker
- * with a value it has no row for, and the button would announce nothing at all
- * — the one outcome a screen-reader user cannot recover from. Offering it keeps
- * the current state readable and lets the user change it away.
- */
-function endModeOptions(
-  caps: RecurrenceCapabilities,
-  current: EndMode,
-  t: (key: string) => string,
-): { value: EndMode; label: string }[] {
-  const offer = (mode: EndMode, allowed: boolean) =>
-    allowed || current === mode
-      ? [{ value: mode, label: t(`dialogs.task.recurrence.end.${mode.toLowerCase()}`) }]
-      : [];
-  return [
-    ...offer('NEVER', true),
-    ...offer('COUNT', caps.count),
-    ...offer('UNTIL', caps.until),
-  ];
-}
-
-/** Lowercase a `TaskFreq` to the wire `RecurrenceFreq`; `NONE` → null. */
-function freqKey(freq: TaskFreq): RecurrenceFreq | null {
-  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFreq);
-}
-
-function freqSupported(freq: TaskFreq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.frequencies.includes(k);
-}
-
-function intervalSupported(freq: TaskFreq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.interval_frequencies.includes(k);
-}
-
-const WEEKDAYS: { iso: string; key: string }[] = [
-  { iso: 'MO', key: 'mon' },
-  { iso: 'TU', key: 'tue' },
-  { iso: 'WE', key: 'wed' },
-  { iso: 'TH', key: 'thu' },
-  { iso: 'FR', key: 'fri' },
-  { iso: 'SA', key: 'sat' },
-  { iso: 'SU', key: 'sun' },
+const WEEKDAYS: Weekday[] = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
 ];
 
-/** Parse an integer from a text field, clamped to [min, max]; empty/NaN → min. */
-function clampInt(raw: string, min: number, max: number): number {
-  const n = Math.trunc(Number(raw));
-  if (!Number.isFinite(n)) return min;
-  return Math.min(max, Math.max(min, n));
-}
+const END_KEYS: Record<RepeatEnds, string> = {
+  never: 'dialogs.task.recurrence.end.never',
+  after: 'dialogs.task.recurrence.end.count',
+  on_date: 'dialogs.task.recurrence.end.until',
+};
 
+type Frequency = NonNullable<TaskRepeat['frequency']>;
+
+/**
+ * How a task repeats (DESIGN.md §9.12). What the task's list does not keep is left out: a row
+ * you cannot tap is of no use on a touch screen. What the task already has stays to be read,
+ * and to be changed to something else.
+ */
 export function TaskRecurrenceSelector({
   value,
+  shown,
   onChange,
-  capabilities,
+  onFrequency,
+  onStep,
 }: {
-  value: TaskRecurrenceValue;
-  onChange: (next: TaskRecurrenceValue) => void;
-  /** The owning task list's recurrence capabilities; absent → full RFC-5545. */
-  capabilities?: RecurrenceCapabilities;
+  value: TaskRepeat;
+  shown: RepeatShown;
+  onChange: (next: TaskRepeat) => void;
+  onFrequency: (to: TaskRepeat['frequency']) => void;
+  /** What takes other fields of it along. */
+  onStep: (change: TaskFormChange) => void;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const caps = capabilities ?? DEFAULT_RECURRENCE_CAPABILITIES;
-  const intervalOk = intervalSupported(value.freq, caps);
-  const update = (patch: Partial<TaskRecurrenceValue>) =>
-    onChange({ ...value, ...patch });
-
-  // Backlog placement (DESIGN §9.12) allows interval 0 ("resurface immediately
-  // on completion"); scheduled rules stay ≥ 1.
-  const minInterval = value.placement === 'BACKLOG' ? 0 : 1;
-  const showInterval = value.fixedDates.length === 0;
-  const shownInterval = intervalOk ? value.interval : 1;
-
-  // Draft text for the interval field so the user can CLEAR it mid-edit —
-  // binding straight to the number snapped an emptied field back to the
-  // minimum, forcing "type the new digit first, then delete the old" (which
-  // silently gave e.g. every-13-weeks). Push a number up only when the draft
-  // is valid (>= minInterval); an empty/invalid draft keeps the last value and
-  // restores it on blur. Resync when the model changes.
-  const [intervalText, setIntervalText] = useState(String(shownInterval));
-  useEffect(() => {
-    setIntervalText(String(shownInterval));
-  }, [shownInterval]);
-  const commitInterval = (text: string) => {
-    setIntervalText(text);
-    const n = Number.parseInt(text, 10);
-    if (Number.isFinite(n) && n >= minInterval) {
-      update({ interval: Math.min(365, n) });
-    }
-  };
-  const showWeekdays =
-    value.freq === 'WEEKLY' &&
-    value.placement === 'SCHEDULE' &&
-    value.fixedDates.length === 0 &&
-    caps.weekly_byday;
-  const showDayOfMonth =
-    value.freq === 'MONTHLY' &&
-    value.placement === 'SCHEDULE' &&
-    value.fixedDates.length === 0 &&
-    caps.monthly_day_of_month;
+  const update = (patch: Partial<TaskRepeat>) => onChange({ ...value, ...patch });
+  const { interval } = shown;
+  const keepsEnd = shown.ends.some(({ ends, kept }) => ends === value.ends && kept);
+  const intervalLabel =
+    value.frequency !== null
+      ? t('dialogs.task.recurrence.intervalLabel', {
+          unit: t(`dialogs.task.recurrence.unit.${value.frequency.toUpperCase()}`),
+        })
+      : '';
 
   return (
     <View style={styles.group}>
-      <SelectFieldButton<TaskFreq>
+      <SelectFieldButton<Frequency | ''>
         label={t('dialogs.task.recurrence.label')}
-        value={value.freq}
-        options={(
-          [
-            { value: 'NONE', label: t('dialogs.task.recurrence.none') },
-            { value: 'DAILY', label: t('dialogs.task.recurrence.daily') },
-            { value: 'WEEKLY', label: t('dialogs.task.recurrence.weekly') },
-            { value: 'MONTHLY', label: t('dialogs.task.recurrence.monthly') },
-            { value: 'YEARLY', label: t('dialogs.task.recurrence.yearly') },
-          ] as { value: TaskFreq; label: string }[]
-          // The task's own frequency stays, as in the event's picker.
-        ).filter((o) => o.value === value.freq || freqSupported(o.value, caps))}
-        onChange={(freq) =>
-          update({
-            freq,
-            byDay: freq === 'WEEKLY' ? value.byDay : [],
-            interval: intervalSupported(freq, caps) ? value.interval : 1,
-          })
-        }
+        value={value.frequency ?? ''}
+        options={[
+          { value: '', label: t('dialogs.task.recurrence.none') },
+          ...shown.frequencies
+            .filter(({ frequency, kept }) => kept || frequency === value.frequency)
+            .map(({ frequency }) => ({
+              value: frequency,
+              label: t(`dialogs.task.recurrence.${frequency}`),
+            })),
+        ]}
+        onChange={(to) => onFrequency(to || null)}
       />
 
-      {value.freq !== 'NONE' && (
+      {value.frequency !== null && (
         <>
-          <SelectFieldButton<TaskPlacement>
+          {/* On a day, or back into the backlog without one. */}
+          <SelectFieldButton<TaskRepeat['placement']>
             label={t('dialogs.task.recurrence.placementLabel')}
             value={value.placement}
             options={[
-              {
-                value: 'SCHEDULE',
-                label: t('dialogs.task.recurrence.placement.schedule'),
-              },
-              {
-                value: 'BACKLOG',
-                label: t('dialogs.task.recurrence.placement.backlog'),
-              },
+              { value: 'schedule', label: t('dialogs.task.recurrence.placement.schedule') },
+              { value: 'backlog', label: t('dialogs.task.recurrence.placement.backlog') },
             ]}
             onChange={(placement) => update({ placement })}
           />
 
-          <SelectFieldButton<TaskAnchor>
+          {/* From the day the task was for, or from the one it was done on. */}
+          <SelectFieldButton<TaskRepeat['anchor']>
             label={t('dialogs.task.recurrence.anchorLabel')}
             value={value.anchor}
             options={[
+              { value: 'from_date', label: t('dialogs.task.recurrence.anchor.fromDate') },
               {
-                value: 'FROM_DATE',
-                label: t('dialogs.task.recurrence.anchor.fromDate'),
-              },
-              {
-                value: 'FROM_COMPLETION',
+                value: 'from_completion',
                 label: t('dialogs.task.recurrence.anchor.fromCompletion'),
               },
             ]}
             onChange={(anchor) => update({ anchor })}
           />
 
-          {showInterval && (
+          {interval && (
             <View style={styles.field}>
               <Text style={styles.label} aria-hidden>
-                {t('dialogs.task.recurrence.intervalLabel', {
-                  unit: t(`dialogs.task.recurrence.unit.${value.freq}`),
-                })}
+                {intervalLabel}
               </Text>
-              <TextInput
-                style={[styles.input, !intervalOk && styles.inputDisabled]}
-                value={intervalText}
-                onChangeText={commitInterval}
-                onBlur={() => setIntervalText(String(shownInterval))}
-                editable={intervalOk}
-                keyboardType="number-pad"
-                accessibilityLabel={t('dialogs.task.recurrence.intervalLabel', {
-                  unit: t(`dialogs.task.recurrence.unit.${value.freq}`),
-                })}
+              <NumberField
+                label={intervalLabel}
+                value={interval.value}
+                least={interval.least}
+                most={interval.most}
+                editable={interval.kept}
+                onChange={(next) => update({ interval: next })}
               />
-              {minInterval === 0 && (
+              {interval.least === 0 && (
                 <Text style={styles.hint} accessibilityRole="text">
                   {t('dialogs.task.recurrence.backlogIntervalHint')}
                 </Text>
@@ -226,44 +132,32 @@ export function TaskRecurrenceSelector({
             </View>
           )}
 
-          {showWeekdays && (
-            <MultiSelectFieldButton<string>
+          {shown.weekdays?.kept && (
+            <MultiSelectFieldButton<Weekday>
               label={t('dialogs.task.recurrence.weekdays')}
-              values={value.byDay}
-              options={WEEKDAYS.map((d) => ({
-                value: d.iso,
-                label: t(`dialogs.task.recurrence.short.${d.key}`),
+              values={value.weekdays}
+              options={WEEKDAYS.map((day) => ({
+                value: day,
+                label: t(`dialogs.task.recurrence.short.${day.slice(0, 3)}`),
               }))}
               emptyLabel={t('dialogs.task.recurrence.weekdaysNone')}
-              onChange={(days) =>
-                update({
-                  // Canonical Mo–Su order regardless of toggle order, so the
-                  // stored rule stays deterministic.
-                  byDay: WEEKDAYS.map((d) => d.iso).filter((x) =>
-                    days.includes(x),
-                  ),
-                })
-              }
+              onChange={(to) => onStep({ set: 'weekdays', to })}
             />
           )}
 
-          {showDayOfMonth && (
+          {shown.day_of_month?.kept && (
             <View style={styles.field}>
               <Text style={styles.label} aria-hidden>
                 {t('dialogs.task.recurrence.dayOfMonthLabel')}
               </Text>
-              <TextInput
-                style={styles.input}
-                value={value.dayOfMonth > 0 ? String(value.dayOfMonth) : ''}
-                onChangeText={(v) => {
-                  const n = Math.trunc(Number(v));
-                  update({
-                    dayOfMonth: Number.isFinite(n) && n > 0 && n <= 31 ? n : 0,
-                  });
-                }}
-                keyboardType="number-pad"
+              <NumberField
+                label={t('dialogs.task.recurrence.dayOfMonthLabel')}
+                value={value.day_of_month}
+                least={1}
+                most={31}
                 placeholder={t('dialogs.task.recurrence.dayOfMonthPlaceholder')}
-                accessibilityLabel={t('dialogs.task.recurrence.dayOfMonthLabel')}
+                onChange={(day_of_month) => update({ day_of_month })}
+                onEmpty={() => update({ day_of_month: null })}
               />
               <Text style={styles.hint} accessibilityRole="text">
                 {t('dialogs.task.recurrence.dayOfMonthHint')}
@@ -272,47 +166,46 @@ export function TaskRecurrenceSelector({
           )}
 
           <FixedDatesEditor
-            value={value.fixedDates}
-            onChange={(fixedDates) => update({ fixedDates })}
+            value={value.fixed_dates}
+            onChange={(fixed_dates) => update({ fixed_dates })}
           />
 
-          <SelectFieldButton<EndMode>
+          <SelectFieldButton<RepeatEnds>
             label={t('dialogs.task.recurrence.endLabel')}
-            value={value.endMode}
-            options={endModeOptions(caps, value.endMode, t)}
-            onChange={(endMode) => update({ endMode })}
+            value={value.ends}
+            options={shown.ends
+              .filter(({ ends, kept }) => kept || ends === value.ends)
+              .map(({ ends }) => ({ value: ends, label: t(END_KEYS[ends]) }))}
+            onChange={(to) => onStep({ set: 'ends', to, today: todayIsoKey() })}
           />
 
-          {value.endMode === 'COUNT' && (
+          {value.ends === 'after' && (
             <View style={styles.field}>
               <Text style={styles.label} aria-hidden>
                 {t('dialogs.task.recurrence.countLabel')}
               </Text>
-              <TextInput
-                style={styles.input}
-                value={String(value.count)}
-                onChangeText={(raw) =>
-                  update({ count: Math.max(1, parseInt(raw, 10) || 1) })
-                }
-                keyboardType="number-pad"
-                accessibilityLabel={t('dialogs.task.recurrence.countLabel')}
+              <NumberField
+                label={t('dialogs.task.recurrence.countLabel')}
+                value={value.count}
+                least={1}
+                most={9999}
+                editable={keepsEnd}
+                onChange={(count) => update({ count })}
               />
             </View>
           )}
 
-          {value.endMode === 'UNTIL' && (
+          {value.ends === 'on_date' && (
             <View style={styles.field}>
               <Text style={styles.label} aria-hidden>
                 {t('dialogs.task.recurrence.untilLabel')}
               </Text>
-              <TextInput
-                style={styles.input}
-                value={value.until}
-                onChangeText={(until) => update({ until })}
-                placeholder="YYYY-MM-DD"
-                accessibilityLabel={t('dialogs.task.recurrence.untilLabel')}
-                autoCapitalize="none"
-                autoCorrect={false}
+              <DateTimeFieldButton
+                label={t('dialogs.task.recurrence.untilLabel')}
+                mode="date"
+                value={value.until ?? ''}
+                disabled={!keepsEnd}
+                onChange={(until) => update({ until })}
               />
             </View>
           )}
@@ -326,8 +219,8 @@ function FixedDatesEditor({
   value,
   onChange,
 }: {
-  value: TaskFixedDate[];
-  onChange: (next: TaskFixedDate[]) => void;
+  value: MonthDay[];
+  onChange: (next: MonthDay[]) => void;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -335,7 +228,7 @@ function FixedDatesEditor({
   const { registerRow, registerAdd, onAdd, onRemove } = useListFocusManager(
     value.length,
   );
-  const setAt = (i: number, patch: Partial<TaskFixedDate>) =>
+  const setAt = (i: number, patch: Partial<MonthDay>) =>
     onChange(value.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const removeAt = (i: number) => {
     onRemove(i);
@@ -355,20 +248,22 @@ function FixedDatesEditor({
         // Index key: a simple add/remove list with controlled inputs, no
         // reordering, so position is a stable identity.
         <View key={i} style={styles.fixedRow}>
-          <TextInput
+          <NumberField
             ref={registerRow(i)}
-            style={[styles.input, styles.fixedInput]}
-            value={String(d.month)}
-            onChangeText={(v) => setAt(i, { month: clampInt(v, 1, 12) })}
-            keyboardType="number-pad"
-            accessibilityLabel={t('dialogs.task.recurrence.fixedDateMonth')}
+            style={styles.fixedInput}
+            label={t('dialogs.task.recurrence.fixedDateMonth')}
+            value={d.month}
+            least={1}
+            most={12}
+            onChange={(month) => setAt(i, { month })}
           />
-          <TextInput
-            style={[styles.input, styles.fixedInput]}
-            value={String(d.day)}
-            onChangeText={(v) => setAt(i, { day: clampInt(v, 1, 31) })}
-            keyboardType="number-pad"
-            accessibilityLabel={t('dialogs.task.recurrence.fixedDateDay')}
+          <NumberField
+            style={styles.fixedInput}
+            label={t('dialogs.task.recurrence.fixedDateDay')}
+            value={d.day}
+            least={1}
+            most={31}
+            onChange={(day) => setAt(i, { day })}
           />
           <Pressable
             accessibilityRole="button"
@@ -406,17 +301,6 @@ const makeStyles = (c: ThemeColors) =>
     field: { gap: 6 },
     label: { fontSize: 15, fontWeight: '600', color: c.textLabel },
     hint: { fontSize: 13, color: c.textSecondary },
-    input: {
-      fontSize: 17,
-      color: c.textPrimary,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
-    inputDisabled: { opacity: 0.5 },
     fixedRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     fixedInput: { flex: 1 },
     removeBtn: {

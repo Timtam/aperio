@@ -1,6 +1,6 @@
 // A task, a contact and an event as a store hands them out, for the tests that need one.
 
-import type { CalendarEvent, Contact, Task } from '@aperio/shared';
+import type { CalendarEvent, Contact, Task, TaskRecurrence } from '@aperio/shared';
 
 export function aTask(over: Partial<Task> = {}): Task {
   return {
@@ -33,6 +33,18 @@ export function aTask(over: Partial<Task> = {}): Task {
     ...over,
   };
 }
+
+/** Every day, week, … by the day a task is for, without an end. */
+export const repeating = (frequency: TaskRecurrence['frequency']): TaskRecurrence => ({
+  frequency,
+  interval: 1,
+  day_of_week: null,
+  day_of_month: null,
+  end: { type: 'never' },
+  anchor: 'from_date',
+  placement: 'schedule',
+  fixed_dates: null,
+});
 
 export function aContact(over: Partial<Contact> = {}): Contact {
   return {

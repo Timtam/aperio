@@ -177,10 +177,12 @@ pub mod sync_failure;
 pub mod tail_exceptions;
 /// Changing one task without its editor.
 pub mod task_change;
+pub mod task_form;
 pub mod task_occurrences;
 pub mod task_priority;
 /// What is asked before a task is deleted, or loses its times.
 pub mod task_questions;
+pub mod task_repeat;
 pub mod task_status;
 pub mod task_words;
 #[cfg(all(feature = "collation", feature = "zones"))]
@@ -316,10 +318,7 @@ pub use step_write::{
     INVITED, NO_CONNECTION, OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
-pub use task_assignment::{
-    clamp_assignees, is_mine_or_unassigned, self_assign_on_status_change, task_assignment_mode,
-    AssignmentCapabilities, AssignmentModeInput, ClampAssigneesInput, SelfAssignOutcome,
-};
+pub use task_assignment::{is_mine_or_unassigned, self_assign_on_status_change, SelfAssignOutcome};
 pub use task_cascade::{
     auto_date_on_start, derive_status_from_children, next_status, plan_ancestor_recompute,
     plan_status_cascade, CascadeOptions, CascadeTask, StatusWrite,
@@ -330,8 +329,8 @@ pub use task_grouping::{
     is_task_deferred, GroupHead, GroupKind, GroupableTask, GroupingInput, GroupingRow, TaskGroupBy,
 };
 pub use task_occurrences::{
-    expand_task_occurrences, next_task_occurrence, NextOccurrenceInput, OccurrenceRow,
-    OccurrenceTask, DEFAULT_MAX_PER_TASK,
+    expand_task_occurrences, next_task_occurrence, OccurrenceRow, OccurrenceTask,
+    DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
 pub use task_status::{

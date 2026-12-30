@@ -80,15 +80,6 @@ pub struct OccurrenceRow {
     pub projection: bool,
 }
 
-/// The question [`next_task_occurrence`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct NextOccurrenceInput {
-    pub scheduled: NaiveDate,
-    #[serde(default)]
-    pub rule: Option<TaskRecurrence>,
-}
-
 /// Rendered occurrences per task when the caller names no cap.
 pub const DEFAULT_MAX_PER_TASK: usize = 400;
 
@@ -197,12 +188,9 @@ pub fn next_task_occurrence(
 
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/intl/taskTurns.contract.test.ts`,
-/// reading this same file through the doors. The fixture was written by
-/// running the TypeScript BEFORE the port, so the port is measured against
-/// what was. The shell reads an empty `scheduled_date` as no date before it
-/// crosses; this test does the same to the fixture's rows, so both sides see
-/// the same question.
+/// The fixture was written by running the TypeScript BEFORE the port, so the
+/// port is measured against what was. The shell read an empty `scheduled_date`
+/// as no date before it crossed; this test does the same to the fixture's rows.
 #[cfg(test)]
 mod contract {
     use super::*;
@@ -354,14 +342,5 @@ mod contract {
         let rows = expand_task_occurrences(&[task], day(1), day(31), None);
         let shown: Vec<_> = rows.iter().map(|row| (row.day, row.projection)).collect();
         assert_eq!(shown, [(Some(day(13)), false)]);
-    }
-
-    #[test]
-    fn the_wire_defaults_what_is_not_said() {
-        assert_eq!(
-            crate::rule_call::ask("next_task_occurrence", r#"{"scheduled": "2026-05-01"}"#)
-                .expect("valid"),
-            "null"
-        );
     }
 }

@@ -10,6 +10,7 @@ import type { Task, TaskList } from '../api/types';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
+import { aTask } from '../testing/items';
 import { SURE, askedFor, asksFirst, done, isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
@@ -98,19 +99,7 @@ afterEach(() => {
   resetAnswers();
 });
 
-const created = (id: string, title: string, parent: string | null = null): Task =>
-  ({
-    id,
-    list_id: 'L1',
-    title,
-    status: 'open',
-    priority: 'medium',
-    effort: 'medium',
-    assignees: [],
-    reminders: [],
-    parent_id: parent,
-    section_id: null,
-  }) as unknown as Task;
+const created = (id: string, title: string): Task => aTask({ id, list_id: 'L1', title });
 
 async function openNew(onClose = () => {}) {
   render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" />);
@@ -128,9 +117,7 @@ function addDraft(title: string) {
 
 const create = () => fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
 
-const creations = () =>
-  wentOut(invokeMock.mock.calls, 'create_task_with_subtasks').map((asked) => asked.new);
-const edits = () => wentOut(invokeMock.mock.calls, 'save_task').map((asked) => asked.edit);
+const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map((asked) => asked.save);
 
 /** "Einkaufen" stands as `task`, and the subtasks `missing` are still to be created. */
 const standsWithout =
@@ -146,7 +133,7 @@ const standsWithout =
 
 describe('TaskDialog → a save', () => {
   it('stays open where nothing was saved, and says why', async () => {
-    answers.create_task_with_subtasks = [
+    answers.save_task = [
       () => Promise.resolve(isDone('Das ging nicht.', { stands: 'nothing' })),
     ];
     const onClose = vi.fn();
@@ -172,7 +159,7 @@ describe('TaskDialog → a save', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(edits()).toHaveLength(1);
+    expect(saves()).toHaveLength(1);
   });
 
   it('says whether you chose the status yourself', async () => {
@@ -184,15 +171,17 @@ describe('TaskDialog → a save', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(edits().map((e) => [e.status_chosen, e.edited.status])).toEqual([[true, 'completed']]);
+    expect(saves().map(({ form }) => [form.status_chosen, form.status])).toEqual([[true, 'completed']]);
     expect(announce.mock.calls).toEqual([['Gespeichert.']]);
   });
 
   it('goes on with the created task and the subtasks that are missing', async () => {
     // Stored with a day its create derived (started → pinned to today).
     const task = { ...created('t-1', 'Einkaufen'), scheduled_date: '2026-10-24' } as Task;
-    answers.create_task_with_subtasks = [standsWithout(task, 'Brot')];
-    answers.save_task = [() => Promise.resolve(isDone('Gespeichert.'))];
+    answers.save_task = [
+      standsWithout(task, 'Brot'),
+      () => Promise.resolve(isDone('Gespeichert.')),
+    ];
     const onClose = vi.fn();
     await openNew(onClose);
     addDraft('Milch');
@@ -216,24 +205,26 @@ describe('TaskDialog → a save', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    const [{ task: was, edited, subtasks }] = edits();
-    expect(was).toEqual(task);
-    expect([edited.id, edited.title]).toEqual(['t-1', 'Einkaufen Samstag']);
-    // The day the create stored is kept, though the form never showed it.
-    expect(edited.scheduled_date).toBe('2026-10-24');
     // The task was not created again: only the draft left goes, under it.
-    expect(subtasks).toEqual(['Brot']);
-    expect(creations().map((c) => [c.task.title, c.subtasks])).toEqual([
-      ['Einkaufen', ['Milch', 'Brot']],
+    const [first, { task: was, form, subtasks }] = saves();
+    expect([first.task, first.form.title, first.subtasks]).toEqual([
+      null,
+      'Einkaufen',
+      ['Milch', 'Brot'],
     ]);
+    expect([was, form.title, subtasks]).toEqual([task, 'Einkaufen Samstag', ['Brot']]);
+    // The day the create stored is kept, though you never typed it.
+    expect(form.planned.day).toBe('2026-10-24');
   });
 
   it('goes on under the copy where the created task was moved meanwhile (#309)', async () => {
     const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
     STORE.taskLists = [LIST, OTHER];
     STORE.selectedTaskListIds = new Set(['L1', 'L3']);
-    answers.create_task_with_subtasks = [standsWithout(created('t-1', 'Einkaufen'), 'Brot')];
-    answers.save_task = [standsWithout(created('t-9', 'Einkaufen'), 'Brot')];
+    answers.save_task = [
+      standsWithout(created('t-1', 'Einkaufen'), 'Brot'),
+      standsWithout(created('t-9', 'Einkaufen'), 'Brot'),
+    ];
     await openNew();
     addDraft('Brot');
     create();
@@ -241,22 +232,23 @@ describe('TaskDialog → a save', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
       target: { value: 'L3' },
     });
-    for (const saves of [1, 2]) {
+    for (const count of [2, 3]) {
       fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-      await waitFor(() => expect(edits()).toHaveLength(saves));
+      await waitFor(() => expect(saves()).toHaveLength(count));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Speichern' })).toBeEnabled());
     }
     // Never under the original, which may be left behind.
-    expect(edits().map((e) => [e.task.id, e.subtasks])).toEqual([
+    expect(saves().map(({ task, subtasks }) => [task?.id, subtasks])).toEqual([
+      [undefined, ['Brot']],
       ['t-1', ['Brot']],
       ['t-9', ['Brot']],
     ]);
   });
 
-  it('is blocked where the drafts left would go to a list without subtasks', async () => {
+  it('says so where the drafts left would go to a list without subtasks', async () => {
     STORE.taskLists = [LIST, FLAT_LIST];
     STORE.selectedTaskListIds = new Set(['L1', 'L2']);
-    answers.create_task_with_subtasks = [standsWithout(created('t-1', 'Einkaufen'), 'Brot')];
+    answers.save_task = [standsWithout(created('t-1', 'Einkaufen'), 'Brot')];
     await openNew();
     addDraft('Brot');
     create();
@@ -264,13 +256,7 @@ describe('TaskDialog → a save', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
       target: { value: 'L2' },
     });
-    // Said where the drafts are, before anything is sent.
     expect(screen.getByText(/unterstützt keine Unteraufgaben/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Die gewählte Liste unterstützt keine Unteraufgaben. Entferne die Entwürfe oder wähle eine andere Liste.',
-    );
-    expect(edits()).toEqual([]);
   });
 });
 

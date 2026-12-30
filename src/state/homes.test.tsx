@@ -5,10 +5,10 @@ import {
   homesOf,
   keepLastUsed,
   lastUsedNow,
+  newTaskForm,
   noteUsed,
   readHomeForNew,
   taskActions,
-  type TaskActions,
   UNASKED,
 } from '@aperio/shared';
 
@@ -72,16 +72,12 @@ describe('what was used last', () => {
   it('is no list a subtask went to: nobody chose that', async () => {
     const made = { step: 'done', said: [], stands: 'whole', task: null, to_create: [] };
     vi.mocked(invoke).mockResolvedValue(made);
-    const { create } = taskActions((key) => key, 'de');
-    const plain: Parameters<TaskActions['create']>[0]['task'] = {
-      title: 'Milch',
-      status: 'open',
-      priority: 'medium',
-      reminders: [],
-    };
-    await create({ list_id: 'shop', task: { ...plain, parent_id: 'above' } }, UNASKED);
+    const { save } = taskActions((key) => key, 'de');
+    const create = (parent_id: string | null) =>
+      save({ form: newTaskForm('shop', { title: 'Milch', parent_id }), task: null, subtasks: [] }, UNASKED);
+    await create('above');
     expect(stored.lastUsed).toEqual({});
-    await create({ list_id: 'shop', task: plain }, UNASKED);
+    await create(null);
     await waitFor(() => expect(stored.lastUsed).toEqual({ tasks: 'shop' }));
   });
 });

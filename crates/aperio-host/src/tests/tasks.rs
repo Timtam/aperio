@@ -611,12 +611,12 @@ fn a_task_of_a_list_only_to_read_takes_no_change() {
     let family = json!({ "task": task, "target": target });
     let mut elsewhere = task.clone();
     elsewhere["list_id"] = json!(inbox);
-    let edit = |edited: &Value| json!({ "task": task, "edited": edited, "status_chosen": false, "today": today });
+    let save = |edited: &Value| to_save(edited, Some(&task));
     for (call, what, payload) in [
         ("move_family", "family", family.clone()),
         ("copy_task", "copy", json!({ "task": task })),
-        ("save_task", "edit", edit(&task)),
-        ("save_task", "edit", edit(&elsewhere)),
+        ("save_task", "save", save(&task)),
+        ("save_task", "save", save(&elsewhere)),
     ] {
         let refused = answer(&host, call, what, &payload, &[], true);
         assert_eq!(refused["stands"], "nothing", "{call}: {refused}");
@@ -630,6 +630,44 @@ fn a_task_of_a_list_only_to_read_takes_no_change() {
     let copied = go(&host, "copy_task", "copy", family, &[]);
     assert_eq!(copied["stands"], "whole", "{copied}");
     assert_eq!(tasks_in(&host, &inbox).as_array().unwrap().len(), 1);
+}
+
+/// `edited` as an editor has it: a change of `task`, or a new one.
+fn to_save(edited: &Value, task: Option<&Value>) -> Value {
+    let on = cal_core::task_form::TaskFormOn::Task {
+        task: serde_json::from_value(edited.clone()).unwrap(),
+    };
+    let form = cal_core::task_form::task_form(on);
+    json!({ "form": form, "task": task, "subtasks": [], "today": "2026-06-01" })
+}
+
+/// Nothing is made that could not be found again, and the reason is said.
+#[test]
+fn a_task_needs_a_title_and_a_list() {
+    let (_dir, host) = open_host();
+    let inbox = make_list(&host, "Inbox");
+    let add = |list: &str, title: &str| {
+        let new = json!({ "list_id": list, "title": title, "day": null, "today": "2026-06-01" });
+        go(&host, "add_task", "new", new, &[])
+    };
+    let mut nameless = a_task("t-1", &inbox);
+    nameless["title"] = json!("  ");
+    let no_title = "dialogs.task.titleRequired";
+    for (done, why) in [
+        (add(&inbox, " "), no_title),
+        (add("", "Milch"), "dialogs.task.listRequired"),
+        (
+            go(&host, "save_task", "save", to_save(&nameless, None), &[]),
+            no_title,
+        ),
+    ] {
+        assert_eq!(done["stands"], "nothing", "{done}");
+        assert_eq!(done["said"][0]["key"], why);
+    }
+    assert_eq!(tasks_in(&host, &inbox), json!([]));
+    let added = add(&inbox, " Milch ");
+    assert_eq!(added["said"][0]["key"], "actions.added");
+    assert_eq!(tasks_in(&host, &inbox)[0]["title"], "Milch");
 }
 
 /// A list that keeps whole days would drop a time and say nothing: you are asked before,
@@ -650,21 +688,13 @@ fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
     let today = "2026-06-01";
     let target = json!({ "list_id": "G1", "section_id": null });
     for (call, what, payload) in [
-        (
-            "create_task_with_subtasks",
-            "new",
-            json!({ "list_id": "G1", "task": timed, "today": today }),
-        ),
+        ("save_task", "save", to_save(&there, None)),
         (
             "copy_task",
             "copy",
             json!({ "task": made, "target": target }),
         ),
-        (
-            "save_task",
-            "edit",
-            json!({ "task": made, "edited": there, "status_chosen": false, "today": today }),
-        ),
+        ("save_task", "save", to_save(&there, Some(&made))),
     ] {
         let asked = answer(&host, call, what, &payload, &[], false);
         assert_eq!(
@@ -678,8 +708,8 @@ fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
         assert_eq!(sent, [("create", "Zahnarzt".into(), None)], "{call}");
     }
     // Without a time there is nothing to ask.
-    let plain = json!({ "list_id": "G1", "task": new_task("Milch"), "today": today });
-    go(&host, "create_task_with_subtasks", "new", plain, &[]);
+    let plain = json!({ "list_id": "G1", "title": "Milch", "day": null, "today": today });
+    go(&host, "add_task", "new", plain, &[]);
     // Dropped on an hour it takes the day, and that is said.
     let mut task = a_task("t-1", "G1");
     task["scheduled_date"] = json!("2026-06-14");

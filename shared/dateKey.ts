@@ -54,9 +54,9 @@ export function parseDayKey(key: string): Date | null {
 }
 
 /** The day a text field holds, once it holds a whole one: `null` while it is
- *  being typed and for a day that does not exist. The core refuses a question
- *  that carries half a day. */
+ *  being typed (a date field writes the year 202 as 0202) and for a day that
+ *  does not exist. The core refuses a question that carries half a day. */
 export function typedDayKey(text: string): string | null {
   const day = text.trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) && parseDayKey(day) !== null ? day : null;
+  return /^[1-9]\d{3}-\d{2}-\d{2}$/.test(day) && parseDayKey(day) !== null ? day : null;
 }

@@ -16,7 +16,6 @@ import { SignatureButton } from './SignatureButton';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useDateFormat } from '../intl/dateFormat';
 import {
   showContextMenu,
   taskListMembers,
@@ -27,52 +26,44 @@ import {
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
-  canAssignSection,
   canEditSections,
-  canSetTaskTime,
-  clampAssignees,
   effortSuffix,
-  fromBackend as recurrenceFromBackend,
   idNow,
   isImportantPriority,
   isToBeCreated,
   lastingKey,
+  newTaskForm,
   normalPriority,
   offerOptions,
   pendingEditorNote,
   pendingSuffix,
-  prefillTarget,
   priorityMarker,
   prioritySuffix,
   sectionsUnread,
+  say,
   statusI18nKey,
   statusMarker,
-  TASK_RECURRENCE_DEFAULT,
-  taskAssignmentMode,
-  taskPrefillFrom,
-  type TaskRecurrenceValue,
+  taskFormFilled,
+  taskFormOf,
+  taskFormRepeating,
+  taskFormShown,
+  taskFormWith,
   type TaskTold,
-  toBackend as recurrenceToBackend,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type {
-  Reminder,
   Task,
   TaskEffort,
+  TaskForm,
+  TaskFormChange,
   TaskPriority,
   TaskStatus,
-  TaskUser,
 } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useContainerActions } from '../state/useContainerActions';
 import { currentUserForOpened } from '../state/currentUser';
 import { timeInputStep } from '../state/timeStep';
-import {
-  canMoveTaskBetweenLists,
-  canRecur,
-  canSetTaskSpan,
-} from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections, useSeenSections } from '../state/useSections';
 import { useHomes } from '../state/useHomes';
@@ -85,6 +76,7 @@ import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { AssigneePicker } from './AssigneePicker';
 import { ColorLabelSelect } from './ColorLabelSelect';
+import { DayField } from './DayField';
 import { Modal } from './Modal';
 import { PendingGlyph } from './PendingGlyph';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -92,14 +84,6 @@ import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { RemindersEditor } from './RemindersEditor';
 import { SoundPrefField } from './SoundPrefField';
 import { TaskRecurrenceSelector } from './TaskRecurrenceSelector';
-
-/** Day presets offered for the per-task "remind me N days before the deadline"
- *  override. `null` (no override) is the implicit default and uses the global
- *  `tasks.deadlineCountdownDays`. */
-const DEADLINE_REMINDER_PRESETS = [1, 2, 3, 5, 7, 14] as const;
-/** Sentinel value for the "Default (global)" `<option>`; maps to/from `null`.
- *  Zero is safe — "0 days before" is never a real preset. */
-const DEADLINE_REMINDER_DEFAULT = 0;
 
 /**
  * Task create / edit dialog (DESIGN.md section 9.9).
@@ -116,8 +100,7 @@ export interface TaskDialogProps {
    *  from the quick-add dialog's "more details" hand-off. */
   defaultTitle?: string;
   /** An earlier task to fill this one from — the quick-add's hand-off when the
-   *  user picked one of its offers. Everything but the dates travels; see
-   *  `taskPrefillFrom`. Create only. */
+   *  user picked one of its offers. Create only. */
   prefillFrom?: Task | null;
   /** The caller chose `defaultListId` deliberately, so `prefillFrom` must
    *  leave it alone. The quick-add sets it only when its picker was left on
@@ -125,38 +108,9 @@ export interface TaskDialogProps {
   targetPinned?: boolean;
 }
 
-
-interface FormState {
-  title: string;
-  listId: string;
-  /** Section id within `listId`, or '' for ungrouped. Only meaningful
-   *  when the list's adapter declares the `sections` capability. */
-  sectionId: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  effort: TaskEffort;
-  // Two independent date+time slots — replacing the old `deadlineMode`
-  // + single date/time fields. Each pair maps directly onto the
-  // matching wire fields (`scheduled_*` / `deadline_*`); an empty
-  // date string means the slot is unset. Time without date is
-  // impossible in the UI (the time input is disabled when the date
-  // is empty) and would also fail the DB CHECK constraint.
-  scheduledDate: string;
-  scheduledTime: string;
-  scheduledEndTime: string;
-  deadlineDate: string;
-  deadlineTime: string;
-  /** Per-task override for how many days before the deadline the early
-   *  reminder fires. `null` ⇒ use the global `tasks.deadlineCountdownDays`.
-   *  Only meaningful while a deadline date is set. */
-  deadlineReminderDays: number | null;
-  description: string;
-  colorLabel: string | null;
-  recurrence: TaskRecurrenceValue;
-  reminders: Reminder[];
-  /** Users this task is assigned to (DESIGN §9.7). */
-  assignees: TaskUser[];
-}
+/** Whether both say the same of the task. Whom it had in lists it left is no part of that. */
+const saySame = (one: TaskForm, other: TaskForm) =>
+  JSON.stringify({ ...one, left_on: {} }) === JSON.stringify({ ...other, left_on: {} });
 
 export function TaskDialog({
   isOpen,
@@ -168,9 +122,9 @@ export function TaskDialog({
   prefillFrom,
   targetPinned,
 }: TaskDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const announce = useAnnouncer();
-  const fmt = useDateFormat();
   const {
     taskLists,
     selectedTaskListIds,
@@ -194,15 +148,8 @@ export function TaskDialog({
     () => (opened == null || taskId == null ? null : { ...opened, id: taskId }),
     [opened, taskId],
   );
-  // The people the form held on each list it left, in this opening: arrow
-  // keys on the list select change the list at every step, and coming back
-  // to a list must not cost the people picked there, saved or not.
-  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   useEffect(() => {
-    if (!isOpen) {
-      setCreatedTask(null);
-      assigneesLeftOn.current.clear();
-    }
+    if (!isOpen) setCreatedTask(null);
   }, [isOpen]);
   // Shared status actions — one request to the core, which has the family
   // follow, and the SR announce. Used both for the listbox
@@ -211,17 +158,12 @@ export function TaskDialog({
     useTaskStatusActions();
   const setSubtaskPriority = useTaskPriorityAction();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
-  const { addSubtask: addSubtaskTo, save, create, remove } = useTaskActions();
+  const { addSubtask: addSubtaskTo, save, remove } = useTaskActions();
   const { begin, questionDialog } = useQuestions();
 
   const isEdit = task !== null;
-  // Subtask = a task that has a parent. The list dropdown locks
-  // for these; their list always tracks their parent's. The flag
-  // also drives the cascade decision on save below.
-  const isSubtask = task !== null && task.parent_id !== null;
   const descriptionFieldId = useId();
-  const subtaskHintId = useId();
-  const moveLockHintId = useId();
+  const listLockedId = useId();
   const sectionFieldId = useId();
   const sectionUnreadId = useId();
   const assigneeFailureId = useId();
@@ -317,20 +259,16 @@ export function TaskDialog({
       }
     }
   }, [sectionMode]);
-  const initialState = useMemo<FormState>(
+  const initialState = useMemo<TaskForm>(
     () =>
-      buildInitialState(
-        task,
-        home,
-        defaultDate,
-        defaultTitle,
-      ),
+      task ? taskFormOf(task) : newTaskForm(home, { title: defaultTitle, day: defaultDate }),
     [task, home, defaultDate, defaultTitle],
   );
 
-  const [form, setForm] = useState<FormState>(initialState);
+  const [form, setForm] = useState<TaskForm>(initialState);
   const formRef = useRef(form);
   formRef.current = form;
+  const shown = useMemo(() => taskFormShown(form, task, taskLists), [form, task, taskLists]);
   /** Said under the list picker when an accepted offer's list could not be
    *  used — the task twin of the event editor's calendar note. */
   const [prefillListNote, setPrefillListNote] = useState<string | null>(null);
@@ -350,61 +288,15 @@ export function TaskDialog({
    * filling a one-line capture form the user then has to expand anyway.
    */
   const applyTaskPrefill = useCallback(
-    (source: Task, opts: { keepList?: boolean } = {}): string | null => {
-      const fill = taskPrefillFrom(source);
-      // Where it goes: the offer's list, unless it is a subtask (glued to its
-      // parent's list), the caller pinned one, or that list takes no new
-      // tasks — which is then SAID, as for appointments (decision 161).
-      const target = prefillTarget(
-        fill.list_id,
-        taskLists,
-        isSubtask || opts.keepList === true,
-      );
-      setForm((prev) => {
-        const listId = target.kind === 'offer' ? target.id : prev.listId;
-        // A suggestion that moves the form to another list leaves this one:
-        // a return through the list field gives back whom the form held
-        // here then, never an older set.
-        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
-        return {
-          ...prev,
-          title: fill.title,
-          description: fill.description ?? '',
-          priority: fill.priority as FormState['priority'],
-          effort: fill.effort as FormState['effort'],
-          colorLabel: fill.color_label,
-          reminders: fill.reminders as Reminder[],
-          recurrence: recurrenceFromBackend(fill.recurrence),
-          deadlineReminderDays: fill.deadline_reminder_days,
-          // The DAYS stay exactly as they were: what makes this a new task is
-          // when it is due, and that came from wherever the user opened the
-          // editor. The list travels, though — a task called this belongs where
-          // the last one did — unless it is a subtask, which is glued to its
-          // parent's list.
-          // …unless it is a subtask, glued to its parent's list, or the caller
-          // pinned one: the quick-add does that when the user picked a list
-          // there instead of leaving its default.
-          listId,
-        };
-      });
-      const kept = taskLists.find((l) => l.id === formRef.current.listId)?.name;
-      const note =
-        target.kind === 'readOnly'
-          ? kept
-            ? t('dialogs.task.prefillListReadOnlyInto', {
-                list: target.name,
-                target: kept,
-              })
-            : t('dialogs.task.prefillListReadOnly', { list: target.name })
-          : target.kind === 'unknown'
-            ? kept
-              ? t('dialogs.task.prefillListUnknownInto', { target: kept })
-              : t('dialogs.task.prefillListUnknown')
-            : null;
-      setPrefillListNote(note);
-      return note;
+    (source: Task, stays = false): string | null => {
+      const filled = (into: TaskForm) => taskFormFilled(into, source, stays, taskLists);
+      setForm((prev) => filled(prev).form);
+      const { note } = filled(formRef.current);
+      const said = note && say(note, t, language);
+      setPrefillListNote(said);
+      return said;
     },
-    [isSubtask, taskLists, t],
+    [taskLists, t, language],
   );
 
   const acceptTitleSuggestion = useCallback(
@@ -446,11 +338,6 @@ export function TaskDialog({
   // whole subtasks fieldset unmounts (a subtasks:false list whose last child is
   // deleted — then the add-input AND the empty note are both gone).
   const titleInputRef = useRef<HTMLInputElement>(null);
-  // Tracks whether the user changed the Status field by hand. While false, the
-  // sync effect below keeps the field mirroring the live store status (so a
-  // subtask cascade shows up in the dropdown); once true, the field is the
-  // user's and Save treats the status as an explicit change.
-  const statusTouched = useRef(false);
   // Assignee picker data (DESIGN §9.7): the targeted list's member pool
   // + the connected account's own id, loaded per list when open. The pool
   // keeps where its read stands, so a failure is said, not an empty list
@@ -480,10 +367,10 @@ export function TaskDialog({
   newSubtaskTitleRef.current = newSubtaskTitle;
   // The initialState this dialog last reset to — the baseline the pristine
   // check compares against.
-  const appliedInitialRef = useRef<FormState | null>(null);
+  const appliedInitialRef = useRef<TaskForm | null>(null);
   /** The form it replaced, which may still be the one shown (see the twin in
    *  EventDialog). */
-  const replacedFormRef = useRef<FormState | null>(null);
+  const replacedFormRef = useRef<TaskForm | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -494,51 +381,49 @@ export function TaskDialog({
     // in-progress form back to the defaults (status to 'open', edits gone)
     // with no announcement — a screen-reader user saved a task whose fields
     // had been swapped under them. So: adopt a fresh initialState only
-    // while the form is still PRISTINE (byte-identical to the last one we
+    // while the form is still PRISTINE (saying the same as the last one we
     // applied, no staged subtasks, nothing typed in the subtask box). Once
     // the user touched anything, their form wins until the dialog closes.
     const baseline = appliedInitialRef.current;
     const firstHydrate = baseline === null;
     const pristine =
       firstHydrate ||
-      ((formRef.current === baseline ||
-        formRef.current === replacedFormRef.current ||
-        JSON.stringify(formRef.current) === JSON.stringify(baseline)) &&
+      ((formRef.current === replacedFormRef.current || saySame(formRef.current, baseline)) &&
         draftSubtasksRef.current.length === 0 &&
         newSubtaskTitleRef.current === '');
     if (!pristine) return;
-    // A form back on its baseline may still have left other lists in this
-    // opening, so what it held there stays; a reset that moves it to
-    // another list leaves this one, like the list field.
-    if (!firstHydrate && formRef.current.listId !== initialState.listId) {
-      assigneesLeftOn.current.set(formRef.current.listId, formRef.current.assignees);
-    }
     appliedInitialRef.current = initialState;
     replacedFormRef.current = formRef.current;
-    setForm(initialState);
-      // Whatever the prefill put on top of the baseline is gone with it, so
-      // it has to be allowed to land again. Without this the prefill latched
-      // itself off after its first run and a SECOND reset simply won.
-      //
-      // That second reset is not hypothetical: React's StrictMode double-
-      // invokes passive effects on every mount in dev, and the two effects
-      // run in the same commit. Pass one: the reset takes its `firstHydrate`
-      // shortcut and queues `setForm(initialState)`; the prefill then queues
-      // its own updater on top. Nothing has RENDERED yet, so in pass two
-      // `formRef.current` is still the seed object — the pristine test passes
-      // by identity — and the reset queues `setForm(initialState)` a third
-      // time, now AFTER the prefill's updater. React drains the queue in
-      // order and the baseline wins. Only the title survived, because that
-      // one rides `defaultTitle` into the baseline rather than through here.
-      //
-      // Declaration order alone cannot fix that: it orders the two effects
-      // within ONE pass, and this is the same effect running twice. Nor is it
-      // only StrictMode: a release build re-runs the reset alone, before the
-      // prefill's update has rendered, so the prefill has to run again after
-      // it (`baselineResets`).
-      prefillApplied.current = null;
+    // A form back on its baseline may still have left other lists in this
+    // opening, so whom it had there stays; and a reset that moves it to
+    // another list leaves this one, like the list field.
+    setForm((prev) => {
+      if (firstHydrate) return initialState;
+      const { left_on } = taskFormWith(prev, { set: 'list', to: initialState.list_id });
+      return { ...initialState, left_on };
+    });
+    // Whatever the prefill put on top of the baseline is gone with it, so
+    // it has to be allowed to land again. Without this the prefill latched
+    // itself off after its first run and a SECOND reset simply won.
+    //
+    // That second reset is not hypothetical: React's StrictMode double-
+    // invokes passive effects on every mount in dev, and the two effects
+    // run in the same commit. Pass one: the reset takes its `firstHydrate`
+    // shortcut and queues `setForm(initialState)`; the prefill then queues
+    // its own updater on top. Nothing has RENDERED yet, so in pass two
+    // `formRef.current` is still the seed object — the pristine test passes
+    // by identity — and the reset queues `setForm(initialState)` a third
+    // time, now AFTER the prefill's updater. React drains the queue in
+    // order and the baseline wins. Only the title survived, because that
+    // one rides `defaultTitle` into the baseline rather than through here.
+    //
+    // Declaration order alone cannot fix that: it orders the two effects
+    // within ONE pass, and this is the same effect running twice. Nor is it
+    // only StrictMode: a release build re-runs the reset alone, before the
+    // prefill's update has rendered, so the prefill has to run again after
+    // it (`baselineResets`).
+    prefillApplied.current = null;
     setBaselineResets((count) => count + 1);
-    statusTouched.current = false;
     setError(null);
     // Only on the first hydrate, as in EventDialog: a later pristine reset
     // re-derives the same form, and a refusal that left it unchanged would
@@ -572,7 +457,7 @@ export function TaskDialog({
     if (taskLists.length === 0) return;
     if (prefillApplied.current === prefillFrom.id) return;
     prefillApplied.current = prefillFrom.id;
-    const note = applyTaskPrefill(prefillFrom, { keepList: targetPinned === true });
+    const note = applyTaskPrefill(prefillFrom, targetPinned === true);
     // The fill and the refusal as one sentence, once per opening — see the
     // twin in EventDialog.
     if (note && prefillAnnounced.current !== prefillFrom.id) {
@@ -599,71 +484,23 @@ export function TaskDialog({
     ? tasks.find((tt) => tt.id === task.id)?.status
     : undefined;
   useEffect(() => {
-    if (liveStatus === undefined || statusTouched.current) return;
-    setForm((f) => (f.status === liveStatus ? f : { ...f, status: liveStatus }));
+    if (liveStatus === undefined) return;
+    setForm((f) =>
+      f.status_chosen || f.status === liveStatus ? f : { ...f, status: liveStatus },
+    );
   }, [liveStatus]);
 
-  // Section assignment (TASKS-11): the list the form currently targets
-  // drives which sections are offered and whether the picker shows at
-  // all. Cross-list moves are gated on the *source* list's
-  // move_between_projects (Todoist locks it).
-  const listForSections = taskLists.find((l) => l.id === form.listId);
-  // Google Tasks and Exchange keep whole days: the write goes
-  // through, the server drops the time, and the next refresh returns a task
-  // with no time and no error. Ask the adapter rather than offering a control
-  // whose value cannot survive.
-  const timeOfDayStorable = canSetTaskTime(listForSections);
-  // The block's end. Rarer than a time — only the local store, CalDAV, Vikunja
-  // and Todoist keep one — and meaningless without a start, so it appears only
-  // once the day has a time on it.
-  const spanStorable = canSetTaskSpan(listForSections);
-  const sourceList = task
-    ? taskLists.find((l) => l.id === task.list_id)
-    : undefined;
-  // Create mode: does the target list support subtasks? (Edit mode uses
-  // `supportsSubtasks`, keyed off the existing task's list.) Defaults to
-  // the cal-core-native "subtasks: true" when capabilities are absent.
-  const createSupportsSubtasks = useMemo(
-    () =>
-      task ? false : (listForSections?.task_capabilities?.subtasks ?? true),
-    [task, listForSections],
-  );
-  // Whether the list the form points at can hold the drafts still staged —
-  // in create mode, and in the edit of a task this editor created.
-  const draftsFit = listForSections?.task_capabilities?.subtasks ?? true;
-  const sectionsEnabled = canAssignSection(listForSections);
-  // How many people the TARGET list's source can hold on one task. Gates the
-  // picker entirely (`none`) and, above that, whether it offers more than one
-  // — a source that keeps a single assignee must not be asked for two, or the
-  // second is dropped on write with the save still reporting success.
-  const assignmentMode = taskAssignmentMode(listForSections);
-  // A list that holds ONE assignee has to trim the form, not just the
-  // picker: the form would otherwise still carry both, the save would
-  // send both, and the adapter would drop one without saying so. Keyed on the
-  // mode alone — the only thing that can make an existing selection too big.
-  useEffect(() => {
-    if (assignmentMode !== 'single') return;
-    setForm((prev) => {
-      const trimmed = clampAssignees(assignmentMode, prev.assignees);
-      return trimmed.length === prev.assignees.length
-        ? prev
-        : { ...prev, assignees: trimmed };
-    });
-  }, [assignmentMode]);
-  const canMoveLists = canMoveTaskBetweenLists(sourceList);
-  // Lock the list picker when editing a task whose source adapter
-  // can't reparent tasks (Todoist). Creation is unaffected — you can
-  // always pick the list for a brand-new task.
-  const moveLocked = isEdit && !canMoveLists;
-  const listed = useListedSections(isOpen && sectionsEnabled ? form.listId : null).value;
+  // Which sections are offered is the list's that the form is on now.
+  const listForSections = taskLists.find((l) => l.id === form.list_id);
+  const listed = useListedSections(isOpen && shown.sections ? form.list_id : null).value;
   // Of a list that could not be read the ones written here, so the picker
   // says where the task is filed.
   const sectionsForList = useMemo(() => listed?.sections ?? [], [listed]);
   const unread = sectionsUnread(listed, t);
   // The edited task's own section where its list, as it is kept, does not have it:
   // offered by id alone, since its name is not known.
-  const ownSection = task?.list_id === form.listId ? (task.section_id ?? null) : null;
-  const seenSections = useSeenSections(form.listId, listed);
+  const ownSection = task?.list_id === form.list_id ? (task.section_id ?? null) : null;
+  const seenSections = useSeenSections(form.list_id, listed);
   const ownSectionUnread =
     ownSection !== null &&
     !seenSections.has(ownSection) &&
@@ -672,41 +509,29 @@ export function TaskDialog({
       : null;
   // The section picked is one whose name is known: only that one can be
   // renamed or deleted here.
-  const sectionKnown = sectionsForList.some((s) => s.id === form.sectionId);
-  // The day presets for the per-task early-reminder override, plus the
-  // current value spliced in (sorted) when it's a non-null override that
-  // isn't one of the presets — e.g. a `10` synced from another device. Keeps
-  // the <select> from silently showing the wrong option for a value the user
-  // never picked here but that does round-trip on save.
-  const deadlineReminderChoices = useMemo(() => {
-    const set = new Set<number>(DEADLINE_REMINDER_PRESETS);
-    if (form.deadlineReminderDays != null) {
-      set.add(form.deadlineReminderDays);
-    }
-    return [...set].sort((a, b) => a - b);
-  }, [form.deadlineReminderDays]);
-  const sectionsManageable = sectionsEnabled && canEditSections(listForSections);
+  const sectionKnown = sectionsForList.some((s) => s.id === form.section_id);
+  const sectionsManageable = shown.sections && canEditSections(listForSections);
 
   // Load the assignee pool + "me" identity for the targeted list. Empty
   // for local lists / providers without sharing — whose lists hold no
   // assignees, so the field is hidden there anyway. A failed read is kept
   // as such: the field says why, instead of disappearing.
   useEffect(() => {
-    if (!isOpen || !form.listId) {
+    if (!isOpen || !form.list_id) {
       setPool({ status: 'ready', members: [] });
       setCurrentUserId(null);
       return;
     }
     let cancelled = false;
     setPool({ status: 'loading' });
-    void taskListMembers(form.listId)
+    void taskListMembers(form.list_id)
       .then((m) => {
         if (!cancelled) setPool({ status: 'ready', members: m });
       })
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void currentUserForOpened(form.listId)
+    void currentUserForOpened(form.list_id)
       .then((u) => {
         if (!cancelled) setCurrentUserId(u?.id ?? null);
       })
@@ -716,8 +541,8 @@ export function TaskDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, form.listId, poolRead]);
-  const assignees = assigneeField(assignmentMode, pool);
+  }, [isOpen, form.list_id, poolRead]);
+  const assignees = assigneeField(shown.assignment, pool);
   // Each state of the field is its own element, so a change of state removes
   // the one that had focus: "Try again" unmounts the moment it is pressed, and
   // the loading note does when the people arrive. Focus then fell to the page,
@@ -743,10 +568,10 @@ export function TaskDialog({
 
   // One of another list, or that is not in its list any more, is no place.
   useEffect(() => {
-    if (isSectionGone(listed, form.sectionId, { own: ownSection, seen: seenSections })) {
-      setForm((prev) => ({ ...prev, sectionId: '' }));
+    if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
+      setForm((prev) => ({ ...prev, section_id: null }));
     }
-  }, [form.sectionId, listed, ownSection, seenSections]);
+  }, [form.section_id, listed, ownSection, seenSections]);
 
   // ── Section management ──────────────────────────────────────────────
   // `sectionMode` reveals an inline name input for create / rename; the
@@ -770,14 +595,14 @@ export function TaskDialog({
     setSectionMode(null);
     setSectionDraft('');
     setSectionError(null);
-  }, [isOpen, form.listId]);
+  }, [isOpen, form.list_id]);
 
   const { saveSection, removeSection } = useContainerActions();
   const submitSection = useCallback(async () => {
     if (sectionBusy) return;
-    const { listId, sectionId } = form;
+    const { list_id, section_id } = form;
     const before =
-      sectionMode === 'rename' ? sectionsForList.find((s) => s.id === sectionId) : undefined;
+      sectionMode === 'rename' ? sectionsForList.find((s) => s.id === section_id) : undefined;
     // Gone meanwhile: there is nothing to rename.
     if (sectionMode === 'rename' && !before) {
       setSectionMode(null);
@@ -786,14 +611,14 @@ export function TaskDialog({
     setSectionBusy(true);
     setSectionError(null);
     const { said, stands, answer } = await saveSection({
-      list_id: listId,
+      list_id,
       before,
       name: sectionDraft,
       colour: sectionColorDraft,
     });
     setSectionBusy(false);
     const saved = answer?.section;
-    if (saved && !before) setForm((prev) => ({ ...prev, sectionId: saved.id }));
+    if (saved && !before) setForm((prev) => ({ ...prev, section_id: saved.id }));
     if (stands === 'whole') announce(said);
     else setSectionError(said);
     // What stands is not made again.
@@ -813,7 +638,7 @@ export function TaskDialog({
   ]);
 
   const deleteCurrentSection = useCallback(async () => {
-    const section = sectionsForList.find((s) => s.id === form.sectionId);
+    const section = sectionsForList.find((s) => s.id === form.section_id);
     if (!section || sectionBusy) return;
     const asker = begin();
     if (asker === null) return;
@@ -832,14 +657,14 @@ export function TaskDialog({
         onClose();
         return;
       }
-      setForm((prev) => ({ ...prev, sectionId: '' }));
+      setForm((prev) => ({ ...prev, section_id: null }));
     }
-    // The delete button unmounts once form.sectionId clears (the manage
+    // The delete button unmounts once form.section_id clears (the manage
     // buttons hide), so land focus on the stable section <select> — which now
     // reads "Kein Abschnitt" — instead of letting it fall to <body>.
     sectionSelectRef.current?.focus({ preventScroll: true });
   }, [
-    form.sectionId,
+    form.section_id,
     sectionBusy,
     sectionsForList,
     begin,
@@ -851,31 +676,21 @@ export function TaskDialog({
   ]);
 
   const update = useCallback(
-    <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    <K extends keyof TaskForm>(key: K, value: TaskForm[K]) => {
       setForm((prev) => ({ ...prev, [key]: value }));
     },
     [],
   );
-
-  // What "not important" means for the task currently in the editor, in the
-  // two-level priority system: the value it carried while the box was
-  // unticked. Unticking restores THAT, so a `low` that came from a provider
-  // is not quietly rewritten to `medium` — both read as normal here, and the
-  // rewrite would only be visible somewhere the user is not looking.
-  const lastNormalPriority = useRef<TaskPriority>('medium');
-  // Re-seed per task. The host keeps this dialog mounted for as long as the
-  // open dialog is A task dialog, so opening a different task can reuse the
-  // component — and a ref that outlived the switch would write the previous
-  // task's priority onto this one. Declared before the tracker below so the
-  // live value wins when both fire in the same commit.
-  useEffect(() => {
-    lastNormalPriority.current = normalPriority(task?.priority);
-  }, [task]);
-  useEffect(() => {
-    if (!isImportantPriority(form.priority)) {
-      lastNormalPriority.current = form.priority;
-    }
-  }, [form.priority]);
+  /** Set a field that takes others along. */
+  const step = useCallback(
+    (change: TaskFormChange) => setForm((prev) => taskFormWith(prev, change)),
+    [],
+  );
+  const updateDay = useCallback(
+    (which: 'planned' | 'deadline', patch: Partial<TaskForm['planned']>) =>
+      setForm((prev) => ({ ...prev, [which]: { ...prev[which], ...patch } })),
+    [],
+  );
 
   // Clear an optional date slot back to unset. A native `<input
   // type="date">` can't be reliably emptied by keyboard / screen
@@ -883,15 +698,10 @@ export function TaskDialog({
   // date and its companion time, then parks focus on the (now empty)
   // date input and announces the change.
   const clearScheduled = useCallback(() => {
-    setForm((prev) => ({
-      ...prev,
-      scheduledDate: '',
-      scheduledTime: '',
-      scheduledEndTime: '',
-    }));
+    step({ set: 'not_planned' });
     scheduledDateRef.current?.focus();
     announce(t('dialogs.task.fields.scheduled.cleared'));
-  }, [announce, t]);
+  }, [step, announce, t]);
   // …and the TIME alone, keeping the day. A task moves from "Tuesday at 14:00"
   // to "some time on Tuesday" often enough that having to clear the whole slot
   // and type the date again was the wrong shape — and a native
@@ -899,31 +709,24 @@ export function TaskDialog({
   // Focus stays on the time field: it is still there, just empty, and it is
   // where the user was.
   const clearScheduledTime = useCallback(() => {
-    setForm((prev) => ({ ...prev, scheduledTime: '', scheduledEndTime: '' }));
+    step({ set: 'time', to: null });
     scheduledTimeRef.current?.focus();
     announce(t('dialogs.task.fields.scheduled.timeCleared'));
-  }, [announce, t]);
+  }, [step, announce, t]);
   const clearDeadline = useCallback(() => {
-    // Drop the per-task reminder override alongside the date+time — the
-    // override is meaningless without a deadline (mirrors deadlineTime).
-    setForm((prev) => ({
-      ...prev,
-      deadlineDate: '',
-      deadlineTime: '',
-      deadlineReminderDays: null,
-    }));
+    step({ set: 'no_deadline' });
     deadlineDateRef.current?.focus();
     announce(t('dialogs.task.fields.deadline.cleared'));
-  }, [announce, t]);
+  }, [step, announce, t]);
 
   const clearDeadlineTime = useCallback(() => {
     // The deadline's reminder override counts in DAYS before the deadline, so
     // it still means something without a time of day — unlike the date, which
     // it cannot survive.
-    setForm((prev) => ({ ...prev, deadlineTime: '' }));
+    updateDay('deadline', { time: null });
     deadlineTimeRef.current?.focus();
     announce(t('dialogs.task.fields.deadline.timeCleared'));
-  }, [announce, t]);
+  }, [updateDay, announce, t]);
 
   // Subtask mutations apply immediately (not staged with the parent
   // form's Save) so the user can check things off without losing
@@ -1150,82 +953,10 @@ export function TaskDialog({
       e.preventDefault();
       if (submitting) return;
       setError(null);
-
-      const trimmedTitle = form.title.trim();
-      if (!trimmedTitle) {
-        setError(t('dialogs.task.titleRequired'));
-        return;
-      }
-      if (!form.listId) {
-        setError(t('dialogs.task.listRequired'));
-        return;
-      }
-      // Don't silently drop staged subtasks: if the user switched the list
-      // to one that can't hold subtasks while drafts are pending — creating
-      // a task, or editing one this editor created — block the save so they
-      // remove them or pick another list, rather than creating a parent with
-      // the children lost or made as loose tasks.
-      if (draftSubtasks.length > 0 && !draftsFit) {
-        setError(t('dialogs.task.subtasks.listNoSubtasks'));
-        return;
-      }
-
-      const {
-        scheduled_date,
-        scheduled_time,
-        scheduled_end_time,
-        deadline_date,
-        deadline_time,
-      } = splitDeadline(form);
-
-      const fields = {
-        title: trimmedTitle,
-        // The picker's value: a list change empties it and offers the new
-        // list's sections, so on a move it is one of the target's or none
-        // (Toni, 2026-12-16).
-        section_id: form.sectionId || null,
-        status: form.status,
-        priority: form.priority,
-        effort: form.effort,
-        scheduled_date,
-        scheduled_time,
-        scheduled_end_time,
-        deadline_date,
-        deadline_time,
-        // Per-task reminder override only rides along with a real deadline;
-        // a deadline-less task always falls back to the global countdown.
-        deadline_reminder_days: deadline_date ? form.deadlineReminderDays : null,
-        recurrence: recurrenceToBackend(form.recurrence),
-        description: form.description.trim() || null,
-        color_label: form.colorLabel,
-        reminders: form.reminders,
-        assignees: form.assignees,
-      };
-      // Staged only for a task this editor creates, or created.
-      const newSubtasks = task || createSupportsSubtasks ? draftSubtasks : [];
       const asker = begin();
       if (asker === null) return;
       setSubmitting(true);
-      const told = await (task
-        ? save(
-            {
-              task,
-              edited: { ...task, ...fields, list_id: form.listId },
-              // Not the user's own choice, it follows its subtasks: one of
-              // them may have changed it while the editor was open.
-              status_chosen: statusTouched.current,
-              subtasks: newSubtasks,
-            },
-            asker,
-          )
-        : create(
-            {
-              list_id: form.listId,
-              task: { ...fields, parent_id: null, sound: null },
-              subtasks: newSubtasks,
-            },
-            asker,
-          ));
+      const told = await save({ form, task, subtasks: draftSubtasks }, asker);
       setSubmitting(false);
       if (told === null) {
         // Not without its times: the way to keep them is another list. A
@@ -1241,36 +972,13 @@ export function TaskDialog({
       // was stored, with what its create derived (a day pinned on start), so
       // saving it changes only what the user changes.
       invalidateData();
-      setForm(
-        buildInitialState(
-          told.task,
-          home,
-          defaultDate,
-          defaultTitle,
-        ),
-      );
-      statusTouched.current = false;
+      const created = taskFormOf(told.task);
+      setForm(({ left_on }) => ({ ...created, left_on }));
       setCreatedTask(told.task);
       setDraftSubtasks(told.toCreate);
       setError(told.said);
     },
-    [
-      form,
-      submitting,
-      task,
-      t,
-      draftSubtasks,
-      createSupportsSubtasks,
-      draftsFit,
-      begin,
-      save,
-      create,
-      finish,
-      invalidateData,
-      home,
-      defaultDate,
-      defaultTitle,
-    ],
+    [form, submitting, task, draftSubtasks, begin, save, finish, invalidateData],
   );
 
   const onDelete = useCallback(async () => {
@@ -1318,38 +1026,15 @@ export function TaskDialog({
           <span className="form__label">{t('dialogs.task.fields.list')}</span>
           <select
             ref={listSelectRef}
-            value={form.listId}
+            value={form.list_id}
             onChange={(e) => {
               // The user has answered the question the note asked.
               setPrefillListNote(null);
-              assigneesLeftOn.current.set(form.listId, form.assignees);
-              update('listId', e.target.value);
-              // A section belongs to its list: the one picked here never
-              // follows to another, even while that list's sections are
-              // still being read, or could not be.
-              update('sectionId', '');
-              // Nor do its people: the picker offers the new list's members
-              // (Toni, 2026-12-16; the phone's `changeList` does the same).
-              // Back on a list it left, the form holds whom it held there.
-              update('assignees', assigneesLeftOn.current.get(e.target.value) ?? []);
+              step({ set: 'list', to: e.target.value });
             }}
             required
-            // Subtasks must live in the same list as their parent
-            // — moving a subtask alone would split a logical
-            // unit. The "move/copy with parent" path is the only
-            // way to relocate a subtask; the disabled dropdown is
-            // accompanied by a hint below so the rule is visible.
-            // The picker is also locked when editing a task whose
-            // source adapter can't move tasks between projects
-            // (Todoist) — see canMoveTaskBetweenLists.
-            disabled={isSubtask || moveLocked}
-            aria-describedby={
-              isSubtask
-                ? subtaskHintId
-                : moveLocked
-                  ? moveLockHintId
-                  : undefined
-            }
+            disabled={shown.list_locked !== null}
+            aria-describedby={shown.list_locked ? listLockedId : undefined}
           >
             <option value="" disabled>
               {t('dialogs.task.pickList')}
@@ -1359,8 +1044,8 @@ export function TaskDialog({
                 editor's calendar filter): a read-only list rejects writes, and
                 a deselected list is a confusing target. The task being edited
                 might itself live on such a list — `currentId` keeps it so the
-                picker still matches `form.listId`. */}
-            {homes.offered(form.listId).map((list) => (
+                picker still matches `form.list_id`. */}
+            {homes.offered(form.list_id).map((list) => (
               <option key={list.id} value={list.id}>
                 {list.name}
               </option>
@@ -1369,14 +1054,9 @@ export function TaskDialog({
           {prefillListNote && (
             <span className="form__hint">{prefillListNote}</span>
           )}
-          {isSubtask && (
-            <p id={subtaskHintId} className="form__hint">
-              {t('dialogs.task.subtaskListLocked')}
-            </p>
-          )}
-          {!isSubtask && moveLocked && (
-            <p id={moveLockHintId} className="form__hint">
-              {t('dialogs.task.listMoveLocked')}
+          {shown.list_locked && (
+            <p id={listLockedId} className="form__hint">
+              {say(shown.list_locked, t)}
             </p>
           )}
         </label>
@@ -1409,9 +1089,9 @@ export function TaskDialog({
             {assignees === 'picker' && pool.status === 'ready' && (
               <AssigneePicker
                 members={pool.members}
-                value={form.assignees}
+                value={shown.assignees}
                 currentUserId={currentUserId}
-                mode={assignmentMode}
+                mode={shown.assignment}
                 onChange={(next) => update('assignees', next)}
                 labelledBy={assigneeLabelId}
               />
@@ -1446,7 +1126,7 @@ export function TaskDialog({
           </div>
         )}
 
-        {sectionsEnabled && (
+        {shown.sections && (
           <div className="form__field">
             <label className="form__label" htmlFor={sectionFieldId}>
               {t('dialogs.task.fields.section')}
@@ -1455,8 +1135,8 @@ export function TaskDialog({
               <select
                 id={sectionFieldId}
                 ref={sectionSelectRef}
-                value={form.sectionId}
-                onChange={(e) => update('sectionId', e.target.value)}
+                value={form.section_id ?? ''}
+                onChange={(e) => update('section_id', e.target.value || null)}
                 disabled={sectionMode !== null}
                 aria-describedby={unread ? sectionUnreadId : undefined}
               >
@@ -1489,14 +1169,14 @@ export function TaskDialog({
                   >
                     {t('dialogs.task.section.add')}
                   </button>
-                  {form.sectionId && sectionKnown && (
+                  {form.section_id && sectionKnown && (
                     <>
                       <button
                         type="button"
                         className="section-field__button"
                         onClick={() => {
                           const cur = sectionsForList.find(
-                            (s) => s.id === form.sectionId,
+                            (s) => s.id === form.section_id,
                           );
                           setSectionDraft(cur?.name ?? '');
                           setSectionColorDraft(cur?.color_label ?? null);
@@ -1602,10 +1282,7 @@ export function TaskDialog({
             </span>
             <select
               value={form.status}
-              onChange={(e) => {
-                statusTouched.current = true;
-                update('status', e.target.value as TaskStatus);
-              }}
+              onChange={(e) => step({ set: 'status', to: e.target.value as TaskStatus })}
             >
               <option value="open">{t('dialogs.task.status.open')}</option>
               <option value="in_progress">
@@ -1629,12 +1306,7 @@ export function TaskDialog({
               <input
                 type="checkbox"
                 checked={isImportantPriority(form.priority)}
-                onChange={(e) =>
-                  update(
-                    'priority',
-                    e.target.checked ? 'high' : lastNormalPriority.current,
-                  )
-                }
+                onChange={(e) => step({ set: 'important', to: e.target.checked })}
               />
               <span>{t('dialogs.task.fields.important')}</span>
             </label>
@@ -1646,7 +1318,7 @@ export function TaskDialog({
               <select
                 value={form.priority}
                 onChange={(e) =>
-                  update('priority', e.target.value as TaskPriority)
+                  step({ set: 'priority', to: e.target.value as TaskPriority })
                 }
               >
                 <option value="low">{t('dialogs.task.priority.low')}</option>
@@ -1681,22 +1353,18 @@ export function TaskDialog({
             recorded as done. Mirrors the providers' completion timestamp
             (set locally on check-off, read back from the server on sync).
             Hidden once the user flips the status away from completed. */}
-        {form.status === 'completed' && task?.completed_at && (
+        {shown.completed && (
           <p className="form__hint task-dialog__completed-at">
-            {t('dialogs.task.fields.completedAt', {
-              date: fmt.format(new Date(task.completed_at), 'PPPp'),
-            })}
+            {say(shown.completed, t, language)}
           </p>
         )}
 
         {/* Two independent date+time blocks. Either or both can be
             unset (empty date input). The time input next to each
-            date is disabled when the date is empty — a time without
-            a day is meaningless and would fail the DB CHECK
-            constraint anyway. Clearing the date doesn't clear the
-            time field's local string; the save path discards it when
-            the date is empty, and restoring the date brings the
-            previously-typed time back. */}
+            date is disabled when the date is empty: a time without
+            a day means nothing. Clearing the date leaves the time
+            standing; it is not saved without a day, and is there
+            again once the day is. */}
         <fieldset className="form__fieldset">
           <legend className="form__label">
             {t('dialogs.task.fields.scheduled.legend')}
@@ -1709,14 +1377,13 @@ export function TaskDialog({
               <span className="form__label">
                 {t('dialogs.task.fields.scheduled.date')}
               </span>
-              <input
+              <DayField
                 ref={scheduledDateRef}
-                type="date"
-                value={form.scheduledDate}
-                onChange={(e) => update('scheduledDate', e.target.value)}
+                value={form.planned.day}
+                onChange={(day) => updateDay('planned', { day })}
               />
             </label>
-            {timeOfDayStorable && (
+            {shown.times && (
               <label className="form__field">
                 <span className="form__label">
                   {t('dialogs.task.fields.scheduled.time')}
@@ -1724,45 +1391,34 @@ export function TaskDialog({
                 <input
                   ref={scheduledTimeRef}
                   type="time"
-                  value={form.scheduledTime}
-                  step={timeInputStep(form.scheduledTime, timeStepMinutes)}
-                  onChange={(e) => {
-                    // Emptying the field by hand has to clear the end too, or a
-                    // stale one waits in the form and reappears the moment a
-                    // new time is typed — applied, unannounced, never
-                    // re-entered.
-                    const value = e.target.value;
-                    setForm((prev) => ({
-                      ...prev,
-                      scheduledTime: value,
-                      scheduledEndTime: value === '' ? '' : prev.scheduledEndTime,
-                    }));
-                  }}
-                  disabled={!form.scheduledDate}
-                  aria-disabled={!form.scheduledDate || undefined}
+                  value={form.planned.time ?? ''}
+                  step={timeInputStep(form.planned.time ?? '', timeStepMinutes)}
+                  onChange={(e) => step({ set: 'time', to: e.target.value || null })}
+                  disabled={!form.planned.day}
+                  aria-disabled={!form.planned.day || undefined}
                 />
               </label>
             )}
           </div>
-          {spanStorable && form.scheduledDate !== '' && form.scheduledTime !== '' && (
+          {shown.until && (
             <label className="form__field">
               <span className="form__label">
                 {t('dialogs.task.fields.scheduled.endTime')}
               </span>
               <input
                 type="time"
-                value={form.scheduledEndTime}
-                step={timeInputStep(form.scheduledEndTime, timeStepMinutes)}
-                onChange={(e) => update('scheduledEndTime', e.target.value)}
+                value={form.planned.until ?? ''}
+                step={timeInputStep(form.planned.until ?? '', timeStepMinutes)}
+                onChange={(e) => updateDay('planned', { until: e.target.value || null })}
               />
             </label>
           )}
-          {!timeOfDayStorable && (
+          {!shown.times && (
             <p className="form__hint">
               {t('dialogs.task.fields.noTimeOfDay')}
             </p>
           )}
-          {timeOfDayStorable && form.scheduledTime && form.scheduledDate && (
+          {shown.times && form.planned.time && form.planned.day && (
             <button
               type="button"
               className="form__inline-clear"
@@ -1771,7 +1427,7 @@ export function TaskDialog({
               {t('dialogs.task.fields.scheduled.clearTime')}
             </button>
           )}
-          {form.scheduledDate && (
+          {form.planned.day && (
             <button
               type="button"
               className="form__inline-clear"
@@ -1794,14 +1450,13 @@ export function TaskDialog({
               <span className="form__label">
                 {t('dialogs.task.fields.deadline.date')}
               </span>
-              <input
+              <DayField
                 ref={deadlineDateRef}
-                type="date"
-                value={form.deadlineDate}
-                onChange={(e) => update('deadlineDate', e.target.value)}
+                value={form.deadline.day}
+                onChange={(day) => updateDay('deadline', { day })}
               />
             </label>
-            {timeOfDayStorable && (
+            {shown.times && (
               <label className="form__field">
                 <span className="form__label">
                   {t('dialogs.task.fields.deadline.time')}
@@ -1809,16 +1464,16 @@ export function TaskDialog({
                 <input
                   ref={deadlineTimeRef}
                   type="time"
-                  value={form.deadlineTime}
-                  step={timeInputStep(form.deadlineTime, timeStepMinutes)}
-                  onChange={(e) => update('deadlineTime', e.target.value)}
-                  disabled={!form.deadlineDate}
-                  aria-disabled={!form.deadlineDate || undefined}
+                  value={form.deadline.time ?? ''}
+                  step={timeInputStep(form.deadline.time ?? '', timeStepMinutes)}
+                  onChange={(e) => updateDay('deadline', { time: e.target.value || null })}
+                  disabled={!form.deadline.day}
+                  aria-disabled={!form.deadline.day || undefined}
                 />
               </label>
             )}
           </div>
-          {timeOfDayStorable && form.deadlineTime && form.deadlineDate && (
+          {shown.times && form.deadline.time && form.deadline.day && (
             <button
               type="button"
               className="form__inline-clear"
@@ -1827,40 +1482,34 @@ export function TaskDialog({
               {t('dialogs.task.fields.deadline.clearTime')}
             </button>
           )}
-          {form.deadlineDate && (
+          {shown.reminder_days.length > 0 && (
             <label className="form__field">
               <span className="form__label">
                 {t('dialogs.task.fields.deadlineReminder.label')}
               </span>
               <select
-                value={form.deadlineReminderDays ?? DEADLINE_REMINDER_DEFAULT}
-                onChange={(e) => {
-                  const raw = Number(e.target.value);
+                value={form.deadline_reminder_days ?? ''}
+                onChange={(e) =>
                   update(
-                    'deadlineReminderDays',
-                    raw === DEADLINE_REMINDER_DEFAULT ? null : raw,
-                  );
-                }}
+                    'deadline_reminder_days',
+                    e.target.value === '' ? null : Number(e.target.value),
+                  )
+                }
               >
-                <option value={DEADLINE_REMINDER_DEFAULT}>
-                  {t('dialogs.task.fields.deadlineReminder.default')}
-                </option>
-                {deadlineReminderChoices.map((days) => (
-                  <option key={days} value={days}>
-                    {t('dialogs.task.fields.deadlineReminder.option', {
-                      count: days,
-                    })}
+                {shown.reminder_days.map(({ days, label }) => (
+                  <option key={days} value={days ?? ''}>
+                    {say(label, t)}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          {form.deadlineDate && (
+          {shown.reminder_days.length > 0 && (
             <p className="form__hint">
               {t('dialogs.task.fields.deadlineReminder.hint')}
             </p>
           )}
-          {form.deadlineDate && (
+          {form.deadline.day && (
             <button
               type="button"
               className="form__inline-clear"
@@ -1892,17 +1541,13 @@ export function TaskDialog({
         </div>
         <DescriptionLinks text={form.description} />
 
-        {/* Hide the recurrence editor entirely for providers that can't
-            store a recurrence at all (Google Tasks, Todoist) — offering it
-            would just drop the rule silently on save. Providers that DO
-            support it (local, CalDAV, Exchange, Vikunja) show it, with the
-            finer `recurrence` caps greying out individual unsupported
-            shapes. */}
-        {canRecur(listForSections) && (
+        {shown.repeat && (
           <TaskRecurrenceSelector
-            value={form.recurrence}
-            onChange={(recurrence) => update('recurrence', recurrence)}
-            capabilities={listForSections?.task_capabilities?.recurrence}
+            value={form.repeat}
+            shown={shown.repeat}
+            onChange={(repeat) => update('repeat', repeat)}
+            onFrequency={(to) => setForm((prev) => taskFormRepeating(prev, to, taskLists))}
+            onStep={step}
           />
         )}
 
@@ -1924,8 +1569,8 @@ export function TaskDialog({
             {t('dialogs.task.fields.colorLabel')}
           </span>
           <ColorLabelSelect
-            value={form.colorLabel}
-            onChange={(next) => update('colorLabel', next)}
+            value={form.color_label}
+            onChange={(next) => update('color_label', next)}
             labels={colorLabels}
             noneLabel={t('dialogs.task.noColorLabel')}
           />
@@ -2077,7 +1722,7 @@ export function TaskDialog({
 
         {(isEdit
           ? draftSubtasks.length > 0
-          : createSupportsSubtasks || draftSubtasks.length > 0) && (
+          : shown.subtasks || draftSubtasks.length > 0) && (
           <fieldset className="form__field form__field--subtasks">
             <legend className="form__label">
               {isEdit
@@ -2123,7 +1768,7 @@ export function TaskDialog({
                 ))}
               </ul>
             )}
-            {!draftsFit ? (
+            {!shown.subtasks ? (
               // List was switched to one that can't hold subtasks while
               // drafts are still staged — warn instead of dropping them.
               <p className="form__hint form__hint--warning">
@@ -2206,100 +1851,3 @@ export function TaskDialog({
     </>
   );
 }
-
-function buildInitialState(
-  task: Task | null,
-  newInList: string,
-  defaultDate: string | undefined,
-  defaultTitle: string | undefined,
-): FormState {
-  if (task) {
-    // Direct field-by-field mapping. Each slot is independently
-    // optional — a task may have schedule only, deadline only, both
-    // (Plan + Soft-Deadline), or neither (backlog).
-    return {
-      title: task.title,
-      listId: task.list_id,
-      sectionId: task.section_id ?? '',
-      status: task.status,
-      priority: task.priority,
-      effort: task.effort,
-      scheduledDate: task.scheduled_date ?? '',
-      scheduledTime: task.scheduled_time?.slice(0, 5) ?? '',
-      scheduledEndTime: task.scheduled_end_time?.slice(0, 5) ?? '',
-      deadlineDate: task.deadline_date ?? '',
-      deadlineTime: task.deadline_time?.slice(0, 5) ?? '',
-      deadlineReminderDays: task.deadline_reminder_days,
-      description: task.description ?? '',
-      colorLabel: task.color_label ?? null,
-      recurrence: recurrenceFromBackend(task.recurrence),
-      reminders: task.reminders ?? [],
-      assignees: task.assignees ?? [],
-    };
-  }
-  // When the caller anchored us on a day, default to a scheduled
-  // task on that day. When unset, the task starts dateless (backlog).
-  const anchored = defaultDate ? defaultDate.slice(0, 10) : '';
-  return {
-    title: defaultTitle ?? '',
-    listId: newInList,
-    sectionId: '',
-    status: 'open',
-    priority: 'medium',
-    effort: 'medium',
-    scheduledDate: anchored,
-    scheduledTime: '',
-    scheduledEndTime: '',
-    deadlineDate: '',
-    deadlineTime: '',
-    deadlineReminderDays: null,
-    description: '',
-    colorLabel: null,
-    recurrence: { ...TASK_RECURRENCE_DEFAULT },
-    reminders: [],
-    assignees: [],
-  };
-}
-
-interface DeadlineFields {
-  scheduled_date: string | null;
-  scheduled_time: string | null;
-  scheduled_end_time: string | null;
-  deadline_date: string | null;
-  deadline_time: string | null;
-}
-
-/**
- * Project the form's two date+time pairs onto the wire shape. Both
- * slots are independent: each is "set" only if the date is non-empty.
- * Time without a date silently drops — the UI prevents this, but the
- * helper stays defensive.
- *
- * Time values come in as `HH:MM`; the wire uses `HH:MM:SS`.
- */
-function splitDeadline(form: FormState): DeadlineFields {
-  const scheduledDate = form.scheduledDate || null;
-  const scheduledTime =
-    scheduledDate && form.scheduledTime
-      ? `${form.scheduledTime}:00`
-      : null;
-  // A block that ends before it starts is not one. The store drops it too, but
-  // saying so here keeps the dialog and the row in agreement.
-  const scheduledEndTime =
-    scheduledTime && form.scheduledEndTime > form.scheduledTime
-      ? `${form.scheduledEndTime}:00`
-      : null;
-  const deadlineDate = form.deadlineDate || null;
-  const deadlineTime =
-    deadlineDate && form.deadlineTime
-      ? `${form.deadlineTime}:00`
-      : null;
-  return {
-    scheduled_date: scheduledDate,
-    scheduled_time: scheduledTime,
-    scheduled_end_time: scheduledEndTime,
-    deadline_date: deadlineDate,
-    deadline_time: deadlineTime,
-  };
-}
-

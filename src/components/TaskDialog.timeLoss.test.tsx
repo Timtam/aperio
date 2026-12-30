@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
-import type { Task, TaskList } from '../api/types';
+import type { TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
+import { aTask } from '../testing/items';
 import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
@@ -60,29 +61,14 @@ vi.mock('../state/useTitleSuggestions', async () => {
 });
 
 /** A task at 10:00 on a day, in the list that keeps times. */
-const TASK = {
-  id: 'task-1',
+const TASK = aTask({
   list_id: 'L1',
   title: 'Arzt anrufen',
-  description: null,
-  status: 'open',
-  priority: 'medium',
-  effort: 'medium',
-  assignees: [],
-  reminders: [],
-  parent_id: null,
-  section_id: null,
-  color_label: null,
-  recurrence: null,
-  deadline_reminder_days: null,
   scheduled_date: '2026-12-14',
   scheduled_time: '10:00:00',
-  scheduled_end_time: null,
-  deadline_date: null,
-  deadline_time: null,
-} as unknown as Task;
+});
 
-const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ edit }) => edit);
+const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ save }) => save);
 
 async function openInDaysList() {
   render(
@@ -130,7 +116,8 @@ describe('TaskDialog → a save the core asks about', () => {
     fireEvent.click(within(question).getByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(landed).not.toHaveBeenCalled();
-    const [{ task, edited }] = saves();
-    expect([task.id, edited.list_id, edited.scheduled_time]).toEqual(['task-1', 'L2', '10:00:00']);
+    // The time goes along: the core says what becomes of it.
+    const [{ task, form }] = saves();
+    expect([task?.id, form.list_id, form.planned.time]).toEqual(['task-1', 'L2', '10:00']);
   });
 });

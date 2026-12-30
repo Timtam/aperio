@@ -3008,10 +3008,11 @@
           "until": "Bis Datum"
         },
         "untilLabel": "Ende-Datum",
+        "untilRequired": "Bitte wähle, an welchem Tag die Wiederholung endet, oder stelle das Ende auf „Nie“.",
         "countLabel": "Anzahl Vorkommen",
         "dayOfMonthLabel": "Tag im Monat",
         "dayOfMonthPlaceholder": "Automatisch",
-        "dayOfMonthHint": "Leer = es wird der Erledigungstag verwendet. Werte über den Monatsende hinaus werden gekappt (z. B. 31 → Februar-Ende).",
+        "dayOfMonthHint": "Leer = es wird der Erledigungstag verwendet. Werte über das Monatsende hinaus werden gekappt (z. B. 31 → Februar-Ende).",
         "unsupportedHint": "Vom Konto dieser Aufgabe nicht unterstützt.",
         "placementLabel": "Nächste Instanz",
         "placement": {

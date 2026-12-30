@@ -90,6 +90,7 @@ describe('relativeAmount — what a typed amount counts as', () => {
     expect(relativeAmount(0.5)).toBe(1);
     expect(relativeAmount(0.15)).toBe(1);
     expect(relativeAmount(15.7)).toBe(15);
+    expect(relativeAmount(1e20)).toBe(9999);
   });
 
   it('takes 1 for nothing, zero, below zero and what is no number', () => {

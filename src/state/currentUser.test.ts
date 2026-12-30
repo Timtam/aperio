@@ -119,7 +119,7 @@ describe('a view’s map of your own person', () => {
 describe('the task editors', () => {
   // G14: what you open asks. Neither editor's source may read the views' memo.
   it.each([
-    ['desktop', 'src/components/TaskDialog.tsx', /currentUserForOpened\(form\.listId\)/],
+    ['desktop', 'src/components/TaskDialog.tsx', /currentUserForOpened\(form\.list_id\)/],
     ['phone', 'mobile/src/screens/TaskEditorModal.tsx', /currentUserForOpened\(list\)/],
   ])('ask as the user’s own act on the %s', (_, path, asks) => {
     const editor = readFileSync(path, 'utf8');

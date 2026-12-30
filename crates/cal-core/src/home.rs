@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::message::{key, Message};
+
 /// One that is listed.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -40,6 +42,67 @@ pub fn home_for_new(
         .or_else(|| writable().find(|home| home.shown))
         .or_else(|| writable().next())
         .map(|home| home.id.clone())
+}
+
+/// One by its name.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct NamedHome {
+    pub id: String,
+    pub name: String,
+    pub read_only: bool,
+}
+
+/// Where a new item goes that an earlier one is filled into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilledGoes<'a> {
+    /// To where the earlier one is.
+    There,
+    /// It stays where it is: you put it there.
+    Stays,
+    /// It stays, because the home of this name takes nothing new.
+    ReadOnly(&'a str),
+    /// It stays, because nobody knows the home of the earlier one here.
+    Unknown,
+}
+
+impl<'a> FilledGoes<'a> {
+    pub(crate) fn of(earlier_in: &str, homes: &'a [NamedHome], stays: bool) -> Self {
+        if stays {
+            return Self::Stays;
+        }
+        match homes.iter().find(|home| home.id == earlier_in) {
+            Some(home) if home.read_only => Self::ReadOnly(&home.name),
+            Some(_) => Self::There,
+            None => Self::Unknown,
+        }
+    }
+
+    /// Why it does not go to where the earlier one is, as `sentences` has it, where a home is
+    /// called `home`. `goes_to` is its own.
+    pub(crate) fn note(
+        self,
+        sentences: &str,
+        home: &str,
+        goes_to: &str,
+        homes: &[NamedHome],
+    ) -> Option<Message> {
+        let (why, refuses) = match self {
+            Self::There | Self::Stays => return None,
+            Self::ReadOnly(name) => ("ReadOnly", Some(name)),
+            Self::Unknown => ("Unknown", None),
+        };
+        let own = homes.iter().find(|home| home.id == goes_to);
+        let into = own.map_or("", |_| "Into");
+        let mut said = key(format!("{sentences}{why}{into}"));
+        if let Some(name) = refuses {
+            said = said.with(home, name);
+        }
+        if let Some(own) = own {
+            said = said.with("target", own.name.as_str());
+        }
+        Some(said.into())
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +162,30 @@ mod tests {
             Some("old")
         );
         assert_eq!(home_for_new(&hidden[..1], true, None, None), None);
+    }
+
+    #[test]
+    fn one_that_does_not_go_where_the_earlier_one_is_says_why() {
+        let named = |id: &str, read_only| NamedHome {
+            id: id.to_owned(),
+            name: id.to_uppercase(),
+            read_only,
+        };
+        let homes = [named("work", false), named("feed", true)];
+        let note = |earlier_in, stays, goes_to| {
+            let goes = FilledGoes::of(earlier_in, &homes, stays);
+            let note = goes.note("dialogs.task.prefillList", "list", goes_to, &homes);
+            note.map(|note| crate::message::spoken::say("de", &note))
+        };
+        assert_eq!(note("work", false, "work"), None);
+        assert_eq!(note("feed", true, "work"), None);
+        let says = |earlier_in, goes_to| note(earlier_in, false, goes_to).unwrap();
+        assert_eq!(
+            says("feed", "work"),
+            "„FEED“ nimmt keine neuen Aufgaben an. Die Aufgabe kommt in „WORK“."
+        );
+        assert!(says("feed", "").starts_with("Die frühere Aufgabe liegt in „FEED“"));
+        assert!(says("gone", "work").ends_with("Die Aufgabe kommt in „WORK“."));
+        assert!(says("gone", "").ends_with("Die Liste unten bleibt, wie sie ist."));
     }
 }

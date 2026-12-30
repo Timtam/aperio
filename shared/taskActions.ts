@@ -11,9 +11,9 @@ import type { SavedBy } from './generated/SavedBy';
 import type { Stands } from './generated/Stands';
 import type { TaskChange } from './generated/TaskChange';
 import type { TaskDone } from './generated/TaskDone';
-import type { TaskEdit } from './generated/TaskEdit';
+import type { TaskToAdd } from './generated/TaskToAdd';
 import type { TaskToCopy } from './generated/TaskToCopy';
-import type { TaskToCreate } from './generated/TaskToCreate';
+import type { TaskToSave } from './generated/TaskToSave';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import type { Asker, Step } from './steps';
@@ -29,9 +29,7 @@ export type {
   NewTask,
   TaskChange,
   TaskDone,
-  TaskEdit,
   TaskToCopy,
-  TaskToCreate,
 };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -49,9 +47,8 @@ export interface TaskTold {
   toCreate: string[];
 }
 
-/** The save of an editor, without what the core adds itself. */
-type Edit = Omit<TaskEdit, 'today'>;
-type Creation = Omit<TaskToCreate, 'today'>;
+/** What an editor saves, without what is added here. */
+type Save = Omit<TaskToSave, 'today'>;
 
 /** Each of them says what became of it and never rejects; `null` where a question was left
  *  without an answer, so nothing happened. */
@@ -68,8 +65,8 @@ export interface TaskActions {
   copy(copy: TaskToCopy, asker: Asker): Promise<TaskTold | null>;
   /** A copy beside itself, on its own: nothing is asked. */
   duplicate(task: Task): Promise<TaskTold | null>;
-  save(edit: Edit, asker: Asker): Promise<TaskTold | null>;
-  create(task: Creation, asker: Asker): Promise<TaskTold | null>;
+  /** What an editor has: a change of its task, or a new one. */
+  save(save: Save, asker: Asker): Promise<TaskTold | null>;
   /** A task of a title alone, on `day` or in the backlog: nothing is asked. */
   add(listId: string, title: string, day: string | null): Promise<TaskTold | null>;
 }
@@ -91,15 +88,9 @@ export function taskActions(t: Translate, language: string): TaskActions {
   };
   const copy = (copy: TaskToCopy, asker: Asker) =>
     asked((said) => hostCall('copy_task', { copy, said }), asker);
-  const create = async (task: Creation, asker: Asker) => {
-    const made = await asked(
-      (said) =>
-        hostCall('create_task_with_subtasks', { new: { ...task, today: todayIsoKey() }, said }),
-      asker,
-    );
-    // A subtask goes where its task is: nobody chose that list.
-    const isChosen = task.task.parent_id == null;
-    if (made !== null && made.stands !== 'nothing' && isChosen) noteUsed('tasks', task.list_id);
+  /** A list you had something made in is the one last used. */
+  const madeIn = (list_id: string, made: TaskTold | null): TaskTold | null => {
+    if (made !== null && made.stands !== 'nothing') noteUsed('tasks', list_id);
     return made;
   };
   return {
@@ -117,15 +108,18 @@ export function taskActions(t: Translate, language: string): TaskActions {
     move: (family, asker) => asked((said) => hostCall('move_family', { family, said }), asker),
     copy,
     duplicate: (task) => copy({ task }, UNASKED),
-    create,
-    add: (listId, title, day) => {
-      const plain: Creation['task'] = { title, status: 'open', priority: 'medium', reminders: [] };
-      return create({ list_id: listId, task: { ...plain, scheduled_date: day } }, UNASKED);
+    add: async (list_id, title, day) => {
+      const plain: TaskToAdd = { list_id, title, day, today: todayIsoKey() };
+      return madeIn(list_id, await asked((said) => hostCall('add_task', { new: plain, said }), UNASKED));
     },
-    save: (edit, asker) =>
-      asked(
-        (said) => hostCall('save_task', { edit: { ...edit, today: todayIsoKey() }, said }),
+    save: async (save, asker) => {
+      const { form, task } = save;
+      const saved = await asked(
+        (said) => hostCall('save_task', { save: { ...save, today: todayIsoKey() }, said }),
         asker,
-      ),
+      );
+      // A subtask goes where its task is: nobody chose that list.
+      return task === null && form.parent_id === null ? madeIn(form.list_id, saved) : saved;
+    },
   };
 }
