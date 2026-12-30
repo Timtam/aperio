@@ -2526,6 +2526,7 @@
         "editsSeries": "Changes apply to the entire series.",
         "storedLabel": "Stored repeat",
         "movedLabel": "Repeat from here on",
+        "exactLabel": "Exact repeat",
         "cannotMove": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself, or edit just this occurrence.",
         "cannotMoveSeries": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself.",
         "ruleEnds": "{{rule}}.",
