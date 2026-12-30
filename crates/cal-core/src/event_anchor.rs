@@ -90,8 +90,7 @@ pub fn split_override_id(event_id: &str) -> crate::Result<Option<(&str, DateTime
 }
 
 /// The id of the occurrence `slot` of the series `series_id`, as most readers mint
-/// it and `overrideIdFor` does in the frontend. Exchange's spells the slot in other
-/// letters ([`slot_spelled`]).
+/// it. Exchange's spells the slot in other letters ([`slot_spelled`]).
 pub fn override_id(series_id: &str, slot: DateTime<Utc>) -> String {
     let slot = slot.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     format!("{series_id}{OVERRIDE_ID_MARKER}{slot}")

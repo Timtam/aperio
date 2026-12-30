@@ -7,7 +7,6 @@ import {
   errorWireText,
   eventWriteErrorMessage,
   eventWriteFailureReason,
-  eventWriteRefusal,
   landedOf,
   readFailureSentence,
   writeErrorMessage,
@@ -39,7 +38,7 @@ const command = (code: string, message: string) => ({ code, message });
 
 describe('a refusal on the phone', () => {
   it('is found in the error a call rejects with', () => {
-    expect(eventWriteRefusal(phoneError(Facts.refused('reply-only-invitation', 'title')))).toEqual({
+    expect(writeErrorOf(phoneError(Facts.refused('reply-only-invitation', 'title')))).toMatchObject({
       refusal: 'reply-only-invitation',
       detail: 'title',
     });
@@ -124,7 +123,7 @@ describe('eventWriteErrorMessage', () => {
     );
     expect(message).toMatch(/^Aperio konnte die eigenen Adressen/);
     expect(
-      eventWriteRefusal(coreError(Facts.refused('identity-unknown', '', 'network')))?.refusal,
+      writeErrorOf(coreError(Facts.refused('identity-unknown', '', 'network')))?.refusal,
     ).toBe('identity-unknown');
   });
 
@@ -158,7 +157,7 @@ describe('eventWriteErrorMessage', () => {
       new Error('server-refused: x'),
       coreError(Facts.plain('forbidden', 'server-refused: x')),
     ]) {
-      expect(eventWriteRefusal(words)).toBeNull();
+      expect(writeErrorOf(words)?.refusal ?? null).toBeNull();
     }
   });
 });
@@ -287,7 +286,7 @@ describe('a write Aperio will not risk', () => {
     // A CalDAV resource whose blocks name different organizers is not
     // written: the adapter says so with a refusal of its own.
     const err = coreError(Facts.refused('unsafe-to-write', 'mixed-organizers'));
-    expect(eventWriteRefusal(err)?.refusal).toBe('unsafe-to-write');
+    expect(writeErrorOf(err)?.refusal).toBe('unsafe-to-write');
     expect(eventWriteErrorMessage(err, t)).toMatch(/nicht sicher ändern/);
     expect(eventWriteErrorMessage(err, t)).not.toMatch(/mixed-organizers/);
     expect(eventWriteFailureReason(err, t)).not.toMatch(/nichts geändert/);
@@ -312,7 +311,7 @@ describe('a device store the OS has not opened', () => {
     const desktop = coreError(refused);
     const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('access-not-granted');
+      expect(writeErrorOf(err)?.refusal).toBe('access-not-granted');
       expect(eventWriteErrorMessage(err, t)).toMatch(/keinen Zugriff auf die Kalender/);
       expect(eventWriteErrorMessage(err, t)).not.toMatch(/Denied/);
     }
@@ -329,7 +328,7 @@ describe('an all-day day in a time zone Aperio cannot read', () => {
     const desktop = coreError(refused);
     const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('day-zone-unreadable');
+      expect(writeErrorOf(err)?.refusal).toBe('day-zone-unreadable');
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Exchange speichert diesen Termin in einer Zeitzone, die Aperio nicht lesen kann. ' +
           'Seinen Tag kannst du deshalb hier nicht ändern; den Titel und anderes schon. ' +
@@ -353,7 +352,7 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
     // a word for the log (stage 2-3f).
     const desktop = coreError(Facts.zoneNotStorable('America/Vancouver', 'not-on-server'));
     const phone = phoneError(Facts.zoneNotStorable('America/Indiana/Indianapolis', 'other-clock'));
-    expect(eventWriteRefusal(desktop)?.refusal).toBe('series-zone-not-storable');
+    expect(writeErrorOf(desktop)?.refusal).toBe('series-zone-not-storable');
     expect(eventWriteErrorMessage(desktop, t)).toBe(
       'Dieser Kalender kann die Zeitzone Vancouver für eine Serie nicht speichern. ' +
         'Ohne sie würde die Serie bei der Zeitumstellung verrutschen, deshalb wurde nichts gespeichert.',
@@ -385,7 +384,7 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
     const err = coreError(
       Facts.refused('series-zone-not-storable', 'America/Vancouver not-on-server', 'protocol'),
     );
-    expect(eventWriteRefusal(err)?.refusal).toBe('series-zone-not-storable');
+    expect(writeErrorOf(err)?.refusal).toBe('series-zone-not-storable');
     expect(eventWriteErrorMessage(err, t)).not.toContain('Vancouver');
   });
 });
@@ -395,7 +394,7 @@ describe('a repeat rule the calendar has no pattern for', () => {
   it('says so, that nothing was written, and never the part of the rule', () => {
     const refused = Facts.refused('rule-not-storable', 'BYDAY=5SU');
     for (const err of [phoneError(refused), coreError(refused)]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('rule-not-storable');
+      expect(writeErrorOf(err)?.refusal).toBe('rule-not-storable');
       expect(writeNeverLanded(err)).toBe(true);
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Dieser Kalender kann diese Wiederholung nicht speichern. Es wurde nichts geändert. ' +
@@ -416,7 +415,7 @@ describe('a series in a calendar without repeats (decision 138)', () => {
 
   it('says so on every road, and that nothing was written', () => {
     for (const err of [phoneError(refused), coreError(refused)]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('series-not-storable');
+      expect(writeErrorOf(err)?.refusal).toBe('series-not-storable');
       // A move or a cut series deletes only after a create that landed.
       expect(writeNeverLanded(err)).toBe(true);
       const said =
@@ -444,7 +443,7 @@ describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
   const full = coreError(Facts.refused('section-full', 'vikunja-10004'));
 
   it('says a first request into a full section changed nothing, never a conflict', () => {
-    expect(eventWriteRefusal(full)?.refusal).toBe('section-full');
+    expect(writeErrorOf(full)?.refusal).toBe('section-full');
     // A first request is a create, a move's copy or a reopen: Vikunja files
     // those into the default column first, which need not be the section
     // the user picked (review round 1).
@@ -494,7 +493,7 @@ describe('a save that would drop occurrences of a series', () => {
     const desktop = coreError(refused);
     const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('exceptions-would-be-lost');
+      expect(writeErrorOf(err)?.refusal).toBe('exceptions-would-be-lost');
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Diese Änderung gibt der Serie eine andere Zeitzone und schreibt dafür Beginn und Ende neu. ' +
           'Exchange verwirft dabei ein Vorkommen, das einzeln geändert wurde: Es nimmt wieder ' +
@@ -525,7 +524,7 @@ describe('a write that needs the current copy, when it cannot be read', () => {
     );
     const phone = phoneError(Facts.refused('copy-unreadable', 'network down'));
     for (const err of [desktop, phone]) {
-      expect(eventWriteRefusal(err)?.refusal).toBe('copy-unreadable');
+      expect(writeErrorOf(err)?.refusal).toBe('copy-unreadable');
       expect(eventWriteErrorMessage(err, t)).toMatch(/aktuellen Stand dieses Termins nicht/);
       expect(eventWriteErrorMessage(err, t)).toMatch(/Versuche es gleich noch einmal/);
       expect(eventWriteErrorMessage(err, t)).not.toMatch(/503|network/);
