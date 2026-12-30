@@ -2318,6 +2318,7 @@
     "save": "Speichern",
     "create": "Anlegen",
     "close": "Schließen",
+    "closeDialog": "Dialog schließen",
     "colorPicker": {
       "title": "Eigene Farbe",
       "intro": "Stelle eine Farbe als Hex-Wert (#rrggbb) ein oder wähle sie über das Farbfeld.",

@@ -8,7 +8,9 @@ use cal_core::message::Message;
 use cal_core::outcome::Outcome;
 use cal_core::{device_zone, WallPolicy, Zone};
 use chrono::{DateTime, NaiveDate, Utc};
-use host_core::day_start::{CarryBack, DayBegun, DayStarts, ReviewDecided, ReviewDecision};
+use host_core::day_start::{
+    AccountsRead, CarryBack, DayBegun, DayStarts, ReviewDecided, ReviewDecision,
+};
 use host_core::user_prefs::settings;
 use serde::Serialize;
 
@@ -69,6 +71,8 @@ pub(crate) struct InVain {
     tried: Tried,
     /// When the accounts had been read last.
     read_at: Option<String>,
+    /// The day was tried with accounts that were read. After one more time it is over.
+    were_read: bool,
 }
 
 #[derive(PartialEq)]
@@ -105,14 +109,14 @@ impl Host {
     /// the front: whoever asks each minute would have every account read each minute.
     fn is_day_due(&self, device: &Zone) -> HostResult<bool> {
         let (today, due) = self.day_due(device)?;
-        let now = self.in_vain(today, due);
+        let now = self.in_vain(today, due, false);
         let is_as_it_was = |last: &InVain| last.tried == now.tried && last.read_at == now.read_at;
         let last = self.day_begins.try_lock();
         let is_as_it_was = last.is_ok_and(|last| last.as_ref().is_some_and(is_as_it_was));
         Ok(due.is_any() && !is_as_it_was)
     }
 
-    fn in_vain(&self, day: NaiveDate, due: DayStartDue) -> InVain {
+    fn in_vain(&self, day: NaiveDate, due: DayStartDue, were_read: bool) -> InVain {
         InVain {
             tried: Tried {
                 day,
@@ -120,6 +124,7 @@ impl Host {
                 since: self.front.since(),
             },
             read_at: self.cache_refresher.status().last_refreshed_at,
+            were_read,
         }
     }
 
@@ -138,7 +143,7 @@ impl Host {
         };
         // Tried before, it goes by what somebody else had read since.
         let (today, due) = self.day_due(device)?;
-        let now = self.in_vain(today, due).tried;
+        let now = self.in_vain(today, due, false).tried;
         let reads = in_vain.as_ref().is_none_or(|last| last.tried != now);
         let is_settled = self.cache_refresher.settled(reads, WAITS_FOR).await;
         // It may be another day since. And without anybody there who hears of it, it comes
@@ -147,24 +152,32 @@ impl Host {
         if !due.is_any() || !self.front.is() {
             return Ok(DayBegun::default());
         }
+        let last = in_vain.as_ref();
+        let were_read = last.is_some_and(|last| last.were_read && last.tried.day == today);
+        let read = match (is_settled, were_read) {
+            (false, _) => AccountsRead::InPart,
+            (true, false) => AccountsRead::Once,
+            (true, true) => AccountsRead::Again,
+        };
+        let were_read = were_read || is_settled;
         // Also where it breaks off.
-        *in_vain = Some(self.in_vain(today, due));
-        let (mut begun, over) = self.day_starts(today)?.begin(due, is_settled).await?;
-        tracing::info!(
-            ?due,
-            ?over,
-            is_settled,
-            opens = begun.opens,
-            "the day began"
-        );
+        *in_vain = Some(self.in_vain(today, due, were_read));
+        let (mut begun, over) = self.day_starts(today)?.begin(due, read).await?;
+        tracing::info!(?due, ?over, ?read, opens = begun.opens, "the day began");
         let mut days = self.days_begun()?;
         if rings_ahead && days.has_rung(&self.trigger()) {
             begun.notice = None;
         }
-        days.over(over, today);
+        // "Later" came while it was being written, from a review that was still open.
+        if days.is_put_off(Utc::now()) {
+            begun.opens = false;
+            begun.notice = None;
+        }
+        days.over(over, today, Utc::now());
         self.keep(KEY, &days)?;
         let (_, still_due) = self.day_due(device)?;
-        *in_vain = still_due.is_any().then(|| self.in_vain(today, still_due));
+        let is_open = still_due.is_any();
+        *in_vain = is_open.then(|| self.in_vain(today, still_due, were_read));
         Ok(begun)
     }
 
@@ -192,14 +205,14 @@ impl Host {
         let begun = self.days_begun()?;
         let trigger = self.trigger();
         // Put off beyond midnight it waits for the day to start.
-        let put_off = begun.put_off.filter(|until| {
-            let wall = device.wall(*until);
-            *until > now && begun.due(&trigger, *until, wall, wall.date()).review
+        let put_off = begun.put_off.filter(|until| *until > now);
+        let put_off = put_off.and_then(|until| {
+            let wall = device.wall(until);
+            let due = begun.due(&trigger, until, wall, wall.date());
+            let day = (wall.date(), due.carry);
+            due.review.then_some((day, until))
         });
-        let mut starts: Vec<_> = put_off
-            .map(|until| (device.wall(until).date(), until))
-            .into_iter()
-            .collect();
+        let mut starts: Vec<_> = put_off.into_iter().collect();
         if let Some(time) = rings_at(&trigger) {
             let to_come = today
                 .iter_days()
@@ -207,7 +220,7 @@ impl Host {
                 .filter(|day| begun.reviewed != Some(*day));
             starts.extend(to_come.filter_map(|day| {
                 let at = device.to_utc(day.and_time(time), WallPolicy::Rfc5545)?;
-                (at > now && !begun.is_put_off(at)).then_some((day, at))
+                (at > now && !begun.is_put_off(at)).then_some(((day, true), at))
             }));
         }
         if starts.is_empty() {

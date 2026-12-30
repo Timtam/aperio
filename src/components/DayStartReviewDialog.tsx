@@ -84,18 +84,17 @@ export function DayStartReviewDialog({ onClose, lead, onLeadSaid }: DayStartRevi
   // A row takes its buttons and the focus along, which would leave the application body. It
   // goes to the next row, or to the intro, which tells what the review shows now. A layout
   // effect comes before the last resort of `Modal`.
-  const hasActed = useRef(false);
-  const act = (acts: () => Promise<ReviewTold | null>) => {
-    hasActed.current = true;
-    void review.act(acts);
-  };
+  const act = (acts: () => Promise<ReviewTold | null>) => void review.act(acts);
+  const wasShown = useRef(false);
   const isAsking = questionDialog !== null;
   const wasAsking = useRef(false);
   useLayoutEffect(() => {
     const askedBefore = wasAsking.current;
     wasAsking.current = isAsking;
-    // While a question is up the focus belongs there.
-    if (isAsking || !hasActed.current) return;
+    const shownBefore = wasShown.current;
+    wasShown.current = left !== null;
+    // On opening it goes to the intro, and while a question is up it belongs there.
+    if (isAsking || !shownBefore) return;
     const repark = () => {
       // Also its close button is a place to stay at.
       const dialog = introRef.current?.closest('[role="dialog"]') ?? null;

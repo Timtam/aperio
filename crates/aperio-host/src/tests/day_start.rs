@@ -149,23 +149,35 @@ fn a_day_tried_in_vain_is_due_once_the_accounts_were_read_again() {
         Arc::clone(&account) as _,
     );
     let asked = || account.0.load(Ordering::SeqCst);
+    let read_again = || host.runtime.block_on(host.cache_refresher.warm_periodic());
     assert!(is_due(&host));
     begin(&host);
     let once = asked();
     assert!(once > 0);
     assert!(!is_due(&host), "the list is as unknown as before");
 
-    host.runtime.block_on(host.cache_refresher.warm_periodic());
+    read_again();
     let twice = asked();
     assert!(twice > once && is_due(&host));
     begin(&host);
     assert_eq!(asked(), twice, "somebody else had the accounts read");
+    // A list that can never be read does not keep the day open.
+    read_again();
     assert!(!is_due(&host));
+}
 
-    // Back in front, it asks for itself again.
+#[test]
+fn a_day_tried_in_vain_asks_for_itself_again_once_the_app_is_back() {
+    let (_dir, host) = open_host();
+    let account = Arc::new(Broken::default());
+    let served = Arc::clone(&account) as _;
+    tasks::serve(&host, "acc-x", "vikunja", &["L1"], served);
+    begin(&host);
+    let once = account.0.load(Ordering::SeqCst);
     host.ask("app_in_front", json!({ "yes": false })).unwrap();
     begin(&host);
-    assert!(asked() > twice);
+    assert!(account.0.load(Ordering::SeqCst) > once);
+    assert!(!is_due(&host));
 }
 
 /// Not at midnight, which stands for the first look at the app.

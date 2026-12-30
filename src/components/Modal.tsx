@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Accessible modal dialog.
@@ -96,6 +97,7 @@ export function Modal({
   describedById,
   busy = false,
 }: ModalProps) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -304,7 +306,7 @@ export function Modal({
             <button
               type="button"
               className="modal__close"
-              aria-label="Close"
+              aria-label={t('dialogs.closeDialog')}
               onClick={onClose}
             >
               ×

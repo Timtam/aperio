@@ -351,11 +351,16 @@ impl<'a> DayStart<'a> {
         reminded
     }
 
-    /// How many tasks come up: you decide about them, or are reminded of them.
-    pub fn comes_up(&self, settings: &Settings) -> usize {
+    /// How many tasks come up: you decide about them, or are reminded of them. `carries`: what
+    /// goes elsewhere by itself is still to go, so nobody is asked about it.
+    pub fn comes_up(&self, settings: &Settings, carries: bool) -> usize {
         let reminded = self.reminded(settings);
         let reminded = reminded.untimed.len() + reminded.due_today.len() + reminded.due_soon.len();
-        self.overdue().len() + self.carried().ask.len() + reminded
+        let left_over = match carries {
+            true => self.carried().ask.len(),
+            false => self.slipped().len(),
+        };
+        self.overdue().len() + left_over + reminded
     }
 
     /// In how many days it is due, where that is among the `window` days before, or among
@@ -640,14 +645,15 @@ impl DaysBegun {
         self.put_off.is_some_and(|until| at < until)
     }
 
-    /// `parts` of the start of `day` are over.
-    pub fn over(&mut self, parts: DayStartDue, day: NaiveDate) {
+    /// `parts` of the start of `day` are over. A review that was put off while they were
+    /// done still comes later.
+    pub fn over(&mut self, parts: DayStartDue, day: NaiveDate, now: DateTime<Utc>) {
         if parts.pin {
             self.pinned = Some(day);
         }
         if parts.review {
             self.reviewed = Some(day);
-            self.put_off = None;
+            self.put_off = self.put_off.filter(|until| now < *until);
         }
     }
 

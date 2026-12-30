@@ -118,7 +118,8 @@ impl Morning {
     }
 
     async fn begins(&self, due: DayStartDue) -> (DayBegun, DayStartDue) {
-        self.starts().begin(due, true).await.unwrap()
+        let begun = self.starts().begin(due, AccountsRead::Once);
+        begun.await.unwrap()
     }
 
     async fn decides(&self, decision: ReviewDecision) -> (String, Stands, Vec<String>) {
@@ -201,9 +202,12 @@ async fn a_task_left_over_goes_to_the_backlog_and_back() {
     assert_eq!(said, "Übernahme für 1 Aufgabe rückgängig gemacht.");
     assert_eq!(how, Stands::Whole);
     assert_eq!(stands(), (Some(day(24)), hour(10), hour(11)));
-    // A review that was put off does not take it again.
+    // A review that was put off does not take it again, but asks about it.
+    let counts = f.starts().comes_up(&[(today(), true), (today(), false)]);
+    assert_eq!(counts.await.unwrap(), [0, 1]);
     let (begun, over) = f.begins(AGAIN).await;
     assert_eq!((begun.said, over), (Message::default(), AGAIN));
+    assert!(begun.opens && begun.notice.is_some());
     assert_eq!(stands().0, Some(day(24)));
     // By now it stands elsewhere than where the start of the day put it.
     let (said, _) = take_back().await;
@@ -239,7 +243,8 @@ async fn a_family_left_over_goes_to_today_together() {
     assert_eq!(f.went()[2..], back);
     // Hidden, its list is none of the day's.
     f.shown.set(SourceKind::Tasks, vec!["L1".into()], false);
-    assert_eq!(f.starts().comes_up(&[today()]).await.unwrap(), [0]);
+    let counts = f.starts().comes_up(&[(today(), true)]);
+    assert_eq!(counts.await.unwrap(), [0]);
 }
 
 /// Its place is today, so there is nothing to take back.
@@ -264,24 +269,37 @@ async fn one_due_today_is_not_taken_back() {
 /// Whether there is nothing can only be said of accounts that were read.
 #[tokio::test]
 async fn a_day_with_nothing_is_over_once_everything_was_read() {
+    use AccountsRead::{Again, InPart, Once};
     let mut f = Morning::new();
+    let over = |f: &Morning, by: [DayStartDue; 3]| {
+        let days = [InPart, Once, Again].map(|read| (f.starts(), read));
+        async move {
+            for ((starts, read), over) in days.into_iter().zip(by) {
+                let (begun, was_over) = starts.begin(WHOLE, read).await.unwrap();
+                assert_eq!(was_over, over, "{read:?}");
+                assert_eq!(begun.said, Message::default());
+                assert!(!begun.opens && begun.notice.is_none());
+            }
+        }
+    };
     f.read(&[planned("walk", 28)]);
     // `L2` was never read.
-    assert_eq!(f.begins(WHOLE).await.1, NONE);
+    over(&f, [NONE, NONE, WHOLE]).await;
     f.has("L2", &[]);
-    for (is_settled, over) in [(false, NONE), (true, WHOLE)] {
-        let (begun, was_over) = f.starts().begin(WHOLE, is_settled).await.unwrap();
-        assert_eq!(was_over, over);
-        assert_eq!(begun.said, Message::default());
-        assert!(!begun.opens && begun.notice.is_none());
-    }
+    over(&f, [NONE, WHOLE, WHOLE]).await;
+    // Of another account not even the lists are known.
+    let unknown = Arc::clone(&f.provider);
+    f.store.task_account("acc-new", "vikunja", unknown, &[]);
+    over(&f, [NONE, NONE, WHOLE]).await;
+    f.store.cache.replace_task_lists("acc-new", &[]).unwrap();
     // Nor is there anything where no list is shown: that is no reason to look again.
     let lists = ["L1", "L2"].map(str::to_owned).to_vec();
     f.shown.set(SourceKind::Tasks, lists, false);
     assert_eq!(f.begins(WHOLE).await.1, WHOLE);
 }
 
-/// The review is read after each decision: none of them waits for a slow account.
+/// The day waits for who you are. The review is read after each decision, and none of them
+/// waits for a slow account.
 #[tokio::test]
 async fn who_you_are_is_asked_once() {
     let f = Morning::new();
@@ -292,10 +310,16 @@ async fn who_you_are_is_asked_once() {
     };
     f.read(&[planned("walk", 24), theirs]);
     let asked = || f.provider.me.lock().unwrap().1;
-    for _ in 0..2 {
+    let shown = || async {
         let review = f.starts().review().await.unwrap();
-        let shown = review.slipped.iter().map(|row| &*row.task.title);
-        assert_eq!(shown.collect::<Vec<_>>(), ["walk"]);
+        let rows = review.slipped.into_iter().map(|row| row.task.title);
+        rows.collect::<Vec<_>>()
+    };
+    // Until it is known each task counts as yours.
+    assert_eq!(shown().await, ["walk", "theirs"]);
+    f.begins(REVIEW).await;
+    for _ in 0..2 {
+        assert_eq!(shown().await, ["walk"]);
         assert_eq!(asked(), 1);
     }
 }
@@ -486,7 +510,7 @@ async fn all_that_was_left_over_goes_at_once() {
 async fn what_comes_up_is_counted_for_other_days_too() {
     let f = Morning::new();
     f.read(&[planned("walk", 26), due("pay", 26)]);
-    let days = [today(), day(26), day(27)];
+    let days = [today(), day(26), day(27)].map(|day| (day, true));
     let counts = f.starts().comes_up(&days).await.unwrap();
     // Tomorrow both are reminded of, the day after both are decided about.
     assert_eq!(counts[1..], [2, 2]);

@@ -503,10 +503,15 @@ fn what_comes_up_is_counted() {
         due("later", 25),
     ];
     let lists = lists();
-    let on = |date| DayStart::of(&tasks, &lists, date).comes_up(&within(3));
-    assert_eq!(on(today()), 5);
+    let on = |date, carries| DayStart::of(&tasks, &lists, date).comes_up(&within(3), carries);
+    assert_eq!(on(today(), true), 5);
+    assert_eq!(
+        on(today(), false),
+        6,
+        "what does not go by itself is asked about"
+    );
     // On a day still ahead, by what it is until then.
-    assert_eq!(on(day(22)), 6);
+    assert_eq!(on(day(22), true), 6);
     let quiet = Settings {
         remind_untimed_today: false,
         remind_deadline_arrived: false,
@@ -514,7 +519,7 @@ fn what_comes_up_is_counted() {
         ..within(3)
     };
     let day = DayStart::of(&tasks, &lists, today());
-    assert_eq!(day.comes_up(&quiet), 2);
+    assert_eq!(day.comes_up(&quiet, true), 2);
 }
 
 #[test]
@@ -650,7 +655,7 @@ fn a_review_that_was_put_off_comes_later() {
     let whole = begun.due("00:00", wall.and_utc(), wall, today());
     assert!(!begun.has_rung("00:00"));
     // The day began, and its review is open.
-    begun.over(whole, today());
+    begun.over(whole, today(), wall.and_utc());
     let said = begun.put_off(wall.and_utc());
     assert_eq!(say("de", &said), "Erinnerung für 4 Stunden verschoben.");
     let due = |begun: &DaysBegun, at| begun.due("00:00", at, wall, today());
@@ -659,7 +664,12 @@ fn a_review_that_was_put_off_comes_later() {
     assert!(later.review);
     assert!(!later.pin && !later.carry, "what it did by itself it did");
     assert!(begun.has_rung("00:00"));
-    begun.over(later, today());
+    // As long as the day is being written it can be put off again.
+    let mut again = begun;
+    again.put_off(until);
+    again.over(later, today(), until);
+    assert!(again.is_put_off(until));
+    begun.over(later, today(), until);
     assert!(!due(&begun, until).is_any());
     assert!(!begun.has_rung("00:00"));
 }
