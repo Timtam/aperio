@@ -13,6 +13,7 @@ import {
   stored,
   WEEKLY,
 } from '../testing/eventForm';
+import { words } from '../testing/removals';
 
 /**
  * The editor of an event on the page: its fields in their order, by their names, with what
@@ -25,13 +26,17 @@ const h = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** Earlier events that begin as the title does. */
   earlier: [] as unknown[],
+  /** What is shown of the answers to its invitation. */
+  answers: null as unknown,
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 
 beforeEach(() => {
   h.earlier = [];
+  h.answers = null;
   h.invoke.mockReset().mockImplementation(async (command: string) => {
     if (command === 'earlier_events') return h.earlier;
+    if (command === 'event_answers') return h.answers;
     return ['list_accounts', 'guest_offers'].includes(command) ? [] : null;
   });
 });
@@ -127,6 +132,32 @@ describe('the fields of an event', () => {
     const note = screen.getByLabelText(/^Du hast diesen Termin gelöscht\. .* bleibt er bestehen\.$/);
     expect(note).toHaveAttribute('tabindex', '0');
     expect(document.querySelector('form')!.firstElementChild).toBe(note);
+  });
+});
+
+describe('the answers to an invitation', () => {
+  const [accept, given] = [words('Zusagen')[0], words('Deine Antwort')[0]];
+  const YOURS = {
+    label: given,
+    given: 'needs-action',
+    offered: [{ answer: 'accepted', label: accept }],
+  };
+  const GUESTS = { label: words('Antworten der Gäste')[0], lines: words('Ada: zugesagt') };
+
+  it('are those of the occurrence that is open: yours to give, or what your guests gave', async () => {
+    h.answers = { guests: null, yours: YOURS };
+    await showEditor(anEditor(aMonday(), { on: stored(aMonday(), OCCURRENCE) }));
+    const asked = h.invoke.mock.calls.find(([command]) => command === 'event_answers');
+    expect(asked?.[1]).toEqual({ event: aMonday(), slot: SLOT });
+    const group = await screen.findByRole('group', { name: 'Deine Antwort' });
+    expect(within(group).getByRole('button', { name: 'Zusagen' })).toBeInTheDocument();
+    cleanup();
+    h.answers = { guests: GUESTS, yours: null };
+    await showEditor(anEditor(aMonday()));
+    const guests = await screen.findByRole('textbox', { name: 'Antworten der Gäste' });
+    expect(guests).toHaveValue('Ada: zugesagt');
+    expect(guests).toHaveAttribute('aria-readonly', 'true');
+    expect(screen.queryByRole('group', { name: 'Deine Antwort' })).toBeNull();
   });
 });
 
