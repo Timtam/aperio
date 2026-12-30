@@ -10,8 +10,8 @@ import { SelectFieldButton } from './SelectFieldButton';
  * name), opening "No colour" + every named label in a dialog. Serves both
  * audiences — sighted users see a real colour SWATCH on the button and per
  * option, screen-reader users hear the label NAME. `value` is the bound
- * `color_label` id, `''` = none; `onChange('')` clears it. Ad-hoc one-off
- * colours are excluded (they're not user-named). Formerly an inline radio
+ * `color_label` id, `''` = none; `onChange('')` clears it. A one-off colour
+ * has no name and is offered only where it is the one bound. Formerly an inline radio
  * group; collapsed so the editors it sits in stay walkable (see
  * SelectFieldButton).
  */
@@ -27,17 +27,23 @@ export function ColorLabelSelect({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const named = useMemo(() => labels.filter((l) => !l.ad_hoc), [labels]);
+  const offered = useMemo(
+    () => labels.filter((l) => !l.ad_hoc || l.id === value),
+    [labels, value],
+  );
   const options = useMemo(
     () => [
       { value: '', label: t('dialogs.task.section.noColor') },
-      ...named.map((l) => ({ value: l.id, label: l.name })),
+      ...offered.map((l) => ({
+        value: l.id,
+        label: l.ad_hoc ? t('dialogs.colorPicker.customOption', { hex: l.hex }) : l.name,
+      })),
     ],
-    [named, t],
+    [offered, t],
   );
   const hexById = useMemo(
-    () => new Map(named.map((l) => [l.id, l.hex])),
-    [named],
+    () => new Map(offered.map((l) => [l.id, l.hex])),
+    [offered],
   );
 
   return (

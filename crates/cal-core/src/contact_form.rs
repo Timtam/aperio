@@ -377,7 +377,7 @@ fn line_of(member: &GroupMember) -> String {
 /// Whom `line` names, by an address.
 fn member_on(line: &str) -> Option<GroupMember> {
     let (name, email) = crate::attendee::parse(line);
-    is_mail_address(&email).then(|| GroupMember { name, email })
+    is_mail_address(&email).then_some(GroupMember { name, email })
 }
 
 /// The biggest picture taken. Every CardDAV and Exchange server Aperio speaks to takes that

@@ -8,7 +8,7 @@ import type { Weekday } from "./Weekday";
 
 /**
  * The repeat of a task while it is edited. What does not count now keeps its value, so that
- * a choice can be taken back.
+ * a choice can be taken back; only an interval goes that the list does not keep.
  */
 export type TaskRepeat = { 
 /**

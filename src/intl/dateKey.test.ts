@@ -27,7 +27,7 @@ describe('typedDayKey', () => {
   });
 
   it('answers nothing while a day is being typed, nor for one that is none', () => {
-    const texts = ['', '2', '2026', '2026-1', '2026-1-1', '2026-02-30', '14.12.2026', '20261-12-14'];
+    const texts = ['', '2', '2026', '2026-1', '2026-1-1', '2026-02-30', '14.12.2026', '20261-12-14', '0202-12-14'];
     expect(texts.map(typedDayKey)).toEqual(texts.map(() => null));
   });
 });
