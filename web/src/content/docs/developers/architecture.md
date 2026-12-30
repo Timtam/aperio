@@ -228,8 +228,8 @@ two desktop runtimes, so the desktop compares the host's tzdata release
 refuses to start on a difference. No crate but `cal-zone` reads zone data,
 and jiff is built without any database feature, so it never asks the
 operating system. CI checks that the WebAssembly door carries cal-zone and
-stays without rrule and chrono-tz, that chrono-tz stays out of the build,
-and that only cal-zone depends on jiff.
+rrule, that chrono-tz stays out of the build, and that only cal-zone depends
+on jiff.
 
 Both event editors hold one form of the core (`cal_core::event_form`, wrapped
 by `shared/eventForm.ts`). The host opens it (`open_event`), every change goes
