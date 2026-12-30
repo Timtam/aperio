@@ -74,13 +74,14 @@ import type { GuestOffer } from "./GuestOffer";
 import type { HostDetails } from "./HostDetails";
 import type { ImportFormat } from "./ImportFormat";
 import type { ImportedEvent } from "./ImportedEvent";
-import type { InvitationFile } from "./InvitationFile";
+import type { InvitationFiles } from "./InvitationFiles";
+import type { InvitationOffered } from "./InvitationOffered";
 import type { InvitationToSend } from "./InvitationToSend";
 import type { LabelSaved } from "./LabelSaved";
 import type { LastUsed } from "./LastUsed";
 import type { ListedSections } from "./ListedSections";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
-import type { MailPlan } from "./MailPlan";
+import type { MailHanded } from "./MailHanded";
 import type { MeetingEvent } from "./MeetingEvent";
 import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
@@ -488,16 +489,20 @@ look_into_calendar: CallShape<{ calendar_id: string, events: Array<ImportedEvent
  */
 import_events: CallShape<{ events: EventsToImport, said: Said, }, Step<EventsImported>>, 
 /**
- * Who each mail of a send goes to, before anything is written: a guest of
- * single occurrences gets a mail of their own.
+ * The mail to send about an event, or about the series of an occurrence, because you
+ * ask for it.
  */
-invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>, 
+invitation_of: CallShape<{ id: string, calendar_id: string, }, Step<InvitationOffered>>, 
 /**
- * Write the file of every mail, each into a new folder below `dir`, with
- * the answers to go to `reply_to`. The series' guests come first, then one
- * mail per changed occurrence to those who are guests of it alone.
+ * Write the file of every mail, each into a new folder below `dir`, with the answers to
+ * go to `reply_to`.
  */
-write_invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, }, Array<InvitationFile>>, 
+invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, said: Said, }, Step<InvitationFiles>>, 
+/**
+ * What to say of the mails once they were handed over. The address the answers go to is
+ * offered first the next time.
+ */
+invitation_handed: CallShape<{ mails: Array<MailHanded>, reply_to: string, }, Outcome>, 
 /**
  * How the guests of a meeting answered that was sent out as a file; nothing
  * for any other. `occurrence` is the slot of an occurrence of its series.
@@ -614,10 +619,6 @@ reply_address: CallShape<{ calendar_id: string, }, ReplyAddress>,
  * before, each once.
  */
 known_reply_addresses: CallShape<Record<symbol, never>, Array<string>>, 
-/**
- * Answers go to this address now: it is offered first the next time.
- */
-used_reply_address: CallShape<{ address: string, }, null>, 
 /**
  * The people a task of this list can be given to.
  */
