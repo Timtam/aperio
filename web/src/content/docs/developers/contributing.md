@@ -90,26 +90,20 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm run types && npm run lint && npm test
-
-# The desktop: the same in its folder
-cd desktop
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-npx tsc --noEmit && npm run lint && npm test
 ```
 
 A green local run here means a green CI run.
 
-The phone's app is not among these: it has a repository of its own,
-[aperio-cal/mobile](https://github.com/aperio-cal/mobile), and takes a
-new core when its submodule is moved there. Where you change what it uses (a
-rule's name or arguments, a type in `shared/`, a text in `locales/`), point
-`core/` there at your branch and run its checks as well: its type check and its
-tests say what the change asks of it.
+The apps are not among these. Each has a repository of its own
+([aperio-cal/desktop](https://github.com/aperio-cal/desktop),
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile)), whose readme names its
+checks, and takes a new core when its submodule is moved there. Where you change
+what an app uses (a rule's name or arguments, a type in `shared/`, a text in
+`locales/`, a call of the host), point `core/` there at your branch and run its
+checks as well: they say what the change asks of it.
 
 > **Line endings.** The repo is mostly LF with a few CRLF files. When a
 > script edits files, write in binary mode (or use an editor that
 > preserves EOL) so you don't flip line endings. Cargo tooling occasionally
-> renormalises `desktop/src-tauri/Cargo.toml` — revert any such spurious EOL flip
+> renormalises a `Cargo.toml` — revert any such spurious EOL flip
 > before committing.

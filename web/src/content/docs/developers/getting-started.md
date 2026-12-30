@@ -17,20 +17,23 @@ development build.
 ## Clone and set up
 
 ```sh
-git clone https://github.com/Timtam/aperio
-cd aperio
-
-# The desktop's npm packages
+# The desktop's app, with the core in it (the submodule `core/`)
+git clone --recurse-submodules https://github.com/aperio-cal/desktop
 cd desktop
 npm ci
 
 # Rust dependencies are fetched on first build.
 ```
 
+The phone's app is [aperio-cal/mobile](https://github.com/aperio-cal/mobile); its readme
+says how to build it. Whoever works on the core alone (the engine, an adapter, the
+plugins, this documentation) clones <https://github.com/Timtam/aperio> and needs no
+app. The commands below are the desktop's, in its main folder.
+
 ## Run a development build
 
 ```sh
-# In desktop/: starts Vite + the Tauri shell with hot-reload.
+# Starts Vite + the Tauri shell with hot-reload.
 npm run tauri dev
 # (equivalent to `cargo tauri dev`)
 ```
@@ -74,7 +77,6 @@ One command builds the desktop artifact the way CI does and assembles the
 portable folder:
 
 ```bash
-cd desktop
 npm ci
 cargo xtask dist --zip
 ```
@@ -82,7 +84,7 @@ cargo xtask dist --zip
 It runs `npm run tauri -- build` (every bundled plugin built and staged, the
 frontend embedded), proves every plugin is staged and the binary
 carries its user interface, and leaves
-`desktop/dist-stage/Aperio-<commit>-<platform>/`
+`dist-stage/Aperio-<commit>-<platform>/`
 with the binary and `plugins/` side by side, plus a zip beside it. Before
 building it lists which built-in OAuth clients and keys the build can bake,
 from the environment or `oauth-clients.local.env` (names only), and it names
@@ -92,7 +94,7 @@ without arguments describes all options. CI's artifact jobs call the same task.
 
 ## Commands you'll use daily
 
-The desktop's interface (in `desktop/`; `package.json` scripts):
+The desktop's interface (`package.json` scripts):
 
 ```sh
 npm run dev          # Vite dev server only (no Tauri shell)
@@ -103,11 +105,10 @@ npm run build        # tsc --noEmit && vite build (what CI runs)
 ```
 
 What both apps share (`shared/`) has its tests, its type check and its lint in the
-main folder: `npm ci` there, then `npm run types`, `npm run lint` and `npm test`.
-The phone's app has its own repository,
-[aperio-cal/mobile](https://github.com/aperio-cal/mobile), whose readme says how to build it.
+core's main folder: `npm ci` there, then `npm run types`, `npm run lint` and `npm test`.
 
-Rust, in the main folder for the core and in `desktop/` for the desktop's app:
+Rust, in `core/` for the core and in the main folder for the desktop's app; what is
+generated is the core's:
 
 ```sh
 cargo test --workspace
@@ -142,8 +143,8 @@ Pick the layer that matches your interest:
 |---|---|
 | Domain types & traits shared by everything | `crates/cal-core` |
 | What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
-| The desktop app around it: window, tray, notifications, plugins | `desktop/src-tauri/src` |
-| The UI | `desktop/src/` (React/TS), `shared/`; for the phone [aperio-cal/mobile](https://github.com/aperio-cal/mobile) (React Native) |
+| The desktop app around it: window, tray, notifications, plugins | [aperio-cal/desktop](https://github.com/aperio-cal/desktop), `src-tauri/src` |
+| The UI | [aperio-cal/desktop](https://github.com/aperio-cal/desktop) (React), [aperio-cal/mobile](https://github.com/aperio-cal/mobile) (React Native), and `shared/` here |
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |

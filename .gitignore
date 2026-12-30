@@ -5,7 +5,6 @@ Cargo.lock.bak
 
 # Node / Vite
 node_modules/
-/desktop/dist/
 # The desktop was built in the main folder until it had one of its own. What stands there
 # may hold a portable Aperio's data.
 /dist/
@@ -25,17 +24,16 @@ pnpm-debug.log*
 !.vscode/settings.shared.json
 *.iml
 
-# The phone's app lived here until it had a repository of its own (aperio-cal/mobile). What
-# an old checkout still holds there is a key of a store among it: never committed.
+# The apps lived here until each had a repository of its own (aperio-cal/desktop and
+# aperio-cal/mobile). What an old checkout still holds there is never committed: the data of a
+# portable build, a key of a store.
+/desktop/
 /mobile/
 
 # OS
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Aperio build artefacts
-/desktop/src-tauri/gen/
 
 # Local user data (portable mode)
 /data/
@@ -80,6 +78,3 @@ aperio-credentials*.txt
 # it is needed instead, by the desktop's build and before the tests of every
 # folder, which ask the core itself.
 crates/cal-core-wasm/pkg/
-
-# `cargo xtask dist` assembles the portable folder of the desktop here.
-/desktop/dist-stage/

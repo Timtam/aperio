@@ -45,13 +45,12 @@ which replays the migration SQL so the schema matches a real run.
 
 ```sh
 npm test              # what both apps share
-cd desktop && npm test
 ```
 
 A test stands beside the module it is about, and runs where that module lives. All of them
 ask the real core, built as WebAssembly, which each command builds first. What they need
-(events and tasks to start from, a host that answers) is in `shared/testing/`. The phone's
-app tests itself in its own repository.
+(events and tasks to start from, a host that answers) is in `shared/testing/`. Each
+app tests itself in its own repository, with the same command.
 
 These cover pure helpers (date keys, recurrence, colour resolution) and
 accessibility-sensitive components (the live-region announcer, keyboard grid navigation).
@@ -79,16 +78,15 @@ CI runs on every push/PR and is the authority. It mirrors the local gate:
 - `cargo fmt --all -- --check` (fails fast on formatting),
 - `cargo clippy --workspace --all-targets -- -D warnings`,
 - `cargo test --workspace`,
-- `tsc`, ESLint and Vitest on Linux, for what is shared and for the desktop, Vitest
-  three times: in UTC, the runner's zone, then in New York and in Auckland
-  (`scripts/vitest-in-zones.mjs`),
-- the production builds on the supported desktop platforms.
+- `tsc`, ESLint and Vitest on Linux, for what is shared, Vitest three times: in UTC, the
+  runner's zone, then in New York and in Auckland (`scripts/vitest-in-zones.mjs`).
 
-The desktop has a workflow of its own (`desktop.yml`); the core and what is shared have
-`ci.yml`.
+Each app has its own CI in its own repository; the desktop's also builds the
+packages for every platform.
 
 A test that reads the device's clock must hold in every zone: write
 all-day boundaries as local midnights, and read expected days on the
 device's clock rather than as fixed UTC instants. To run the suite in
-the other zones locally, call `node scripts/vitest-in-zones.mjs`, from `desktop/`
-with `../` in front. Make the local gate green before pushing and CI will follow.
+the other zones locally, call `node scripts/vitest-in-zones.mjs`, in an app
+`node core/scripts/vitest-in-zones.mjs`. Make the local gate green before pushing and CI
+will follow.

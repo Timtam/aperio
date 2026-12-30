@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Scout for code that may no longer be needed. Read-only, no dependencies.
 //
-//   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--mobile <dir>]
+//   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]
+//        [--desktop <dir>] [--mobile <dir>]
 //   (also --out=<dir> and so on; npm run scout:unused -- …)
 //
-// What the phone's app uses of the core is seen only with its repository at hand
-// (aperio-cal/mobile): `--mobile` names a checkout of it, whose files are read as if they
-// stood in `mobile/`. Without it much of `shared/` and of the texts looks unused.
+// What the apps use of the core is seen only with their repositories at hand
+// (aperio-cal/desktop, aperio-cal/mobile): `--desktop` and `--mobile` name a checkout of
+// each, whose files are read as if they stood in a folder of that name. Without them much of
+// `shared/`, of the texts and of the host's calls looks unused.
 //
 // A crude name search over the tracked files: it lists CANDIDATES, never
 // verdicts. Every hit still needs a look (platform files, wasm/UniFFI names in
@@ -28,13 +30,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fail = (message) => {
-  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--mobile <dir>]`);
+  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--desktop <dir>] [--mobile <dir>]`);
   process.exit(2);
 };
 const options = {};
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
-  const m = args[i].match(/^--(out|keep|mobile)(?:=(.*))?$/);
+  const m = args[i].match(/^--(out|keep|desktop|mobile)(?:=(.*))?$/);
   if (!m) fail(`unknown argument: ${args[i]}`);
   const value = m[2] ?? args[++i];
   if (!value || value.startsWith('--')) fail(`--${m[1]} needs a path`);
@@ -52,14 +54,16 @@ const notInput = new Set(['scripts/scout-unused.mjs', 'scripts/scout-unused.keep
 if (KEEP) notInput.add(relative(ROOT, resolve(KEEP)).split(sep).join('/'));
 const tracked = (folder) =>
   execFileSync('git', ['-C', folder, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-const PHONE = 'mobile/';
-if (!options.mobile) console.warn('without --mobile: what only the phone uses is listed too');
-const files = [
-  ...tracked(ROOT),
-  ...(options.mobile ? tracked(options.mobile).map((f) => PHONE + f) : []),
-].filter((f) => !notInput.has(f));
-const pathOf = (f) =>
-  f.startsWith(PHONE) ? join(options.mobile, f.slice(PHONE.length)) : join(ROOT, f);
+const APPS = ['desktop', 'mobile'];
+for (const app of APPS) {
+  if (!options[app]) console.warn(`without --${app}: what only that app uses is listed too`);
+}
+const ofApp = (app) => (options[app] ? tracked(options[app]).map((f) => `${app}/${f}`) : []);
+const files = [...tracked(ROOT), ...APPS.flatMap(ofApp)].filter((f) => !notInput.has(f));
+const pathOf = (f) => {
+  const app = APPS.find((it) => f.startsWith(`${it}/`));
+  return app ? join(options[app], f.slice(app.length + 1)) : join(ROOT, f);
+};
 const cache = new Map();
 const read = (f) => {
   if (!cache.has(f)) {

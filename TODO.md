@@ -1661,7 +1661,8 @@ Neun Pakete, je ein PR (siehe Erledigt).
 
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
-      scripts/scout-unused.keep.json --mobile <Ordner der Handy-App>`, die neuen Kandidaten mit einem kleinen
+      scripts/scout-unused.keep.json --desktop <Ordner der Desktop-App>
+      --mobile <Ordner der Handy-App>`, die neuen Kandidaten mit einem kleinen
       Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen und, was
       bewusst bleibt, als Schlüssel in die Keep-Datei eintragen; Schlüssel,
       die nichts mehr treffen, dabei streichen. Dazu gilt

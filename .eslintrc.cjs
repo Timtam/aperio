@@ -7,7 +7,7 @@ module.exports = {
   parserOptions: { ecmaVersion: 2022, sourceType: 'module' },
   plugins: ['@typescript-eslint'],
   // Each app has its own.
-  ignorePatterns: ['dist', 'node_modules', 'desktop', 'target', 'crates'],
+  ignorePatterns: ['dist', 'node_modules', 'target', 'crates'],
   rules: {
     '@typescript-eslint/no-unused-vars': [
       'error',
