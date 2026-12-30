@@ -1,0 +1,4 @@
+# The lints of the core hold here too. Clippy looks for its settings from the crate upwards,
+# which finds them only as long as the core is around this folder and not in it.
+[env]
+CLIPPY_CONF_DIR = { value = "../..", relative = true }
