@@ -34,7 +34,10 @@ const h = vi.hoisted(() => ({
   dialogs: { invalidateData: () => {}, dataVersion: 0 },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', () => ({
+  // Everything is empty, and who you are in a list goes by the list.
+  invoke: (name: string) => Promise.resolve(name === 'own_people' ? {} : []),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
