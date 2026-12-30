@@ -1,5 +1,5 @@
 use cal_core::message::{spoken, Message};
-use host_core::accounts::{AccountsRepo, AdapterKind};
+use host_core::accounts::AdapterKind;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo};
