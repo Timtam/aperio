@@ -58,7 +58,8 @@
     "check:bindings": "node scripts/check-ffi-bridges.mjs",
     "android": "npm run check:bindings && expo run:android",
     "ios": "expo run:ios",
-    "test": "vitest run",
+    "build:wasm": "wasm-pack build ../crates/cal-core-wasm --target web --out-dir pkg",
+    "test": "npm run build:wasm && vitest run",
     "postinstall": "patch-package"
   },
   "private": true

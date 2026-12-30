@@ -49,7 +49,7 @@ npm run test    # the same for the phone
 ```
 
 Each app tests itself, beside the module a test is about. Both ask the real core, built as
-WebAssembly, so run `npm run build:wasm` in the main folder before the phone's tests. What
+WebAssembly, which both commands build first. What
 both need for a test (events and tasks to start from, a host that answers) is in
 `shared/testing/`. Nothing native runs in the phone's tests: `mobile/src/testing/stubs/`
 stands in for React Native, and a screen is still checked by ear on a device.
