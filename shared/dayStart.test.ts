@@ -16,6 +16,7 @@ import i18n from './testing/i18n';
 import { REMINDERS, reviewOf, row, slipped } from './testing/dayStart';
 import { hostThat } from './testing/host';
 import { words } from './testing/removals';
+import { soon } from './testing/soon';
 
 /** What a review says and shows as you go through it, on both apps alike. */
 
@@ -170,7 +171,7 @@ describe('a review on opening', () => {
     const before = review.read();
     held = slipped('Post');
     const after = review.read();
-    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    await soon(() => expect(gates).toHaveLength(2));
     gates[1]();
     await after;
     gates[0]();
@@ -186,7 +187,7 @@ describe('something you decide in it', () => {
     await review.read();
     gates = [];
     const acting = does(done('Müll'), slipped('Post'));
-    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    await soon(() => expect(gates).toHaveLength(1));
     expect(seen.shown?.isBusy).toBe(true);
     expect(said).toEqual([]);
     gates[0]();
@@ -356,7 +357,7 @@ describe('a review you leave', () => {
     held = slipped('Müll');
     const { review, said, seen } = aReview({ lead: 'Zwei verschoben.' });
     void review.act(async () => done('Müll'));
-    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    await soon(() => expect(gates).toHaveLength(1));
     await review.putOff();
     gates[0]();
     await seen.reads;

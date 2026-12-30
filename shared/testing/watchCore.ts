@@ -4,7 +4,7 @@ import { installCore } from '../index';
  *  the function it answers is called. The rules themselves still answer. */
 export function watchCore(heard: (rule: string, args: readonly unknown[]) => void): () => void {
   const door = installCore(null);
-  if (door === null) throw new Error('no core to watch: src/test-setup.ts installs it');
+  if (door === null) throw new Error('no core to watch: the setup of the tests installs it');
   installCore({
     ...door,
     rule: (name, argumentsJson) => {

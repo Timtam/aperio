@@ -9,7 +9,7 @@ import { storedSettings } from '../testing/settings';
 import { SURE, asksFirst, isDone } from '@aperio/shared/testing/taskActions';
 
 /** The review at the desk: where its focus is, and what it shows. What it says as you go
- *  through it is tested in `state/dayStart.test.ts`. */
+ *  through it is tested in `shared/dayStart.test.ts`. */
 
 const { announce, dialogs, held, invokeMock } = vi.hoisted(() => ({
   announce: vi.fn(),

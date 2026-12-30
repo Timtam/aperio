@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 // insist they line up. Cheap here, twenty-five minutes and a device otherwise.
 
 function iosApp(relative: string): string {
-  // Relative to the repo root, which is where vitest runs.
+  // Relative to `mobile/`, which is where vitest runs.
   return readFileSync(resolve(process.cwd(), 'ios-app', relative), 'utf8');
 }
 
