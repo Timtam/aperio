@@ -5634,7 +5634,7 @@ Dieser Ablauf stellt sicher, dass bei einem Update keine Nutzerdaten verloren ge
 
 | Plattform | Signing-Methode |
 |---|---|
-| macOS | Developer ID, von Apple beglaubigt (notarisiert) |
+| macOS | Developer ID, von Apple beglaubigt (notarisiert); vorerst unsigniert, bis die Secrets da sind |
 | Windows | Vorerst unsigniert |
 | Linux | GPG-Signatur der Binary (optional) |
 
@@ -5642,8 +5642,9 @@ Unterschrieben wird im Repository des Desktops, in seinem Paketbau
 (`packaging/macos/sign.sh`): erst die Plugins, dann das Programm, dann prüft
 Apple beide. An ein einzelnes Programm lässt sich Apples Beleg nicht anheften;
 macOS fragt ihn beim ersten Start ab und braucht dafür eine Verbindung. Ein Bau
-ohne Zertifikat (etwa ein PR aus einem fremden Fork) bleibt unsigniert und sagt
-es, eine Veröffentlichung ohne Zertifikat scheitert.
+ohne Zertifikat bleibt unsigniert und sagt es, auch eine Veröffentlichung, denn
+das Repository hat noch keines (Toni, 2026-12-30). Ein Zertifikat, das nicht
+funktioniert, hält den Bau an.
 
 ---
 
