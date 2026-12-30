@@ -2416,7 +2416,7 @@ Vorteil.
   das Panik-Fangen geschenkt" galt fuer sechs Dispatch-Helfer, waehrend Header
   und Doku „jeden Slot, jeden Export" sagten — 39 Eintrittspunkte, davon 17
   lebende Vtable-Slots, brachen weiter ab. Jetzt faengt jeder, und
-  `panic_boundary.rs` laesst keinen neuen durch.
+  `adapter_checks::catches_its_panics` laesst keinen neuen durch.
 - [x] **Zwei blinde Flecken in CI geschlossen.**
   ↳ `locales/**` steht jetzt im `rust`- UND im `frontend`-Filter: der Wächter
   `the_app_no_longer_carries_names_for_adapters` LIEST
@@ -2453,7 +2453,7 @@ Vorteil.
   und die Plugin-Hälfte nur noch eine. Nebenbei repariert: die SDK-Makros
   expandierten zu `::cal_core::` — ein absoluter Pfad in die Kiste des
   AUFRUFERS —, jetzt `$crate::cal_core::`, also selbsttragend.
-  `one_door.rs` fragt die Manifeste (ein `use` lässt sich umschreiben, eine
+  `adapter_checks::names_only_the_sdk` fragt die Manifeste (ein `use` lässt sich umschreiben, eine
   Abhängigkeit muss deklariert werden), rot bewiesen. 2213 Tests unverändert.
   OFFEN, Tonis Entscheidung: die `adapter-X`-Logikkiste bleibt bei ihrer
   Domänen-Kiste — auf eins käme man nur, wenn auch der reine HTTP-Client das

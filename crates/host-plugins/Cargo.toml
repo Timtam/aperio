@@ -42,7 +42,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # runtime, so it has to be caught here.
 serde_json.workspace = true
 cal-core.workspace = true
-# `gate_observer` and `slots_filled` parse the hosts' and the plugins' Rust.
+# `gate_observer` parses the host's Rust.
 syn = { version = "2", features = ["full", "visit"] }
 
 [features]
