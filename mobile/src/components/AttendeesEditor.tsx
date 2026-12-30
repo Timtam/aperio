@@ -21,7 +21,7 @@ import { enterGuest, guestOffers, OpenQuestion, say } from '@aperio/shared';
 import type { GuestOffer } from '@aperio/shared';
 
 import { landOn } from '../a11y/landOn';
-import { sayAfterFocusMove, showSaid } from '../a11y/said';
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { useThemedStyles, type ThemeColors } from '../theme';
