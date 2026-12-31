@@ -53,6 +53,6 @@ In the desktop's repository (aperio-cal/desktop):
   `icons/ios/` (the phone app has its own Expo assets); nothing uses them, so
   delete them again.
 
-Here:
+In the website's repository (aperio-cal/website):
 
-- `web/public/favicon.svg` — the documentation site.
+- `public/favicon.svg` — the documentation site.
