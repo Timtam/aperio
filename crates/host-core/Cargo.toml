@@ -47,8 +47,6 @@ regex.workspace = true
 # Content-addressing for the custom-sound importer (sound_assets::import_sound):
 # files are stored as `<sha256>.<ext>` so identical audio dedupes.
 sha2.workspace = true
-# Names the device's zone, which a series of days repeats on.
-iana-time-zone.workspace = true
 # The event_log cluster: onboarding reads the pending dir via tokio::fs; the
 # desktop sync-round hooks are #[async_trait]. tokio cross-compiles to mobile
 # (cal-ffi already links it).

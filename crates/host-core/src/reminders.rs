@@ -30,6 +30,7 @@ use cal_core::{
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
 };
+use ical_mapping::zone_definitions::device_zone;
 use rusqlite::params;
 use serde::Deserialize;
 use tracing::{debug, warn};
@@ -1947,16 +1948,13 @@ fn occurrence_triggers(
 /// the core's own rule for names ([`cal_core::zone_of`]). Where the system names
 /// none the core knows, it is a zone that runs the same clock.
 pub(crate) fn device_clock() -> Zone {
-    let named = iana_time_zone::get_timezone().ok();
-    named
-        .and_then(|name| cal_core::zone_of(&name))
-        .unwrap_or_else(|| {
-            let here = |at: DateTime<Utc>| {
-                let offset = Local.offset_from_utc_datetime(&at.naive_utc());
-                Some(offset.local_minus_utc())
-            };
-            zone_that_runs(&here, Utc::now())
-        })
+    device_zone().and_then(Zone::named).unwrap_or_else(|| {
+        let here = |at: DateTime<Utc>| {
+            let offset = Local.offset_from_utc_datetime(&at.naive_utc());
+            Some(offset.local_minus_utc())
+        };
+        zone_that_runs(&here, Utc::now())
+    })
 }
 
 /// The zone that runs `clock` from `now` on; UTC where none does.

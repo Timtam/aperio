@@ -71,10 +71,25 @@ pub fn zone_reading() -> String {
 /// does not say or names a zone tzdata does not know. The canonical spelling
 /// is the one [`cal_core::zone_with_clock`] compares, so a link and its
 /// target give the same CalDAV token.
+///
+/// The one place that asks. `chrono::Local` follows `TZ` before the system on
+/// Unix, so the name does too: a day would be read on one clock and named
+/// after another otherwise.
 pub fn device_zone() -> Option<&'static str> {
-    iana_time_zone::get_timezone()
-        .ok()
-        .and_then(|name| cal_core::canonical_zone(name.trim()))
+    #[cfg(unix)]
+    if let Some(set) = std::env::var_os("TZ") {
+        return zone_set(set.to_str()?);
+    }
+    let name = iana_time_zone::get_timezone().ok()?;
+    cal_core::canonical_zone(name.trim())
+}
+
+/// The zone the variable `TZ` names, as `chrono` reads it: UTC where it is
+/// empty, `None` where it is a rule or a file instead of a name.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn zone_set(tz: &str) -> Option<&'static str> {
+    let name = tz.strip_prefix(':').unwrap_or(tz);
+    cal_core::canonical_zone(if name.is_empty() { "UTC" } else { name })
 }
 
 /// The zones one body defines, by `TZID`.
@@ -639,6 +654,16 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
 
     fn utc(text: &str) -> DateTime<Utc> {
         Utc.from_utc_datetime(&at(text))
+    }
+
+    #[test]
+    fn a_zone_that_was_set_is_named_as_its_clock_runs() {
+        assert_eq!(zone_set("Europe/Berlin"), Some("Europe/Berlin"));
+        assert_eq!(zone_set(":US/Pacific"), Some("America/Los_Angeles"));
+        assert_eq!(zone_set(""), Some("Etc/UTC"));
+        // The clock runs by these, but nothing says which zone that is.
+        assert_eq!(zone_set("CET-1CEST,M3.5.0,M10.5.0/3"), None);
+        assert_eq!(zone_set(":/etc/localtime"), None);
     }
 
     /// The reading this build mints names rule 5, which reads an all-day edge
