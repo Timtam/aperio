@@ -11,6 +11,7 @@ use std::ffi::{c_char, c_void};
 use plugin_sdk::cal_core::Error;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::manager::LinkedPlugin;
+use plugin_sdk::plugin_core::vtables::SyncVtable;
 use plugin_sdk::plugin_core::{OpenInstanceResult, PluginManager, PluginManifest};
 use plugin_sdk::{
     cal_error_to_response, guarded, guarded_void, open_instance_with, PluginInstance,
@@ -98,6 +99,15 @@ unsafe extern "C" fn unreached(_: *mut c_void, _: *const u8, _: usize) -> Plugin
     guarded(|| cal_error_to_response(Error::unreached("a sample reaches nobody")))
 }
 
+/// A place for the dataset where nobody is there.
+static PLACE: SyncVtable = SyncVtable {
+    fetch_meta: Some(unreached),
+    push_meta: Some(unreached),
+    fetch_new_logs: Some(unreached),
+    push_log: Some(unreached),
+    ..SyncVtable::empty()
+};
+
 /// Declares the plugin of a module: its id and name, its manifest, its vtable, and what else
 /// it exports.
 macro_rules! sample {
@@ -160,7 +170,7 @@ pub mod suite {
     use plugin_sdk::plugin_core::vtables::*;
     use plugin_sdk::AuthFailure;
 
-    use crate::{open, unreached};
+    use crate::{open, unreached, PLACE};
 
     static CALENDARS: CalendarVtable = CalendarVtable {
         list_calendars: Some(unreached),
@@ -177,12 +187,11 @@ pub mod suite {
         get_contacts: Some(unreached),
         ..ContactsVtable::empty()
     };
-    static SYNC: SyncVtable = SyncVtable::empty();
     static VTABLE: AdapterVtable = AdapterVtable {
         calendar: &CALENDARS,
         tasks: &TASKS,
         contacts: &CONTACTS,
-        sync: &SYNC,
+        sync: &PLACE,
         ..AdapterVtable::empty()
     };
 
@@ -335,15 +344,24 @@ pub mod rooms {
 
 /// Nothing but a place for the dataset.
 pub mod storage {
+    use std::ffi::c_char;
+
     use plugin_sdk::plugin_core::vtables::*;
+    use plugin_sdk::plugin_core::OpenInstanceResult;
 
-    use crate::open;
+    use crate::{open_where, PLACE};
 
-    static SYNC: SyncVtable = SyncVtable::empty();
     static VTABLE: AdapterVtable = AdapterVtable {
-        sync: &SYNC,
+        sync: &PLACE,
         ..AdapterVtable::empty()
     };
+
+    unsafe extern "C" fn open(config: *const c_char) -> OpenInstanceResult {
+        open_where(config, |storage| match storage.says("url") {
+            "" => Err("nobody said where it is".into()),
+            _ => Ok(()),
+        })
+    }
 
     sample!("com.aperio.sample-storage", "Aperio Sample storage", "storage.json", open: open);
 }
@@ -355,11 +373,10 @@ pub mod vault {
     use plugin_sdk::plugin_core::vtables::*;
     use plugin_sdk::plugin_core::OpenInstanceResult;
 
-    use crate::open_where;
+    use crate::{open_where, PLACE};
 
-    static SYNC: SyncVtable = SyncVtable::empty();
     static VTABLE: AdapterVtable = AdapterVtable {
-        sync: &SYNC,
+        sync: &PLACE,
         ..AdapterVtable::empty()
     };
 
