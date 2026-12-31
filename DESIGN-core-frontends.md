@@ -488,11 +488,21 @@ Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern
 - **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
 - **Der Desktop** ist `desktop/` mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
 - **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
-- **Das Handy** ist `mobile/` mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
+- **Das Handy** ist `mobile/` (bis zu seinem Auszug, §4.2) mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
 - **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
 - **Die Texte** des Kerns und die, die mehrere Apps sagen, stehen in `locales/`. Was nur eine App sagt (ihre Knöpfe, ihre Fenster), steht in `desktop/locales/` und `mobile/locales/`; i18next sieht dort nach denen des Kerns nach (`fallbackNS`). Ein Test je App vergleicht beide Sprachen, verbietet doppelte Schlüssel und nennt jeden Schlüssel, den der Code der App sagt und den niemand hat: Fällt im Kern ein Text weg, den eine App noch braucht, ist sie beim Nachziehen rot (`shared/testing/texts.ts`).
 - **Ein Test** steht neben dem, was er prüft: die des Geteilten in `shared/`, die einer App bei ihr. Alle fragen den echten Kern als WebAssembly.
 - **GitHub** prüft jede App in einem eigenen Ablauf (`desktop.yml`, `mobile.yml`) und baut nur in dem des Desktops Pakete. Der Ablauf des Kerns (`ci.yml`) kennt keine App.
+
+### 4.2 Die Apps in eigenen Repositorys (Stufe 6)
+
+Die Repositorys liegen unter `aperio-cal/`. Jede App hat ihre Geschichte mitgenommen: Was in ihrem Ordner lag, steht dort im Hauptordner, mit allen Commits davor.
+
+- **Das Handy** ist `aperio-cal/mobile`. In seinem Hauptordner liegt, was hier `mobile/` war, die Anbindung in `rust/`. Der Kern ist dort das Submodul `core/` und zeigt auf genau einen Commit.
+- **Ein neuer Kern** kommt in eine App, indem sie das Submodul weiterstellt und ihre Prüfungen laufen lässt. Welche Fassung sie benutzt, bestimmt also sie. Eine Änderung im Kern macht keine App kaputt, sie zeigt sich erst beim Weiterstellen: an der Typprüfung, an den Tests der Texte und an der Lockfile, die vollständig sein muss.
+- **Wer etwas ändert, das eine App benutzt**, probiert es dort mit dem Submodul auf dem eigenen Zweig, bevor es in den Kern kommt.
+- **Fehlerberichte, Hilfe, TODO.md und die Entwürfe** bleiben beim Kern.
+- **Zugangsdaten** für die Veröffentlichung liegen nur in dem Repository, das sie braucht.
 
 ## 5. Ein Verhalten statt zweier
 

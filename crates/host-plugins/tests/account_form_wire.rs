@@ -3,7 +3,7 @@
 //! The bug this pins was not a wrong value, it was a missing key.
 //! The phone's binding built the account-form JSON by hand with `serde_json::json!`
 //! and left out `options`, `default_bool`, `default_text` and `device_local`,
-//! while `mobile/src/components/AccountSchemaForm.tsx` renders a `choice` field
+//! while the phone's `src/components/AccountSchemaForm.tsx` renders a `choice` field
 //! with `field.options.map(…)`. The FTP and SFTP plugins both declare a choice
 //! field, so adding either account on a phone dereferenced `undefined` and took
 //! the form down.

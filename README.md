@@ -148,9 +148,12 @@ aperio/
 ├── desktop/                # The desktop app: a workspace and packages of its own
 │   ├── src-tauri/          #   the program around the host (window, tray, reminders)
 │   └── src/                #   its React/TypeScript window
-├── mobile/                 # The phone's app (Expo, React Native)
 └── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
 ```
+
+The app for the phone is a repository of its own,
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile),
+with this one in it as the submodule `core/`. Its issues are here as well.
 
 ## On the use of AI
 

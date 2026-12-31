@@ -3789,9 +3789,13 @@ mod busy_tests {
     /// A busy server under the GAL walk ends it with that error, so the
     /// directory cached before stays: its prefixes would come back empty and
     /// a GAL with people missing would be cached as the whole one.
+    ///
+    /// The walk asks for several prefixes at once and ends with the first
+    /// refusal, while others are still on their way. So this server is not of
+    /// the pool: the next test to be given it would count them as its own.
     #[tokio::test]
     async fn a_busy_gal_walk_fails_instead_of_coming_back_short() {
-        let mut server = Server::new_async().await;
+        let mut server = Server::new_with_opts_async(Default::default()).await;
         server
             .mock("POST", "/")
             .with_status(200)
