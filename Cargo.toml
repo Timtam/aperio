@@ -77,7 +77,7 @@ edition = "2021"
 rust-version = "1.90"
 authors = ["Aperio Contributors"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/Timtam/Aperio"
+repository = "https://github.com/aperio-cal/aperio"
 
 # Workspace-wide clippy policy. CI runs `cargo clippy --workspace
 # --all-targets -- -D warnings`; without these, recent clippy
