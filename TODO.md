@@ -347,8 +347,11 @@ Siehe DESIGN §4.2.
       vollen Wiederholungs-Editor.
     - [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
       Beides ist geschrieben. Die App läuft auf dem Tablet (2026-12-31), und
-      was Toni in der ersten Runde aufgefallen ist, ist gebaut
-      (`aperio-cal/remarkable` #10). Veröffentlicht wird sie, wenn Toni es sagt.
+      was Toni in den ersten Runden aufgefallen ist, ist gebaut
+      (`aperio-cal/remarkable` #10 bis #12, zuletzt die Einstellungen).
+      Veröffentlicht wird sie, wenn Toni es sagt.
+    - [ ] Konten und Abgleichsziel auch auf dem Tablet ändern: bisher geht das
+      nur auf einem anderen Gerät.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
