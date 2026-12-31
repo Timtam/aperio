@@ -15,8 +15,7 @@
 //! process-wide database mutex, and this runs on an arbitrary plugin thread
 //! while other calls may be in flight — taking that lock here would create a
 //! lock-ordering hazard with any host command holding it while awaiting a
-//! plugin. The sync emit is queued and drained elsewhere; a device that misses
-//! one still has the working credential locally, which is the part that matters.
+//! plugin. No event tells the other devices: each renews the credential it has.
 //!
 //! **It does not trust the slot name.** A plugin names the slot as a string,
 //! and only the slots a credential may legitimately occupy are accepted. A

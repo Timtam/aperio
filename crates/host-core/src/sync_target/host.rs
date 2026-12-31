@@ -22,9 +22,12 @@ use sync_engine::{
 use super::build::e2e_key;
 use super::connect::described_server;
 use super::{
-    account_host_key_pin, connect, disconnect, from_account, preview_adapter, select_account,
-    selected_account_id, HostKeyPinInfo, LoadedPlugins, Refusal, SyncPlugins, SECRET_ACCOUNT_E2E,
+    account_host_key_pin, build_selected, connect, disconnect, from_account, preview_adapter,
+    select_account, selected_account_id, HostKeyPinInfo, LoadedPlugins, Refusal, SyncPlugins,
+    SECRET_ACCOUNT_E2E,
 };
+use crate::account_local;
+use crate::account_setup::place_digest;
 use crate::accounts::{Account, AccountsRepo};
 use crate::credential_sync::{
     downgrade_log_to_plaintext, e2e_enabled, emit_all_local_credentials, strip_credential_events,
@@ -257,6 +260,36 @@ impl SyncHost<'_> {
             return Err(Refusal::new("decryption_failed", message));
         }
         Ok(key)
+    }
+
+    /// Which dataset the chosen account names, in no words: its settings but how it signs
+    /// in. `None` where nothing is chosen, or the account is gone.
+    pub fn place(&self) -> Option<String> {
+        let account = self.account(&selected_account_id(&self.prefs())?).ok()?;
+        let served = self.loaded().resolve(account.adapter_kind.as_str());
+        let schema = served.map(|(_, schema)| schema);
+        let fields = schema.iter().flat_map(|schema| &schema.fields);
+        let here = fields.filter(|field| field.device_local && !field.is_secret());
+        let here: Vec<_> = here.map(|field| field.key.clone()).collect();
+        let settings = serde_json::from_str(&account.config_json).ok();
+        let mut settings: Map<String, Value> = settings.unwrap_or_default();
+        settings.extend(account_local::load(&self.prefs(), &account.id, &here));
+        let settings = Value::Object(settings).to_string();
+        let digest = place_digest(schema.as_ref(), &settings);
+        Some(format!("{} {digest}", account.id))
+    }
+
+    /// Open what this device syncs through again, for the credentials its account has now:
+    /// the adapter goes on with those it was opened with. Refused while a round runs, which
+    /// would go on with the old one, or while the encryption is switched. Where it does not
+    /// open, what was open stays.
+    pub fn open_anew(&self) -> Done<()> {
+        let _hold = self.orchestrator.hold_rounds_now()?;
+        let accounts = AccountsRepo::new(self.db);
+        let (prefs, pins, loaded) = (self.prefs(), self.pins(), self.loaded());
+        let adapter = build_selected(&prefs, &accounts, self.secrets, &pins, &loaded)?;
+        self.go_on_with(adapter);
+        Ok(())
     }
 
     /// Stop syncing here and let go of the target. A sync-only account goes with its
@@ -532,8 +565,8 @@ impl SyncHost<'_> {
         Ok(())
     }
 
-    /// The chosen target, wrapped another way from now on. One the user let go of meanwhile
-    /// stays gone; what is being written there is still finished.
+    /// The chosen target, opened or wrapped another way from now on. One the user let go of
+    /// meanwhile stays gone; what is being written there is still finished.
     fn go_on_with(&self, adapter: Arc<dyn SyncAdapter>) {
         if selected_account_id(&self.prefs()).is_some() {
             self.orchestrator.configure(adapter);

@@ -8,9 +8,10 @@ Talks to the Google Calendar, Tasks, and People (Contacts) REST APIs.
 
 ## Authentication
 
-OAuth2. The host runs the OAuth flow and threads the resulting access/
-refresh token to the adapter; token refresh is handled host-side. The
-adapter just sends a `Bearer` token.
+OAuth2. The host runs the sign-in and hands the adapter the refresh token
+alone. The adapter gets an access token with its first request and a new one
+after a 401. Access tokens never leave the device they were given to, so an
+account opens on the user's other devices as it does on the first.
 
 The consent asks for four narrow Calendar scopes instead of the full
 `calendar` scope (`auth::scopes`):

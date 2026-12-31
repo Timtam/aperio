@@ -125,8 +125,8 @@ Now the two strings for Aperio are created:
 | **"invalid_client"** | Client ID or secret copied incorrectly or with whitespace — re-copy both from the console. |
 
 > **Security:** The client ID and secret only identify your app
-> registration — on their own they grant no access to your account. The
-> actual access tokens are created by your browser sign-in and stored
-> locally by Aperio; with
-> [end-to-end encryption](/guides/tutorial/09-synchronization/) enabled they
-> additionally travel encrypted between your devices.
+> registration — on their own they grant no access to your account. That
+> comes from your sign-in in the browser, which Aperio keeps in this
+> device's keychain; with
+> [end-to-end encryption](/guides/tutorial/09-synchronization/) enabled it
+> additionally travels encrypted between your devices.

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use plugin_core::account_schema::{AccountField, AccountSecretSlot};
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{vtables, Capability};
 use syn::ext::IdentExt;
@@ -148,18 +149,18 @@ fn last_is(path: &syn::Path, name: &str) -> bool {
     path.segments.last().is_some_and(|last| last.ident == name)
 }
 
-fn struct_of(file: syn::File, name: &str) -> syn::ItemStruct {
-    let found = file.items.into_iter().find_map(|item| match item {
+fn find_struct(file: syn::File, name: &str) -> Option<syn::ItemStruct> {
+    file.items.into_iter().find_map(|item| match item {
         syn::Item::Struct(it) if it.ident == name => Some(it),
         _ => None,
-    });
-    found.unwrap_or_else(|| panic!("no `struct {name}`"))
+    })
 }
 
 /// The slots of the vtable `name`.
 fn slots(name: &str, source: &str) -> BTreeSet<String> {
     let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let fields = struct_of(file, name).fields;
+    let found = find_struct(file, name).unwrap_or_else(|| panic!("no `struct {name}`"));
+    let fields = found.fields;
     let names = fields.into_iter().filter_map(|field| field.ident);
     names.map(|name| name.to_string()).collect()
 }
@@ -247,9 +248,10 @@ pub fn hands_over_what_it_does(manifest: &PluginManifest, folder: &str) {
 /// What the plugin in `folder` is opened with: the keys of its `InitConfig`, and whether each
 /// can be left out. Of what serde can be told, this reads `default` and `rename = "…"`; any
 /// other word may change the keys, so it is an error here instead of a guess.
-fn opened_with(folder: &str) -> BTreeMap<String, bool> {
+/// `None` where there is no `InitConfig`.
+fn opened_with(folder: &str) -> Option<BTreeMap<String, bool>> {
     let file = parse(&Path::new(folder).join("src/lib.rs"));
-    let config = struct_of(file, "InitConfig");
+    let config = find_struct(file, "InitConfig")?;
     let of_serde = |it: &&syn::Attribute| it.path().is_ident("serde");
     assert!(
         !config.attrs.iter().any(|it| of_serde(&it)),
@@ -281,7 +283,7 @@ fn opened_with(folder: &str) -> BTreeMap<String, bool> {
         }
         keys.insert(key, optional);
     }
-    keys
+    Some(keys)
 }
 
 /// The form asks for what the plugin in `folder` is opened with. The manifest and `InitConfig`
@@ -293,10 +295,24 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
         return;
     };
     // Of what is typed, some may be left out, and some stays on the device it was typed on: the
-    // account then comes to the others without it.
+    // account then comes to the others without it. Only a place for the dataset stays there too.
+    let everywhere = |field: &&AccountField| {
+        let travels = field
+            .secret_slot
+            .map_or(!field.device_local, AccountSecretSlot::travels);
+        travels || manifest.only_syncs()
+    };
+    let stays = |it: &&AccountField| it.is_secret() && it.required && !everywhere(it);
+    let stays = account.fields.iter().find(stays);
+    assert!(
+        stays.is_none(),
+        "the form requires {:?}, a credential that stays on the device it was typed on: no other \
+         device would open the account",
+        stays.map(|field| &field.key),
+    );
     let fields = account.fields.iter();
     let mut asked: BTreeMap<_, _> = fields
-        .map(|field| (field.key.as_str(), field.required && !field.device_local))
+        .map(|field| (field.key.as_str(), field.required && everywhere(&field)))
         .collect();
     // What a sign-in and the question about a host key give. An access token is another thing
     // that stays where it was given.
@@ -320,11 +336,13 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
         account.host_channel.then_some(host_token),
     ];
     asked.extend(added.into_iter().flatten().map(|key| (key, false)));
-    if asked.is_empty() {
-        return;
-    }
-
+    // Without an `InitConfig` nothing is read, which is right where nothing is asked.
     let reads = opened_with(folder);
+    assert!(
+        reads.is_some() || asked.is_empty(),
+        "no `struct InitConfig`"
+    );
+    let reads = reads.unwrap_or_default();
     let unread: Vec<_> = asked
         .keys()
         .filter(|key| !reads.contains_key(**key))

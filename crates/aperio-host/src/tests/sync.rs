@@ -1,10 +1,14 @@
+use std::sync::atomic::Ordering;
+
 use cal_core::message::{spoken, Message};
 use host_core::accounts::AdapterKind;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
+use host_core::credential_sync::PREF_E2E_ENABLED;
 use host_core::event_reminders::EventRemindersRepo;
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo};
 use host_core::sync_target::select_account;
+use sync_core::SyncAdapter;
 
 use super::*;
 
@@ -464,6 +468,141 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     assert_eq!(b.status()["e2e_enabled"], true);
     assert_eq!(b.has_event(&event), 1);
     b.round().unwrap();
+}
+
+/// A password entered again on one device is the other's too, at once: what it had open would
+/// go on being refused with the old one until the next start.
+#[test]
+fn an_account_signed_in_anew_elsewhere_is_opened_anew() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::into_folder(&folder);
+    let account = with_tasks(&a, "Tasks");
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    let encrypted = agreeing(&a, "enable_sync_encryption", passphrase);
+    assert_eq!(encrypted["stands"], "whole", "{encrypted}");
+    a.send();
+    let b = Device::new();
+    let joined = agreeing(&b, "choose_sync_place", new_in(&folder, Some(PASSPHRASE)));
+    assert_eq!(joined["joined"], true, "{joined}");
+    b.round().unwrap();
+    let open = || {
+        let mut adapters = b.registry.snapshot_task_adapters().into_iter();
+        adapters.find(|(id, _)| *id == account).expect("open").1
+    };
+    let before = open();
+    let password = |secret: &str| {
+        let kept = json!({ "account_id": account, "secret": secret, "lang": "de" });
+        let kept = a.ask("set_account_secret", kept).unwrap();
+        assert_eq!(kept["stands"], "whole", "{kept}");
+        a.send();
+        b.round().unwrap();
+    };
+
+    // The same once more changes nothing: what its adapter knows stays.
+    password("tok_123");
+    assert!(Arc::ptr_eq(&before, &open()));
+    password("tok_456");
+    assert!(!Arc::ptr_eq(&before, &open()));
+    let anew = open();
+    b.round().unwrap();
+    assert!(Arc::ptr_eq(&anew, &open()), "once is enough");
+
+    // So is what syncs through it, if it is what this device syncs through.
+    let outdated = || b.rounds.outdated.load(Ordering::SeqCst);
+    assert!(!outdated());
+    select_account(&UserPrefsRepo::new(&b.db.shared()), Some(&account)).unwrap();
+    password("tok_789");
+    assert!(outdated());
+}
+
+const NAS: &str = "https://nas.example.invalid/";
+
+/// A device that has synced through an account on [`NAS`] since it was opened. There is no
+/// such server, so no round of it succeeds.
+fn on_a_server() -> (Device, String) {
+    let device = Device::new();
+    let values = json!({ "url": NAS, "user": "u", "password": "old" });
+    let place = added(&device, "storage", "Storage", values);
+    select_account(&UserPrefsRepo::new(&device.db.shared()), Some(&place)).unwrap();
+    (device.reopened(), place)
+}
+
+impl Device {
+    /// The adapter of its sync after another password was entered, and a round.
+    fn after_password(&self, account: &str, secret: &str) -> Option<Arc<dyn SyncAdapter>> {
+        let kept = json!({ "account_id": account, "secret": secret, "lang": "de" });
+        let kept = self.ask("set_account_secret", kept).unwrap();
+        assert_eq!(kept["stands"], "whole", "{kept}");
+        self.after_a_round()
+    }
+
+    /// The adapter of its sync after the account's server was changed, and a round.
+    fn after_a_move(&self, account: &str, url: &str) -> Option<Arc<dyn SyncAdapter>> {
+        let form = json!({ "opens": "account", "account_id": account });
+        let values = json!({ "url": url, "user": "u", "password": "moved" });
+        let save = json!({ "form": form, "name": "Storage", "values": values });
+        let saved = self.ask("save_account", json!({ "save": save })).unwrap();
+        assert_eq!(saved["stands"], "whole", "{saved}");
+        self.after_a_round()
+    }
+
+    fn after_a_round(&self) -> Option<Arc<dyn SyncAdapter>> {
+        self.round().unwrap_err();
+        self.rounds.orchestrator.adapter_handle()
+    }
+}
+
+/// The sync does not go on with the password from before until the next start.
+#[test]
+fn the_sync_takes_a_new_password_at_once() {
+    let (device, place) = on_a_server();
+    let before = device.after_a_round().expect("open since the start");
+    let other = with_tasks(&device, "Tasks");
+    let same = device.after_password(&other, "tok_456").unwrap();
+    assert!(Arc::ptr_eq(&before, &same));
+    let anew = device.after_password(&place, "new").unwrap();
+    assert!(!Arc::ptr_eq(&before, &anew));
+    let same = device.after_a_round().unwrap();
+    assert!(Arc::ptr_eq(&anew, &same), "once is enough");
+
+    // It cannot be opened: the key is gone. What was open goes on, and it is tried again.
+    let shared = device.db.shared();
+    let prefs = UserPrefsRepo::new(&shared);
+    prefs.set(PREF_E2E_ENABLED, "true").unwrap();
+    let same = device.after_password(&place, "newer").unwrap();
+    assert!(Arc::ptr_eq(&anew, &same));
+    prefs.delete(PREF_E2E_ENABLED).unwrap();
+    let newer = device.after_a_round().unwrap();
+    assert!(!Arc::ptr_eq(&anew, &newer));
+}
+
+/// Another folder is another dataset. The other devices follow only if they hear of it where
+/// the sync is now, so it goes there from the next start on.
+#[test]
+fn the_sync_moves_with_its_account_at_the_next_start() {
+    let (device, place) = on_a_server();
+    let before = device.after_a_round().unwrap();
+    let there = format!("{NAS}other/");
+    let same = device.after_a_move(&place, &there).unwrap();
+    assert!(Arc::ptr_eq(&before, &same));
+    let same = device.after_password(&place, "new").unwrap();
+    assert!(Arc::ptr_eq(&before, &same));
+    let device = device.reopened();
+    let moved = device.after_a_round().unwrap();
+    let anew = device.after_password(&place, "newer").unwrap();
+    assert!(!Arc::ptr_eq(&moved, &anew));
+}
+
+/// A place that did not open at the start is opened as soon as its account can be.
+#[test]
+fn a_sync_that_could_not_begin_begins_with_its_account() {
+    let (device, place) = on_a_server();
+    let broken = AccountsRepo::new(&device.db.shared()).set_config(&place, "{}", None);
+    broken.unwrap();
+    let device = device.reopened();
+    assert_eq!(device.status()["configured"], false);
+    assert!(device.after_a_move(&place, NAS).is_some());
+    assert_eq!(device.status()["configured"], true);
 }
 
 /// Where another device switched the encryption on, a round is refused, the

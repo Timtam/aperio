@@ -10,8 +10,9 @@ Microsoft announced To Do's retirement; a Microsoft account brings no tasks.
 
 ## Authentication
 
-OAuth2 (Microsoft identity platform). As with Google, the host owns the
-flow and token refresh; the adapter sends a `Bearer` token.
+OAuth2 (Microsoft identity platform). As with Google, the host runs the
+sign-in and hands over the refresh token; the adapter gets its access tokens
+itself.
 
 ## Reading data
 

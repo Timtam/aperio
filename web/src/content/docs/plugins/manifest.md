@@ -345,7 +345,7 @@ out of the account row, and hands your plugin back the init config it asked for.
 | `hint` / `hint_key` | Optional explanatory line under the field. Same arrangement. |
 | `required` | Whether the form refuses to submit without it. |
 | `default` | Starting value — a boolean for `bool`, a string otherwise. A `number` default is a string too (`"22"`), and it must parse. |
-| `secret_slot` | Present exactly when the field is a secret. One of `access_token`, `refresh_token`, `password`, `api_token`, `oauth_client_secret`, `key_passphrase`. |
+| `secret_slot` | Present exactly when the field is a secret. One of `access_token`, `refresh_token`, `password`, `api_token`, `oauth_client_secret`, `key_passphrase`. With end-to-end encryption a credential goes to the user's other devices, except in `access_token` and `key_passphrase`: do not require a field in one of those, or the account opens on no other device. An account that only stores Aperio's own data stays on its device, and so do its credentials. |
 | `options` | The choices, for `kind: "choice"`. Each is `{ "value", "label" }` with an optional `label_key`. Rejected on any other kind. |
 | `min` / `max` | Accepted range, for `kind: "number"`. Rejected on any other kind. |
 | `device_local` | Whether this value stays on the machine that entered it. See below. |
@@ -397,8 +397,8 @@ looking, and guessing wrong is costly in both directions: too eager and the
 user retypes settings on every device they own, too shy and one machine's paths
 overwrite another's.
 
-Secrets are already device-local by a different route — they live in the
-platform keychain, never in the account row — so there is no need to mark them.
+A secret needs no such mark. It lives in the platform keychain, never in the
+account row, and its slot says whether it goes to the other devices.
 
 **A field is a secret only together with its slot, and a secret never reaches
 `config_json`.** That column is documented as non-secret and is appended to the

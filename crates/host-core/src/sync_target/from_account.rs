@@ -347,7 +347,7 @@ pub fn build_selected(
         })?;
 
     let plain = from_account(&account, prefs, secrets, pins, plugins)?;
-    if !super::build::e2e_enabled(prefs) {
+    if !super::build::e2e_enabled(prefs)? {
         return Ok(plain);
     }
     let key = super::build::e2e_key(secrets).ok_or(Unbuildable::MissingCredential {

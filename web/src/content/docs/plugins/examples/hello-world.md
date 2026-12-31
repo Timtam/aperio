@@ -2,9 +2,9 @@
 title: "Example: hello-world"
 ---
 
-The smallest plugin that loads and is recognised by the host: an adapter that
-declares the `calendar` capability and returns an empty calendar list. Copy
-this, then grow it.
+The smallest plugin that loads and that an account can be made of: an adapter
+that declares the `calendar` capability and returns an empty calendar list.
+Copy this, then grow it.
 
 ## Layout
 
@@ -27,6 +27,8 @@ hello-world/
   "capabilities": ["calendar"],
   "abi_version": 7,
   "min_app_version": "0.1.0",
+  "adapter_kind": "hello-world",
+  "account": { "fields": [] },
   "author": "You",
   "description": "Minimal example calendar adapter."
 }
@@ -44,11 +46,9 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-cal-core = { path = "../../crates/cal-core" }
-plugin-sdk = { path = "../../crates/plugin-sdk" }
+plugin-sdk = { path = "../aperio/crates/plugin-sdk" }
 async-trait = "0.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = "1"
 ```
 
 ## `src/lib.rs`
@@ -57,7 +57,9 @@ serde_json = "1"
 use std::os::raw::{c_char, c_void};
 
 use async_trait::async_trait;
-use cal_core::{Calendar, CalendarFeature, DateRange, Event, NewEvent, Result};
+use plugin_sdk::cal_core::{
+    Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent, Result,
+};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, CalendarVtable};
@@ -76,19 +78,27 @@ impl CalendarFeature for HelloAdapter {
     async fn get_events(&self, _cal: &str, _r: DateRange) -> Result<Vec<Event>> {
         Ok(vec![])
     }
-    // create/update/delete event etc. fall back to cal-core defaults
-    // (Unsupported) until you implement them.
+    // These have to be there too. Everything else in the trait has a default.
     async fn create_event(&self, _cal: &str, _e: NewEvent) -> Result<Event> {
-        Err(cal_core::Error::Unsupported("read-only example".into()))
+        Err(Error::Unsupported("read-only example".into()))
+    }
+    async fn update_event(&self, _e: Event) -> Result<Event> {
+        Err(Error::Unsupported("read-only example".into()))
+    }
+    async fn delete_event(&self, _e: &ItemRef, _cancel: bool) -> Result<()> {
+        Err(Error::Unsupported("read-only example".into()))
+    }
+    async fn get_free_busy(&self, _who: &[&str], _r: DateRange) -> Result<Vec<FreeBusy>> {
+        Ok(vec![])
     }
 }
 
 // ── Lifecycle ─────────────────────────────────────────────────
 /// # Safety: FFI export.
 pub unsafe extern "C" fn plugin_open_instance(
-    _config: *const c_char,
+    config: *const c_char,
 ) -> OpenInstanceResult {
-    open_instance_with(_config, |_json| Ok(HelloAdapter))
+    open_instance_with(config, |_json| Ok(HelloAdapter))
 }
 
 /// # Safety: `handle` from `plugin_open_instance`.
@@ -124,12 +134,14 @@ plugin_sdk::declare_lifecycle! {
     open_instance: plugin_open_instance,
     close_instance: plugin_close_instance,
 }
+
+// The functions the host looks for in the library.
+plugin_sdk::declare_cdylib_exports! { plugin_crate: crate }
 ```
 
-> This is illustrative — the exact helper names (`dispatch`, which
-> `cal_dispatch_helpers!` generates) come from `plugin-sdk`; check the bundled
-> `adapter-*-plugin` crates for the current spelling, which is the
-> authoritative reference.
+`dispatch` comes from `cal_dispatch_helpers!`. Only `list_calendars` has a
+wrapper here, and the other slots of the vtable stay `None`; a real adapter
+writes one for each method it has, as in [The Rust SDK](/plugins/rust-sdk/).
 
 ## Build & try
 

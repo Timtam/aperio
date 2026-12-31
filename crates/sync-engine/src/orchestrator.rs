@@ -649,6 +649,14 @@ impl SyncOrchestrator {
         })
     }
 
+    /// As [`Self::hold_rounds`], but refused where it would have to wait.
+    pub fn hold_rounds_now(&self) -> SyncResult<RoundHold<'_>> {
+        Ok(RoundHold {
+            guard: Some(InFlightGuard::acquire(&self.in_flight)?),
+            ended: &self.hold_ended,
+        })
+    }
+
     /// Wait until no round runs and none is held, [`HOLD_ROUNDS_WAIT`] at the longest.
     pub async fn round_over(&self) -> SyncResult<()> {
         self.no_round().await.map(drop)

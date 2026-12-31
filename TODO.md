@@ -310,8 +310,10 @@ Siehe DESIGN §4.2.
     - [x] 5-8: Npm-Pakete, die kein Teil mehr braucht, sind heraus (Tonis Auftrag vom
       2026-12-30): `linkify-it`, `date-fns`, die JavaScript-Seite des
       Benachrichtigungs-Plugins, `jest-dom` am Handy.
-    - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
+    - [x] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
+    - [x] `aperio-cal/mobile` und `aperio-cal/desktop` bestehen und bauen sich
+      selbst; hier liegt keine App mehr (2026-12-31).
     - [x] Jeder Adapter hat sein eigenes Repository (`aperio-cal/ews` und so
       weiter) und prüft selbst, was Aperio von jedem verlangt
       (`crates/adapter-checks`). Jede App holt sich ihre; der Kern kennt keinen
@@ -1806,6 +1808,14 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
   fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
   der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
+- [ ] Am Konto, über das ein Gerät abgleicht, einen anderen Ordner oder Server
+  eintragen: Es gilt ab dem nächsten Start, und dann geht es dort nicht
+  richtig los (Prüfrunde 2026-12-31). Das Lesezeichen des alten Datensatzes
+  gilt weiter, es gehen nur die noch wartenden Änderungen dorthin und kein
+  Schnappschuss, und bei einem verschlüsselten Datensatz entsteht eine
+  `meta.json`, die ihn unverschlüsselt nennt. Es müsste sein, als wähle man
+  den Ort auf der Seite des Abgleichs neu, mit derselben Frage, ob
+  zusammengeführt werden soll.
 - [x] Sync-Konto wechseln, verschlüsselter Datensatz: Aperio fragte
   „Zusammenführen?“ und lehnte nach dem Ja ab, wenn der Schlüssel fehlte
   (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).

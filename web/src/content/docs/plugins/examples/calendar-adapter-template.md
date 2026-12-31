@@ -14,8 +14,8 @@ with the SDK glue from [The Rust SDK](/plugins/rust-sdk/).
 use async_trait::async_trait;
 use cal_core::{
     Calendar, CalendarFeature, Contact, ContactList, ContactsFeature, DateRange,
-    Event, NewContact, NewEvent, NewTask, Result, Section, Task, TaskList,
-    TasksFeature,
+    Event, FreeBusy, ItemRef, NewContact, NewEvent, NewTask, Result, Section,
+    Task, TaskList, TasksFeature,
 };
 
 pub struct MyAdapter {
@@ -64,6 +64,9 @@ impl CalendarFeature for MyAdapter {
         // `event.version`, if there is one, as `ev.etag` above.
         todo!()
     }
+    async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>> {
+        Ok(vec![]) // fine where your provider does not say when others are busy
+    }
     // get_events_delta(...) — implement if your provider has sync tokens;
     // otherwise the host falls back to a full range fetch.
 }
@@ -88,6 +91,7 @@ impl TasksFeature for MyAdapter {
 impl ContactsFeature for MyAdapter {
     async fn list_contact_lists(&self) -> Result<Vec<ContactList>> { todo!() }
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> { todo!() }
+    async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> { todo!() }
     async fn create_contact(&self, list_id: &str, c: NewContact) -> Result<Contact> { todo!() }
     async fn update_contact(&self, c: Contact) -> Result<Contact> { todo!() }
     async fn delete_contact(&self, contact: &ItemRef) -> Result<()> {

@@ -99,6 +99,10 @@ fn what_stays_on_one_device_cannot_be_what_an_account_needs() {
     let here = format!("{field} \"device_local\": true,");
     caught((field, &here), "cannot do without [\"server\"]");
 
+    // Nor would it with a credential Aperio does not send, whatever the plugin makes of it.
+    let slot = ("\"api_token\"", "\"access_token\"");
+    caught(slot, "requires Some(\"token\")");
+
     let account = "\"account\": {";
     let oauth = "{ \"client_id_field\": \"server\", \"access_token_field\": \"token\" }";
     let signs_in = format!("{account} \"oauth\": {oauth},");
@@ -149,11 +153,27 @@ fn what_is_right_in_another_way_passes() {
     let (_there, manifest, folder) = changed(&raw);
     asks_for_what_it_reads(&manifest, &folder);
 
-    let (_there, mut manifest, folder) =
-        changed(&[(PLUGIN, "struct InitConfig", "struct Another")]);
-    let nothing = serde_json::from_value(json!({ "fields": [] })).unwrap();
-    manifest.account = Some(nothing);
+    // An account of a place for the dataset goes to no other device.
+    let field = "\"label_key\": \"account.server\",";
+    let here = format!("{field} \"device_local\": true,");
+    let place = [
+        (SAYS, field, &*here),
+        (SAYS, "[\"contacts\"]", "[\"sync\"]"),
+    ];
+    let (_there, manifest, folder) = changed(&place);
     asks_for_what_it_reads(&manifest, &folder);
+
+    let nothing = |changes| {
+        let (there, mut manifest, folder) = changed(changes);
+        manifest.account = Some(serde_json::from_value(json!({ "fields": [] })).unwrap());
+        (there, manifest, folder)
+    };
+    let (_there, manifest, folder) = nothing(&[(PLUGIN, "struct InitConfig", "struct Another")]);
+    asks_for_what_it_reads(&manifest, &folder);
+    // One that has it all the same is held to it.
+    let (_there, manifest, folder) = nothing(&[]);
+    let said = refused(|| asks_for_what_it_reads(&manifest, &folder));
+    assert!(said.contains("cannot do without"), "{said}");
 }
 
 #[test]

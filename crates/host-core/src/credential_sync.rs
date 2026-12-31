@@ -15,9 +15,10 @@
 //!      adapter in `EncryptingAdapter` on the next push). When it's off,
 //!      nothing is emitted — credentials stay device-local.
 //!   2. **Slot must be syncable.** Only `password` / `refresh_token` /
-//!      `api_token` may travel; the short-lived `access_token` (re-derived
-//!      per device) and the E2E key itself are refused even if a caller
-//!      passes them. (See [`SecretSlot::syncable_from_wire`].)
+//!      `api_token` / `oauth_client_secret` may travel; the short-lived
+//!      `access_token` (re-derived per device), the passphrase of a key that
+//!      stays here and the E2E key itself are refused even if a caller passes
+//!      them. (See [`SecretSlot::syncable_from_wire`].)
 //!   3. **The account must travel.** A credential is keyed to an account id,
 //!      and an account that belongs to the device that made it never puts that
 //!      id on the wire — so its secret would arrive keyed to a row the other
@@ -25,14 +26,20 @@
 //!      declared capabilities answer; see
 //!      [`crate::accounts::travels_between_devices`].
 //!
+//! What arrives is written by the applier, through [`SyncedSecrets`]: an
+//! account that is open here was opened with the credential from before.
+//!
 //! The matching purge side — making sure these events never survive an
 //! E2E *downgrade* — lives in the `disable_sync_encryption` flow.
 
+use std::sync::Arc;
+
 use sync_core::{CredentialPayload, EventEnvelope, LogFile, Snapshot, SyncEvent, SyncResult};
-use sync_engine::{EventLogWriter, SecretSlot, SecretStore};
+use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore};
 
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::db::SharedConn;
+use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
 
 /// User-prefs key mirroring `meta.json.e2e_enabled` — the local flag that
@@ -112,6 +119,36 @@ pub fn emit_credential_set(
         slot: slot.wire_name().to_string(),
         secret: secret.to_string(),
     }));
+}
+
+/// The keychain as the sync writes to it: a credential that is not the one that was here is told
+/// to the registry, or its account would go on with the old one until the next start.
+pub(crate) struct SyncedSecrets {
+    pub secrets: Arc<dyn SecretStore>,
+    pub registry: Arc<AdapterRegistry>,
+}
+
+impl SecretStore for SyncedSecrets {
+    fn store(&self, account_id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
+        let before = self.secrets.retrieve(account_id, slot);
+        self.secrets.store(account_id, slot, value)?;
+        if before.map_or(true, |before| before != value) {
+            self.registry.credential_changed(account_id);
+        }
+        Ok(())
+    }
+
+    fn retrieve(&self, account_id: &str, slot: SecretSlot) -> Result<String, SecretError> {
+        self.secrets.retrieve(account_id, slot)
+    }
+
+    fn delete(&self, account_id: &str, slot: SecretSlot) -> Result<(), SecretError> {
+        self.secrets.delete(account_id, slot)
+    }
+
+    fn delete_all(&self, account_id: &str) -> Result<(), SecretError> {
+        self.secrets.delete_all(account_id)
+    }
 }
 
 /// `user_prefs` key recording which credential-slot generation this device has
@@ -274,7 +311,6 @@ pub fn downgrade_log_to_plaintext(dek: &[u8; sync_core::KEY_LEN], raw: LogFile) 
 mod tests {
     use super::*;
     use crate::db::DbHandle;
-    use std::sync::Arc;
     use sync_core::{DeviceId, EventPayload, IdPayload};
     use tempfile::TempDir;
 
@@ -426,6 +462,26 @@ mod tests {
             text.contains(SECRET),
             "carrying the secret is the whole point of the event",
         );
+    }
+
+    /// Each device gets its own, and it is worth nothing within the hour.
+    #[tokio::test]
+    async fn an_access_token_stays_here() {
+        let (tmp, db) = e2e_device();
+        let shared = db.shared();
+        let manager = sample_plugins::with(&[sample_plugins::feed::linked]);
+        let account = AccountsRepo::new(&shared)
+            .create(AdapterKind::new("feed"), "Team feed", "{}")
+            .unwrap();
+        let device = DeviceId::from_string("dev-token".into());
+        let writer = EventLogWriter::spawn(tmp.path().to_path_buf(), device);
+        for slot in [SecretSlot::AccessToken, SecretSlot::Password] {
+            let secret = slot.wire_name();
+            emit_credential_set(&writer, &shared, &manager, &account.id, slot, secret);
+        }
+        let text = flush_and_read(&tmp, writer).await;
+        assert_eq!(text.matches("credential.set").count(), 1, "{text}");
+        assert!(!text.contains("access_token"), "{text}");
     }
 
     #[tokio::test]

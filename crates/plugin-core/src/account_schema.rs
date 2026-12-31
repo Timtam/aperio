@@ -78,6 +78,15 @@ impl AccountSecretSlot {
             Self::KeyPassphrase => "key_passphrase",
         }
     }
+
+    /// Whether a credential here goes to the user's other devices, end-to-end encrypted. The
+    /// host decides that by its own list; a test there holds the two together.
+    pub fn travels(self) -> bool {
+        match self {
+            Self::RefreshToken | Self::Password | Self::ApiToken | Self::OauthClientSecret => true,
+            Self::AccessToken | Self::KeyPassphrase => false,
+        }
+    }
 }
 
 /// How a field is presented and validated. Drives the input type on both

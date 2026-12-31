@@ -90,6 +90,10 @@ host_calls! { SyncCalls, host;
         Ok::<_, HostError>({
             let shared = host.db.shared();
             let step = host.sync_actions(&shared).decrypt(&passphrase, &said).await;
+            if matches!(&step, Step::Done(done) if done.stands != Stands::Nothing) {
+                // It was opened once more for that.
+                host.place_opened();
+            }
             host.tell_once_done(step)
         });
     Send change_sync_passphrase(old: String, new: String) -> Outcome =
@@ -202,6 +206,7 @@ impl Host {
         let step = sync.choose(&accounts, place, passphrase, said).await;
         if let Step::Done(chosen) = &step {
             if chosen.outcome.stands != Stands::Nothing {
+                self.place_opened();
                 self.rounds.another_target();
                 self.tell_sync();
             }
@@ -216,6 +221,7 @@ impl Host {
         let shared = self.db.shared();
         let done = self.sync_actions(&shared).go_along(passphrase).await;
         if done.stands != Stands::Nothing {
+            self.place_opened();
             self.rounds.another_target();
             self.tell_sync();
         }
