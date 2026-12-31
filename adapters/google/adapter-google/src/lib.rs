@@ -395,10 +395,12 @@ impl TasksFeature for GoogleAdapter {
 #[async_trait]
 impl ContactsFeature for GoogleAdapter {
     async fn list_contact_lists(&self) -> CoreResult<Vec<ContactList>> {
-        // Google exposes exactly one synthetic ContactList per
-        // account — the user's address book. Static, doesn't
-        // need a fetch; the registry will still call this on
-        // every sidebar refresh and we want it to be cheap.
+        // They are the same for every account, so there is nothing to fetch. Only an account
+        // that may read none of them has none: they would stand beside the books of another
+        // account under the same ids.
+        if self.state.has_no_contacts().await {
+            return Ok(Vec::new());
+        }
         Ok(contacts::list_contact_lists())
     }
 

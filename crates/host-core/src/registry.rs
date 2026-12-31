@@ -142,6 +142,9 @@ pub struct AdapterRegistry {
     /// old server URL until the next app start. A mismatch triggers a rebuild
     /// for exactly that account.
     registered_config: Mutex<HashMap<String, Registered>>,
+    /// How often another device sent an account another credential
+    /// ([`Self::credential_changed`]).
+    credential_changes: Mutex<HashMap<String, u64>>,
     /// The accounts whose adapter went because it did not open with their new
     /// settings, until [`Self::unregister_removed`] tells the host.
     lost_adapter: Mutex<HashSet<String>>,
@@ -213,6 +216,9 @@ struct Registered {
     config: String,
     /// Which server and user that names ([`settings_digest`]).
     digest: String,
+    /// How many changes of its credentials there had been before it was opened
+    /// ([`AdapterRegistry::credential_changed`]): with another number it has an old one.
+    credentials: u64,
 }
 
 impl AdapterRegistry {
@@ -347,6 +353,7 @@ impl AdapterRegistry {
             routes: Mutex::new(Routes::default()),
             unregisterable: Mutex::new(HashSet::new()),
             registered_config: Mutex::new(HashMap::new()),
+            credential_changes: Mutex::default(),
             lost_adapter: Mutex::default(),
             cache: OnceLock::new(),
             plugin_manager,
@@ -450,8 +457,21 @@ impl AdapterRegistry {
     /// credentials don't exist on this device fail `try_register` — that's
     /// expected (the reconnect wizard covers them); they're logged and
     /// skipped, exactly as at bootstrap.
-    pub fn register_missing(&self, repo: &AccountsRepo<'_>) -> usize {
+    pub fn register_missing(&self, repo: &AccountsRepo<'_>) -> Vec<String> {
         self.register_persisted(repo, true)
+    }
+
+    /// Another device sent a credential for `account_id`, and it is not the one that was here.
+    /// The adapter was given that one when it opened and would go on being refused with it, so
+    /// the next [`Self::register_missing`] opens it anew.
+    pub(crate) fn credential_changed(&self, account_id: &str) {
+        let mut changes = self.credential_changes.lock().expect("registry poisoned");
+        *changes.entry(account_id.to_owned()).or_default() += 1;
+    }
+
+    fn credential_changes(&self, account_id: &str) -> u64 {
+        let changes = self.credential_changes.lock().expect("registry poisoned");
+        changes.get(account_id).copied().unwrap_or_default()
     }
 
     /// The other half of [`Self::register_missing`]: drop the adapter of every
@@ -514,7 +534,7 @@ impl AdapterRegistry {
     /// Shared body of [`Self::bootstrap`] + [`Self::register_missing`].
     /// `only_missing` skips accounts that already have an adapter.
     /// Returns the number of accounts newly registered.
-    fn register_persisted(&self, repo: &AccountsRepo<'_>, only_missing: bool) -> usize {
+    fn register_persisted(&self, repo: &AccountsRepo<'_>, only_missing: bool) -> Vec<String> {
         let phase = if only_missing {
             "post-sync"
         } else {
@@ -524,10 +544,10 @@ impl AdapterRegistry {
             Ok(a) => a,
             Err(err) => {
                 warn!(?err, phase, "failed to list accounts");
-                return 0;
+                return Vec::new();
             }
         };
-        let mut registered = 0usize;
+        let mut registered = Vec::new();
         for account in accounts {
             // Local is host-internal; DeviceCalendar is built + inserted by
             // `aperio-host` once the phone hands its store over. Neither registers here.
@@ -549,27 +569,31 @@ impl AdapterRegistry {
                 // instance's in-memory state — UNLESS the persisted config no
                 // longer matches what it was registered with: then a synced
                 // `account.updated` (an edit from another device) changed the
-                // row under it, and the rebuild is exactly what's wanted. The
-                // rebuild counts as a registration so the hosts answer with
-                // their warm pass, fetching from the new endpoint.
+                // row under it, and the rebuild is exactly what's wanted. So it
+                // is where a credential came from there. The rebuild counts as
+                // a registration so the hosts answer with their warm pass,
+                // fetching from the new endpoint.
                 // An adapter with NO recorded fingerprint (registered through
                 // a non-schema path) is treated as current — the pre-existing
                 // "never rebuild a live adapter" behaviour — because a missing
                 // entry misread as "changed" would rebuild it every round and
                 // answer each with a full warm pass.
+                let credentials = self.credential_changes(&account.id);
                 let unchanged = self
                     .registered_config
                     .lock()
                     .expect("registry poisoned")
                     .get(&account.id)
-                    .is_none_or(|with| with.config == account.config_json);
+                    .is_none_or(|with| {
+                        with.config == account.config_json && with.credentials == credentials
+                    });
                 if unchanged {
                     continue;
                 }
             }
             match self.try_register(&account) {
                 Ok(()) => {
-                    registered += 1;
+                    registered.push(account.id.clone());
                     self.unregisterable
                         .lock()
                         .expect("registry poisoned")
@@ -623,10 +647,6 @@ impl AdapterRegistry {
         registered
     }
 
-    /// Whether `account_id` already has an adapter on ANY feature surface.
-    /// All four maps are consulted because the surfaces an account fills
-    /// depend on its kind (VC accounts only ever land in `external_vc`,
-    /// Todoist only in `external_tasks`, …).
     /// Whether this adapter places nothing here — its only capability is sync.
     ///
     /// Read off the manifests directly rather than through `adapter_kinds()`,
@@ -638,10 +658,12 @@ impl AdapterRegistry {
             .is_some_and(|p| p.manifest.only_syncs())
     }
 
-    /// Whether ANY adapter map holds an instance for this account. Public so a
-    /// command can refuse honestly instead of no-opping: "re-sync from scratch"
-    /// on an account whose adapter never registered wipes nothing, fetches
-    /// nothing, and used to say nothing.
+    /// Whether ANY adapter map holds an instance for this account. All four are
+    /// asked because the surfaces an account fills depend on its kind (VC
+    /// accounts only ever land in `external_vc`, Todoist only in
+    /// `external_tasks`, …). Public so a command can refuse honestly instead of
+    /// no-opping: "re-sync from scratch" on an account whose adapter never
+    /// registered wipes nothing, fetches nothing, and used to say nothing.
     pub fn has_adapter(&self, account_id: &str) -> bool {
         self.external_cal
             .read()
@@ -810,6 +832,7 @@ impl AdapterRegistry {
         let with = Registered {
             config: config.to_owned(),
             digest: settings_digest(None, config),
+            credentials: self.credential_changes(account_id),
         };
         let mut registered = self.registered_config.lock().expect("registry poisoned");
         registered.insert(account_id.to_owned(), with);
@@ -1218,6 +1241,8 @@ impl AdapterRegistry {
                 let digest = settings_digest(Some(&schema), &account.config_json);
                 let before = self.registered_as(&account.id);
                 let another = before.is_some_and(|before| before != digest);
+                // Before the keychain is read: one that comes after that is not in this adapter.
+                let credentials = self.credential_changes(&account.id);
                 let opened =
                     self.register_from_schema(account, &plugin.manifest.id.clone(), &schema);
                 if let Err(err) = opened {
@@ -1239,6 +1264,7 @@ impl AdapterRegistry {
                 let with = Registered {
                     config: account.config_json.clone(),
                     digest,
+                    credentials,
                 };
                 self.registered_config
                     .lock()
@@ -2227,7 +2253,7 @@ mod tests {
 
         assert_eq!(
             registry.register_missing(&repo),
-            1,
+            std::slice::from_ref(&synced.id),
             "only the adapter-less account is registered",
         );
 
@@ -2245,7 +2271,7 @@ mod tests {
         );
 
         // Idempotent: a second round applies nothing new, so nothing registers.
-        assert_eq!(registry.register_missing(&repo), 0);
+        assert!(registry.register_missing(&repo).is_empty());
     }
 
     #[test]
@@ -2261,7 +2287,7 @@ mod tests {
         // registered", so a round with only these must not kick a warm pass.
         repo.create(AdapterKind::new("device_calendar"), "Phone", "{}")
             .expect("create device-calendar account");
-        assert_eq!(registry.register_missing(&repo), 0);
+        assert!(registry.register_missing(&repo).is_empty());
         assert!(cal_adapter(&registry, LOCAL_ID).is_none());
     }
 

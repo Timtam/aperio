@@ -266,10 +266,9 @@ impl ApiState {
         if self.tokens.lock().await.access_token.is_empty() {
             self.refresh_access_token().await?;
         }
-        let tokens = self.tokens.lock().await;
-        if tokens.scope.as_deref().is_some_and(auth::is_drive_alone) {
-            // An account of the retired Drive adapter. Google would answer every request 403,
-            // which says nothing of the way out: signing in again asks for all of it.
+        if self.is_drive_alone().await {
+            // Google would answer every request 403, which says nothing of the way out: signing
+            // in again asks for all of it.
             return Err(GoogleError::Http {
                 status: 401,
                 message: "this account was connected for Drive storage only; reconnect it to use \
@@ -277,7 +276,21 @@ impl ApiState {
                     .into(),
             });
         }
-        Ok(tokens.access_token.clone())
+        Ok(self.tokens.lock().await.access_token.clone())
+    }
+
+    /// Whether Google has said that this account was connected for Drive alone, as the retired
+    /// Drive adapter did.
+    async fn is_drive_alone(&self) -> bool {
+        let tokens = self.tokens.lock().await;
+        tokens.scope.as_deref().is_some_and(auth::is_drive_alone)
+    }
+
+    /// Whether this account has no address books: it was connected for Drive alone. Google
+    /// says so with the first access token; where it cannot be asked now, the account has them.
+    pub(crate) async fn has_no_contacts(&self) -> bool {
+        let _ = self.access().await;
+        self.is_drive_alone().await
     }
 
     /// Run the refresh-token grant and replace the in-memory token
@@ -1703,6 +1716,7 @@ pub(crate) fn urlencoding(s: &str) -> String {
 mod tests {
     use super::*;
     use cal_core::EventRecurrence;
+    use cal_core::{CalendarFeature, ContactsFeature, TasksFeature};
     use chrono::{NaiveDate, TimeZone};
 
     #[test]
@@ -2540,8 +2554,15 @@ mod tests {
             .await;
         let state = fixture_state(&server.url());
         *state.tokens.lock().await = TokenSet::from_refresh("lasts".into());
-        for _ in 0..2 {
-            let err = crate::to_core_error(list_calendars(&state).await.unwrap_err());
+        let adapter = crate::GoogleAdapter { state };
+        // The address books are the same for every account, and still this one has none. That
+        // is an answer: the ones it had until now go.
+        assert_eq!(adapter.list_contact_lists().await.unwrap(), []);
+        let refused = [
+            adapter.list_calendars().await.unwrap_err(),
+            adapter.list_task_lists().await.unwrap_err(),
+        ];
+        for err in refused {
             assert!(matches!(err, cal_core::Error::Authentication(_)), "{err:?}");
             assert!(err.message().contains("Drive storage only"), "{err:?}");
         }
@@ -2550,6 +2571,18 @@ mod tests {
         assert!(!auth::is_drive_alone(&auth::scopes(
             auth::ClientRegistration::Builtin
         )));
+    }
+
+    /// Where Google cannot be asked, an account keeps the address books it has.
+    #[tokio::test]
+    async fn the_address_books_are_there_without_an_access_token() {
+        let mut server = mockito::Server::new_async().await;
+        let refresh = server.mock("POST", "/token").with_status(503);
+        let _refresh = refresh.create_async().await;
+        let state = fixture_state(&server.url());
+        *state.tokens.lock().await = TokenSet::from_refresh("lasts".into());
+        let adapter = crate::GoogleAdapter { state };
+        assert_eq!(adapter.list_contact_lists().await.unwrap().len(), 3);
     }
 
     #[tokio::test]

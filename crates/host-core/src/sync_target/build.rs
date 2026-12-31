@@ -31,6 +31,9 @@ pub enum Unbuildable {
     HostKeyNotTrusted { host_port: String },
     /// The plugin is missing, disabled, or rejected the config.
     PluginRefused { message: String },
+    /// Whether this device encrypts could not be read. Taken for a no, its next
+    /// round would send readable what was asked to be encrypted.
+    FlagUnread { message: String },
 }
 
 impl std::fmt::Display for Unbuildable {
@@ -50,6 +53,12 @@ impl std::fmt::Display for Unbuildable {
                 "the host key for {host_port} has not been trusted on this device",
             ),
             Self::PluginRefused { message } => write!(f, "sync plugin refused: {message}"),
+            Self::FlagUnread { message } => {
+                write!(
+                    f,
+                    "whether this device encrypts could not be read: {message}"
+                )
+            }
         }
     }
 }
@@ -68,11 +77,10 @@ pub(super) fn e2e_key(secrets: &dyn SecretStore) -> Option<[u8; sync_core::crypt
 }
 
 /// Whether this device encrypts what it uploads.
-pub(super) fn e2e_enabled(prefs: &UserPrefsRepo<'_>) -> bool {
-    prefs
-        .get(sync_engine::whitelist::PREF_E2E_ENABLED)
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("true")
+pub(super) fn e2e_enabled(prefs: &UserPrefsRepo<'_>) -> Result<bool, Unbuildable> {
+    let flag = prefs.get(sync_engine::whitelist::PREF_E2E_ENABLED);
+    let flag = flag.map_err(|err| Unbuildable::FlagUnread {
+        message: err.to_string(),
+    })?;
+    Ok(flag.as_deref() == Some("true"))
 }

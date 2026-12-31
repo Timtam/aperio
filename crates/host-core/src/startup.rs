@@ -14,7 +14,7 @@ use crate::cache::{
     drop_unserved_caches, reconcile_cache_generation, CacheStore, RefreshCoordinator,
     CACHE_GENERATION,
 };
-use crate::credential_sync::backfill_new_syncable_slots;
+use crate::credential_sync::{backfill_new_syncable_slots, SyncedSecrets};
 use crate::db::DbHandle;
 use crate::plugin_channel::HostChannel;
 use crate::registry::AdapterRegistry;
@@ -78,12 +78,16 @@ pub fn open(
     let cache = Arc::new(CacheStore::new(db.clone()));
     let cache_reset = tidied(&cache, &registry, &accounts, &prefs);
 
+    let synced = SyncedSecrets {
+        secrets: Arc::clone(secrets),
+        registry: Arc::clone(&registry),
+    };
     // One boot instant, for the writer (which names its session file with it) and the
     // orchestrator (which cleans up older ones).
     let sync = build_orchestrator(
         shared.clone(),
         data_dir.to_path_buf(),
-        Arc::clone(secrets),
+        Arc::new(synced),
         Arc::clone(plugins),
         chrono::Utc::now(),
     );

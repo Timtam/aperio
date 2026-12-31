@@ -4,8 +4,8 @@
 //! [`oauth_loopback`]'s.
 //!
 //! Refresh uses `grant_type=refresh_token` against the same token
-//! endpoint. The refresh token is long-lived (≈ 6 months) and gets
-//! stored next to the access token in the platform keychain.
+//! endpoint. The refresh token is long-lived (≈ 6 months) and is
+//! kept in the platform keychain; access tokens are not kept.
 
 use chrono::{DateTime, Utc};
 use oauth_loopback::{AuthorizeResponse, Fresh, Loopback};

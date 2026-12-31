@@ -55,6 +55,7 @@ impl From<Unbuildable> for Refusal {
             Unbuildable::HostKeyNotTrusted { .. } => "host_key_not_trusted",
             Unbuildable::MissingCredential { .. } => "auth",
             Unbuildable::AccountMissing { .. } => "not_found",
+            Unbuildable::FlagUnread { .. } => "internal",
             Unbuildable::NotConfigured
             | Unbuildable::Incomplete { .. }
             | Unbuildable::PluginRefused { .. } => "invalid_input",

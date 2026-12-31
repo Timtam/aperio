@@ -129,7 +129,7 @@ Jetzt entstehen die beiden Zeichenketten für Aperio:
 
 > **Sicherheit:** Client-ID und -Secret identifizieren nur deine
 > App-Registrierung — sie gewähren für sich genommen keinen Zugriff auf dein
-> Konto. Die eigentlichen Zugangs-Tokens entstehen erst durch deine
-> Anmeldung im Browser und werden von Aperio lokal gespeichert; bei
-> aktivierter [E2E-Verschlüsselung](/de/guides/tutorial/09-synchronization/) wandern
+> Konto. Den gibt erst deine Anmeldung im Browser, die Aperio im
+> Schlüsselbund dieses Geräts aufbewahrt; bei
+> aktivierter [E2E-Verschlüsselung](/de/guides/tutorial/09-synchronization/) wandert
 > sie zusätzlich verschlüsselt zwischen deinen Geräten.

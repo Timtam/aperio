@@ -50,13 +50,33 @@ const HOST_KEYS: [&str; 2] = [CLIENT_SOURCE_KEY, CLIENT_FINGERPRINT_KEY];
 /// setting that says its default: a row that has nothing of it means the same,
 /// and one from before the adapter asked for it is no other account.
 pub(crate) fn settings_digest(schema: Option<&AccountSchema>, config_json: &str) -> String {
+    digest_of(schema, config_json, |field| {
+        !field.device_local && !field.sync_only
+    })
+}
+
+/// As [`settings_digest`], to tell whether an account names the same dataset where it is what
+/// a device syncs through: what only that use asks for counts, and so does a folder of this
+/// device. `config_json` has the device's own settings as well.
+pub(crate) fn place_digest(schema: Option<&AccountSchema>, config_json: &str) -> String {
+    digest_of(schema, config_json, |field| {
+        !field.device_local || field.kind == AccountFieldKind::Directory
+    })
+}
+
+/// `counts` says so of a field that has nothing to do with how the account signs in.
+fn digest_of(
+    schema: Option<&AccountSchema>,
+    config_json: &str,
+    counts: impl Fn(&AccountField) -> bool,
+) -> String {
     let settings = match serde_json::from_str(config_json) {
         Ok(Value::Object(mut config)) => {
             config.retain(|key, _| !HOST_KEYS.contains(&key.as_str()));
             for field in schema.iter().flat_map(|schema| &schema.fields) {
                 let oauth = schema.and_then(|schema| schema.oauth.as_ref());
                 let client = oauth.is_some_and(|oauth| oauth.is_client_field(&field.key));
-                let no_name = client || field.is_secret() || field.device_local || field.sync_only;
+                let no_name = client || field.is_secret() || !counts(field);
                 let says_nothing = |value: &Value| {
                     let blank =
                         value.is_null() || value.as_str().is_some_and(|v| v.trim().is_empty());
@@ -1126,6 +1146,51 @@ mod tests {
         );
     }
 
+    /// The dataset is another where the server or the folder is, wherever that is kept, and
+    /// the same however the account signs in.
+    #[test]
+    fn settings_say_which_dataset_it_is() {
+        let schema = AccountSchema {
+            fields: vec![
+                field("server_url", AccountFieldKind::Url, None, true),
+                AccountField {
+                    default: Some(AccountFieldDefault::Text("Aperio".into())),
+                    sync_only: true,
+                    ..field("folder_name", AccountFieldKind::Text, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("folder", AccountFieldKind::Directory, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("signs_in_by", AccountFieldKind::Choice, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("key_path", AccountFieldKind::File, None, false)
+                },
+            ],
+            ..AccountSchema::default()
+        };
+        let digest = |config: &str| place_digest(Some(&schema), config);
+        let one = digest(r#"{"server_url":"one"}"#);
+        for same in [
+            r#"{"server_url":"one","folder_name":"Aperio"}"#,
+            r#"{"server_url":"one","signs_in_by":"key","key_path":"/home/anna/key"}"#,
+            r#"{"server_url":"one","client_source":"builtin","client_fingerprint":"F"}"#,
+        ] {
+            assert_eq!(digest(same), one, "{same}");
+        }
+        for other in [
+            r#"{"server_url":"two"}"#,
+            r#"{"server_url":"one","folder_name":"Work"}"#,
+            r#"{"server_url":"one","folder":"/tmp"}"#,
+        ] {
+            assert_ne!(digest(other), one, "{other}");
+        }
+    }
+
     /// Webex's shape: the only secret it declares IS the OAuth client secret,
     /// which belongs to the build. Nothing here a probe could authenticate
     /// with, so the form must not offer to try — that attempt failed naming
@@ -1957,6 +2022,45 @@ mod tests {
         assert_eq!(parsed["client_secret"], "s3cr3t");
         assert_eq!(parsed["refresh_token"], "r3fresh");
         assert_eq!(parsed["use_personal_room"], true);
+    }
+
+    /// What a manifest's author is told stays on the device does, and nothing else.
+    #[test]
+    fn a_credential_travels_as_the_manifest_is_told() {
+        for slot in SecretSlot::ALL {
+            let name = Value::String(slot.wire_name().into());
+            // The key of the encryption itself is none a manifest can name.
+            let Ok(named) = serde_json::from_value::<AccountSecretSlot>(name) else {
+                assert_eq!(*slot, SecretSlot::SyncEncryptionKey);
+                continue;
+            };
+            assert_eq!(host_slot(named), *slot);
+            let goes = SecretSlot::syncable_from_wire(slot.wire_name()).is_some();
+            assert_eq!(named.travels(), goes, "{slot:?}");
+        }
+    }
+
+    /// One that does is handed the one this device has, and opens without it on the others.
+    #[test]
+    fn an_access_token_is_handed_over_where_it_is() {
+        let mut schema = oauth_schema();
+        schema.oauth.as_mut().unwrap().access_token_field = Some("access_token".into());
+        let mut kept = vec![
+            (SecretSlot::RefreshToken, "r3fresh"),
+            (SecretSlot::OauthClientSecret, "s3cr3t"),
+            (SecretSlot::AccessToken, "sh0rt"),
+        ];
+        let opened = |kept: &[_]| {
+            let config = init_config(
+                &schema,
+                r#"{"client_id":"C"}"#,
+                Keychain::new(kept).reader(),
+            );
+            serde_json::from_str::<Value>(&config.unwrap()).unwrap()
+        };
+        assert_eq!(opened(&kept)["access_token"], "sh0rt");
+        kept.pop();
+        assert_eq!(opened(&kept).get("access_token"), None);
     }
 
     #[test]
