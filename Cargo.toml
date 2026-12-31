@@ -170,7 +170,7 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat
 # `cargo xtask windows-zones`.
 jiff-tzdb = "=1.0.0"
 # The device's own zone by name, so a rule that repeats on the device's days
-# can be expanded on a NAMED clock (see host-core's `device_clock`).
+# can be expanded on a NAMED clock (ical-mapping's `device_zone` asks).
 iana-time-zone = "0.1"
 ts-rs = { version = "12", features = ["chrono-impl"] }
 
