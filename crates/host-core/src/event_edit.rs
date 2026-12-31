@@ -98,7 +98,8 @@ pub struct EventSaved {
     pub outcome: Outcome,
     /// What is said is to be read, not only heard, before the editor goes on.
     pub notice: bool,
-    /// It failed, and may stand all the same.
+    /// It failed, and may stand all the same. Where saving again would make another one,
+    /// it counts as done in part, so that the editor closes.
     pub may_stand: bool,
     /// `None` where nothing was written that others are to follow.
     pub written: Option<EventWritten>,
@@ -721,6 +722,14 @@ impl EventMoves<'_> {
         let accepts = LossAccepted::answered(&said.answers).is_some();
         let mut asks_loss = false;
         let mut occurrence = None;
+        let makes_another = match &write {
+            Write::New(_) | Write::OfItsOwn(_) => true,
+            Write::Rest(_) => false,
+            Write::Save(save, _) => {
+                let from = save.previous_calendar_id.as_ref();
+                from.is_some_and(|from| *from != save.event.calendar_id)
+            }
+        };
         let saved = match write {
             Write::New(create) => create_event(&self.writes, create).await,
             Write::OfItsOwn(detach) => {
@@ -744,6 +753,12 @@ impl EventMoves<'_> {
                 return match facts.loss {
                     Some(loss) if would_lose && asks_loss => {
                         Err(Halt::Ask(ask_loss(loss, &sent.title)))
+                    }
+                    _ if makes_another && self.is_unclear(&facts, &sent.calendar_id) => {
+                        let unclear = key("dialogs.event.arrivalUnclear");
+                        let why = write_failure_reason(&Failure::from(&facts));
+                        let unclear = unclear.with("title", sent.title.as_str());
+                        Ok(may_stand(unclear.with("detail", why)))
                     }
                     _ => Ok(failed(&err)),
                 };
@@ -823,9 +838,18 @@ impl EventMoves<'_> {
         waits.of_saved(&saved, false)
     }
 
+    /// Whether nobody knows if what failed with `facts` reached the provider of `calendar`.
+    fn is_unclear(&self, facts: &WriteError, calendar: &str) -> bool {
+        let account = self.writes.account_of(calendar);
+        facts.leftover.is_none()
+            && facts.landed() == Landed::Maybe
+            && self.writes.has_provider(&account)
+    }
+
     /// Cut a series, and say what became of both parts (136, 144-146, 203, 210, 212, 253).
     async fn split(&self, split: SeriesSplit, sent: Event, stood: Option<Event>) -> EventSaved {
         let title = sent.title.clone();
+        let calendar = sent.calendar_id.clone();
         let cut_at = split.cut_at;
         let invited = split.tail.event.send_invitations;
         let on_day = |word: &str| {
@@ -834,15 +858,6 @@ impl EventMoves<'_> {
         };
         let reason = |failure: &WriteError| write_failure_reason(&Failure::from(failure));
         let error = |word: &str| key(format!("dialogs.event.writeError.{word}"));
-        // A new series may stand beside the old one: saving again would make another.
-        let closes = |said: Message| EventSaved {
-            outcome: Outcome::partly(said),
-            notice: true,
-            may_stand: true,
-            written: None,
-            carry: None,
-            to_send: Vec::new(),
-        };
         let outcome = match split_series(&self.writes, split).await {
             Ok(outcome) => outcome,
             Err(err) => return failed(&err),
@@ -891,10 +906,17 @@ impl EventMoves<'_> {
                 }
             }
             SeriesSplitOutcome::TailUnsure { failure } => match failure.leftover {
+                None if self.is_unclear(&failure, &calendar) => {
+                    let doubt = on_day("thisAndFutureNewUnclear").with("detail", reason(&failure));
+                    may_stand(match invited {
+                        true => Message::from(doubt).then(error("invitationsMayHaveGone")),
+                        false => doubt.into(),
+                    })
+                }
                 None => failed_as(&failure),
                 Some(_) => {
                     let said = Message::from(on_day("thisAndFutureNewMayStand"));
-                    closes(match failure.invited {
+                    may_stand(match failure.invited {
                         true => said.then(error("invitationsMayHaveGone")),
                         false => said,
                     })
@@ -902,7 +924,7 @@ impl EventMoves<'_> {
             },
             SeriesSplitOutcome::Twice { failure } => {
                 let doubt = on_day("thisAndFutureMaybeTwice").with("detail", reason(&failure));
-                closes(match invited {
+                may_stand(match invited {
                     true => Message::from(doubt).then(error("invitationsMayHaveGone")),
                     false => doubt.into(),
                 })
@@ -1058,6 +1080,18 @@ fn not_loaded(title: &str) -> Sentence {
 
 fn last_look_missed(title: &str) -> Sentence {
     key("dialogs.event.lastLookMissed").with("title", title)
+}
+
+/// Something new may stand: saving again would make another one, so the form closes.
+fn may_stand(said: impl Into<Message>) -> EventSaved {
+    EventSaved {
+        outcome: Outcome::partly(said),
+        notice: true,
+        may_stand: true,
+        written: None,
+        carry: None,
+        to_send: Vec::new(),
+    }
 }
 
 fn failed(err: &Error) -> EventSaved {

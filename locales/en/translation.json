@@ -1964,6 +1964,8 @@
       "seriesShiftRefused": "\"{{title}}\" cannot move to the new date or time as a whole series: {{reason}}. Choose the repeat yourself.",
       "thisAndFutureMaybeTwice": "\"{{title}}\" may now show twice from {{date}}: the old series could not be cut short, because {{detail}}, and the new one could not be deleted again. Please check the calendar.",
       "thisAndFutureNewMayStand": "\"{{title}}\" may now show twice from {{date}}: the new series could neither be completed nor deleted again, and the old one still runs on. Please check the calendar.",
+      "thisAndFutureNewUnclear": "\"{{title}}\" may now show twice from {{date}}: whether the new series was created is unclear, because {{detail}}. The old one still runs on. Please check the calendar.",
+      "arrivalUnclear": "Whether \"{{title}}\" reached the calendar is unclear, because {{detail}}. Check there before you try again.",
       "thisAndFutureUpdatedMaybeTwice": "\"{{title}}\" was changed from this occurrence on. But whether the old series now ends before it is unclear, because {{detail}}. From {{date}} it may show twice. Please check it.",
       "seriesLoadFailed": "Could not load the series \"{{title}}\"; no changes were made.",
       "seriesLoadFailedOpen": "The series could not be loaded. Try again, or edit only this event.",

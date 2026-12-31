@@ -1764,21 +1764,6 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       umstellen, die sich beide auf ihn beziehen. Gefunden in der Prüfrunde
       von 4-2.
 
-### B21 · Ein Termin, der vielleicht schon steht, lässt sich noch einmal speichern `[ ]`
-
-- [ ] **Nur wo er nicht warten kann.** Geht beim Anlegen die Antwort des
-      Anbieters verloren, übernimmt der Kern den Termin meist in die
-      ausstehenden Änderungen und sieht selbst nach, ob er schon steht. Zwei
-      Arten warten nicht (`NewEvent::can_wait_to_be_made`): ein Termin aus
-      einer Datei und einer, dessen Einladung als Datei verschickt wird. Dort
-      sagt der Kern `may_stand`, und nach `DESIGN-core-frontends.md` §3.31
-      lässt sich der Editor dann nur noch schließen. Desktop, Handy und Tablet
-      lesen das Feld dafür nicht, „Speichern“ geht noch, und der Termin kann
-      doppelt entstehen. Vorschlag: Der Kern nennt so einen Ausgang wie einen,
-      der zum Teil steht (`Stands`), mit einem Satz, dass du erst im Kalender
-      nachsehen sollst; dann schließen alle drei von selbst. Gefunden in der
-      Durchsicht von `aperio-cal/remarkable` #7.
-
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
 ### C1 · Task-Recurrence in EWS & Todoist (§9.1)

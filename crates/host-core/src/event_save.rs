@@ -106,10 +106,15 @@ impl<'a> EventWriteHost<'a> {
     }
 
     /// The account a calendar belongs to; an unknown calendar is a local one.
-    fn account_of(&self, calendar_id: &str) -> String {
+    pub(crate) fn account_of(&self, calendar_id: &str) -> String {
         self.registry
             .account_for_calendar(calendar_id)
             .unwrap_or_else(|| LOCAL_ID.to_string())
+    }
+
+    /// Whether what is written to the account goes to a provider, whose answer can get lost.
+    pub(crate) fn has_provider(&self, account: &str) -> bool {
+        account != LOCAL_ID && !self.operations.is_device_account(account)
     }
 
     /// The adapter of an external account, or the error for a calendar no live
@@ -763,8 +768,8 @@ async fn create_new(
             return Ok((row, None));
         }
     }
-    let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
-    let may_wait = may_wait.filter(|_| has_provider && new.can_wait_to_be_made());
+    let can_wait = host.has_provider(account) && new.can_wait_to_be_made();
+    let may_wait = may_wait.filter(|_| can_wait);
     let Some(Asked { by, .. }) = may_wait else {
         if matches!(of, Of::Cut(..)) {
             return Err(Error::Unsupported("such a series cannot wait".into()));
