@@ -184,12 +184,9 @@ impl<'a> Form<'a> {
         (switched.form, words)
     }
 
-    /// Its rule in words, where its fields cannot hold all of it. They would show another one.
-    pub(super) fn repeat_beyond_fields(&self, shown: &ShownRepeat) -> Option<Message> {
+    /// Its rule in words, as a save would write it. None where it does not repeat.
+    pub(super) fn repeat_in_words(&self, shown: &ShownRepeat) -> Option<Message> {
         let rrule = shown.repeat.rrule.as_deref()?;
-        if shown.repeat.is_whole() {
-            return None;
-        }
         let Some(row) = self.repeating_row() else {
             // Not stored yet, its days are those you type: at noon and on UTC a day of the
             // rule is a day of the calendar.

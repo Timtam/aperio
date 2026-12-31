@@ -576,17 +576,23 @@ mod an_event_of_a_file {
     #[test]
     fn says_its_rule_where_the_fields_cannot() {
         let last_workday = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1";
-        let beyond = |rrule: &str| {
-            let given = of_file(None, Some(rrule));
+        let said = |rrule: Option<&str>| {
+            let given = of_file(None, rrule);
             match event_form_shown(&opened(&given, EditScope::Series), &given).repeat {
-                RepeatFieldShown::Fields { beyond, .. } => beyond,
+                RepeatFieldShown::Fields { beyond, text, .. } => (beyond, german(&text)),
                 other => panic!("{other:?}"),
             }
         };
-        let note = beyond(last_workday).expect("the fields name the last Monday");
+        let (note, text) = said(Some(last_workday));
+        let note = note.expect("the fields name the last Monday");
         assert_eq!(german(&note.label.into()), "Genaue Wiederholung");
-        assert_ne!(german(&note.text), "");
-        assert_eq!(beyond("FREQ=WEEKLY;BYDAY=MO;UNTIL=20270201T080000Z"), None);
+        assert_eq!(german(&note.text), text);
+        assert_ne!(text, "");
+        // And in words also where they can, or where it does not repeat.
+        let (note, text) = said(Some("FREQ=WEEKLY;BYDAY=MO;UNTIL=20270201T080000Z"));
+        assert_eq!(note, None);
+        assert!(text.contains("Montag") && text.contains("2027"), "{text}");
+        assert_eq!(said(None), (None, "Keine".into()));
     }
 }
 
