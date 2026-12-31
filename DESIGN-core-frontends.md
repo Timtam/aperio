@@ -1,6 +1,6 @@
 # Kern und Oberflächen
 
-**Stand:** 2026-12-31. Richtung von Toni am 2026-12-28; die Stufen 0 bis 6 sind gebaut, mit dem reMarkable beginnt Stufe 7 (§4.4).
+**Stand:** 2026-12-31. Richtung von Toni am 2026-12-28; die Stufen 0 bis 6 sind gebaut, Stufe 7, das reMarkable, läuft (§4.4).
 
 ## 1. Ziel
 
@@ -532,7 +532,13 @@ Entschieden:
 - **Adapter** sind fest eingebunden wie am Handy. Plugins lädt das Tablet keine.
 - **Passwörter** liegen in einer Datei neben der Datenbank, die nur ihr Besitzer liest. Einen Schlüsselspeicher hat das Tablet nicht; die Partition, auf der beide liegen, verschlüsselt es selbst.
 
-Grenze: AppLoad 0.6.0 läuft auf den Systemversionen 3.28 und 3.29. Mit jeder neuen muss es erst nachziehen, darum bleiben automatische Updates auf dem Tablet aus. Tonis Gerät hat 3.29.10.
+- **Das Programm beschreibt jeden Bildschirm ganz**, die Oberfläche zeichnet ihn nur und schickt zurück, was getippt wurde. So lässt sich dieselbe App am Rechner in einem Terminal bedienen, auch mit Screenreader, und jeder Bildschirm ohne Tablet prüfen.
+- **Zeitzone:** Das Tablet läuft auf UTC und kennt keine andere. Aperio fragt beim ersten Start danach, merkt sich die Antwort und läuft auf dieser Uhr (`TZ`). `ical_mapping::zone_definitions::device_zone` ist die eine Stelle im Kern, die nach der Zone des Geräts fragt, und richtet sich danach.
+- **Geblättert wird in Seiten**, weil Rollen auf dieser Anzeige schmiert. Keine Zeile steht auf zwei Seiten.
+
+Grenze: AppLoad 0.6.0 läuft auf den Systemversionen 3.28 und 3.29. Mit jeder neuen muss es erst nachziehen, darum bleiben automatische Updates auf dem Tablet aus. Tonis Gerät hat 3.29.1.
+
+Gemessen auf Tonis Gerät (2026-12-31): Datenbank und Netz laufen dort, und ein Abbruch mitten im Schreiben schadet der Datenbank nicht; ein Programm von Ubuntu 22.04 (ARM) startet ohne Anpassung.
 
 ## 5. Ein Verhalten statt zweier
 

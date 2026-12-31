@@ -398,7 +398,7 @@ pub struct Shown {
 }
 
 /// When an occurrence takes place.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ShownOccurrence {
     pub start: DateTime<Utc>,

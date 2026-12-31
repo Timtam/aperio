@@ -77,6 +77,8 @@ pub struct NewSyncPlaces {
     pub kinds: Vec<NewSyncPlace>,
     /// How the others are reached, which need an account signed in to first.
     pub others: Option<Message>,
+    /// Those others by their names, for an app that cannot add an account.
+    pub by_account: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -96,9 +98,9 @@ pub fn new_sync_places(plugins: &PluginManager, lang: &str) -> NewSyncPlaces {
         let manifest = LoadedPlugins(plugins).manifest(&kind.kind);
         manifest.is_some_and(|it| it.takes_new_place(&kind.kind))
     });
-    let names: Vec<String> = others.into_iter().map(|kind| kind.name).collect();
-    let others =
-        (!names.is_empty()).then(|| said("placesByAccount").with("names", names.join(", ")));
+    let by_account: Vec<String> = others.into_iter().map(|kind| kind.name).collect();
+    let others = (!by_account.is_empty())
+        .then(|| said("placesByAccount").with("names", by_account.join(", ")));
     NewSyncPlaces {
         kinds: kinds
             .into_iter()
@@ -108,6 +110,7 @@ pub fn new_sync_places(plugins: &PluginManager, lang: &str) -> NewSyncPlaces {
             })
             .collect(),
         others: others.map(Into::into),
+        by_account,
     }
 }
 

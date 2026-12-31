@@ -10,7 +10,7 @@
 //! the device's clock as those of a timed one are.
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use cal_zone::{WallPolicy, Zone};
 
@@ -18,7 +18,7 @@ use cal_zone::{WallPolicy, Zone};
 const MINUTES_PER_DAY: u16 = 24 * 60;
 
 /// The first and the last day an event covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventDays {
     #[cfg_attr(feature = "ts-export", ts(type = "string"))]
@@ -28,7 +28,7 @@ pub struct EventDays {
 }
 
 /// Which of its days an event is on, for one that covers several.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayOfEvent {
     /// Counted from 1.

@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use cal_zone::Zone;
 
@@ -39,7 +39,7 @@ use crate::{
 };
 
 /// What the calendars show between two moments.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CalendarWindow {
     /// The events in view, each once: a series by its one row.
@@ -59,7 +59,7 @@ pub struct CalendarWindow {
 }
 
 /// A task that is shown on some day.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ShownTask {
     pub task: Task,
@@ -70,7 +70,7 @@ pub struct ShownTask {
 }
 
 /// A task on one day.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct TaskRow {
     /// Which of [`CalendarWindow::tasks`].
@@ -88,7 +88,7 @@ pub struct TaskRow {
 }
 
 /// An event as it is shown, or one occurrence of it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ShownEvent {
     /// Which of [`CalendarWindow::events`].
@@ -100,7 +100,7 @@ pub struct ShownEvent {
 }
 
 /// One day and its rows, in the order they start.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct WindowDay {
     #[cfg_attr(feature = "ts-export", ts(type = "string"))]
@@ -118,7 +118,7 @@ pub struct WindowDay {
 }
 
 /// One of a day, by its place in [`WindowDay::rows`] or in [`WindowDay::tasks`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum InOrder {
@@ -174,7 +174,7 @@ fn in_order(rows: &[DayRow], tasks: &[TaskRow]) -> Vec<InOrder> {
 }
 
 /// One row of a day.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayRow {
     /// Which of [`CalendarWindow::shown`].

@@ -701,6 +701,7 @@ fn a_device_that_starts_is_offered_what_a_form_can_describe() {
     assert_eq!(kinds, ["local", "storage", "vault"]);
     let others = super::pending::spoken(&places["others"]);
     assert!(others.starts_with("Musterpaket: "), "{others}");
+    assert_eq!(places["by_account"], json!(["Musterpaket"]));
 
     // Nor can a form describe one that does nothing but hold a dataset, once it is signed in
     // to in the browser.

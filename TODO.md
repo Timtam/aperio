@@ -337,7 +337,7 @@ Siehe DESIGN §4.2.
       die Mac-Bauten unsigniert.
   - [ ] Stufe 7: Das reMarkable (`aperio-cal/remarkable`,
     `DESIGN-core-frontends.md` §4.4).
-    - [ ] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
+    - [x] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
       Datenbank, Neustart, Netz.
     - [ ] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
       miteinander, ein erster Bildschirm steht.

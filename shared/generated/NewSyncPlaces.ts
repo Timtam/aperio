@@ -13,4 +13,8 @@ kinds: Array<NewSyncPlace>,
 /**
  * How the others are reached, which need an account signed in to first.
  */
-others: Message | null, };
+others: Message | null, 
+/**
+ * Those others by their names, for an app that cannot add an account.
+ */
+by_account: Array<string>, };
