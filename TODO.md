@@ -346,8 +346,9 @@ Siehe DESIGN §4.2.
     - [x] 7-5: Termine und Aufgaben anlegen, bearbeiten und löschen, mit dem
       vollen Wiederholungs-Editor.
     - [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
-      Beides ist geschrieben. Veröffentlicht wird es, wenn die Oberfläche auf
-      dem Tablet selbst gelaufen ist.
+      Beides ist geschrieben. Die App läuft auf dem Tablet (2026-12-31), und
+      was Toni in der ersten Runde aufgefallen ist, ist gebaut
+      (`aperio-cal/remarkable` #10). Veröffentlicht wird sie, wenn Toni es sagt.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
