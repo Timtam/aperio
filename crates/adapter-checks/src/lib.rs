@@ -7,7 +7,8 @@
 //! ```
 //!
 //! An app runs [`together`] over the adapters it takes: each is sound on its own, but only the
-//! app knows which of them meet. One that loads them asks [`exports_what_it_says`] of each too.
+//! app knows which of them meet. One that loads them asks [`is_what_it_says`] and
+//! [`exports_what_it_says`] of each too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

@@ -246,15 +246,16 @@ async fn an_account_that_cannot_be_kept_leaves_nothing() {
 }
 
 /// Every credential that lasts goes to the other devices, the client secret as well: without
-/// it their refresh token is worth nothing. The access token does not.
+/// it their refresh token is worth nothing. An access token stays here, and is not even kept
+/// where the plugin asks for none.
 #[tokio::test]
 async fn a_sign_in_offers_every_credential_that_lasts() {
     let device = Device::new();
     let tokens = json!({ "refresh_token": "lasts", "access_token": "short" });
     let account = device.signs_in("suite", tokens).unwrap();
     assert!(device.opened(&account));
-    let access = device.holds(&account, SecretSlot::AccessToken);
-    assert_eq!(access.as_deref(), Some("short"));
+    let access = |account: &Account| device.holds(account, SecretSlot::AccessToken);
+    assert_eq!(access(&account).as_deref(), Some("short"));
 
     let told = device.told().await;
     let offered: BTreeSet<_> = told
@@ -274,6 +275,10 @@ async fn a_sign_in_offers_every_credential_that_lasts() {
     assert_eq!(offered, BTreeSet::from(lasting));
     assert_eq!(config(&account)["client_id"], "mine");
     assert!(!account.config_json.contains("s3cret"));
+
+    let tokens = json!({ "refresh_token": "lasts", "access_token": "short" });
+    let rooms = device.signs_in("rooms", tokens).unwrap();
+    assert_eq!(access(&rooms), None);
 }
 
 #[tokio::test]

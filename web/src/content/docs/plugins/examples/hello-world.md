@@ -61,7 +61,7 @@ use cal_core::{Calendar, CalendarFeature, DateRange, Event, NewEvent, Result};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, CalendarVtable};
-use plugin_sdk::{open_instance_with, PluginInstance};
+use plugin_sdk::{guarded_void, open_instance_with, PluginInstance};
 
 plugin_sdk::cal_dispatch_helpers!(HelloAdapter);
 
@@ -93,7 +93,9 @@ pub unsafe extern "C" fn plugin_open_instance(
 
 /// # Safety: `handle` from `plugin_open_instance`.
 pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
-    PluginInstance::<HelloAdapter>::drop_handle(handle);
+    guarded_void("close_instance", || {
+        PluginInstance::<HelloAdapter>::drop_handle(handle);
+    })
 }
 
 // ── ABI glue ──────────────────────────────────────────────────

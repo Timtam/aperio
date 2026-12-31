@@ -5170,7 +5170,9 @@ Anbieter; Endpunkte, Scopes und Tausch gehören dem Plugin und laufen über dess
 `aperio_plugin_interactive_auth`. `client_id_field` und `client_secret_field`
 benennen die beiden Felder; `refresh_token_field` und `access_token_field`
 sagen, unter welchem Namen die Token beim Öffnen in die Init-Config gehören —
-fehlt eins, will das Plugin es nicht haben.
+fehlt eins, will das Plugin es nicht haben. Das Zugriffstoken verlässt das Gerät
+nie, auf das es kam; ein Konto muss sich deshalb ohne es öffnen lassen, und die
+mitgelieferten Adapter holen sich eines mit der ersten Anfrage.
 
 `builtin_provider` benennt den Satz Zugangsdaten, den ein Build für diesen
 Anbieter mitbringen kann (siehe `crates/builtin-oauth`). Trägt der Build ihn,

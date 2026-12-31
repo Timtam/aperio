@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{vtables, Capability};
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 
@@ -256,7 +257,10 @@ fn opened_with(folder: &str) -> BTreeMap<String, bool> {
     );
     let mut keys = BTreeMap::new();
     for field in config.fields {
-        let mut key = field.ident.map(|it| it.to_string()).unwrap_or_default();
+        let mut key = field
+            .ident
+            .map(|it| it.unraw().to_string())
+            .unwrap_or_default();
         let mut optional = matches!(&field.ty, syn::Type::Path(it) if last_is(&it.path, "Option"));
         for attr in field.attrs.iter().filter(of_serde) {
             let read = attr.parse_nested_meta(|it| {
@@ -288,17 +292,20 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
     let Some(account) = &manifest.account else {
         return;
     };
-    let mut asked = BTreeMap::new();
-    // What a sign-in and the question about a host key give.
+    // Of what is typed, some may be left out, and some stays on the device it was typed on: the
+    // account then comes to the others without it.
+    let fields = account.fields.iter();
+    let mut asked: BTreeMap<_, _> = fields
+        .map(|field| (field.key.as_str(), field.required && !field.device_local))
+        .collect();
+    // What a sign-in and the question about a host key give. An access token is another thing
+    // that stays where it was given.
     if let Some(oauth) = &account.oauth {
         asked.insert(oauth.client_id_field.as_str(), true);
-        for given in [
-            &oauth.client_secret_field,
-            &oauth.refresh_token_field,
-            &oauth.access_token_field,
-        ] {
-            asked.extend(given.as_deref().map(|key| (key, true)));
-        }
+        let refresh = oauth.refresh_token_field.as_deref();
+        asked.extend(refresh.map(|key| (key, true)));
+        let access = oauth.access_token_field.as_deref();
+        asked.extend(access.map(|key| (key, false)));
     }
     asked.extend(
         account
@@ -313,8 +320,9 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
         account.host_channel.then_some(host_token),
     ];
     asked.extend(added.into_iter().flatten().map(|key| (key, false)));
-    let fields = account.fields.iter();
-    asked.extend(fields.map(|field| (field.key.as_str(), field.required)));
+    if asked.is_empty() {
+        return;
+    }
 
     let reads = opened_with(folder);
     let unread: Vec<_> = asked
@@ -329,7 +337,8 @@ pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
         .collect();
     assert!(
         not_asked.is_empty(),
-        "`InitConfig` cannot do without {not_asked:?}, and the form does not require it",
+        "`InitConfig` cannot do without {not_asked:?}, which is not there on every device: the form \
+         does not require it, or it stays where it was typed",
     );
 }
 
@@ -349,22 +358,36 @@ struct NameKeys {
     unread: usize,
 }
 
-impl<'ast> Visit<'ast> for NameKeys {
-    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+impl NameKeys {
+    /// `member` is given `value`.
+    fn given(&mut self, member: &syn::Member, value: &syn::Expr) {
         struct Texts(Vec<String>);
         impl<'ast> Visit<'ast> for Texts {
             fn visit_lit_str(&mut self, text: &'ast syn::LitStr) {
                 self.0.push(text.value());
             }
         }
-        if matches!(&field.member, syn::Member::Named(name) if name == "name_key") {
-            let none = matches!(&field.expr, syn::Expr::Path(it) if last_is(&it.path, "None"));
+        if matches!(member, syn::Member::Named(name) if name == "name_key") {
+            let none = matches!(value, syn::Expr::Path(it) if last_is(&it.path, "None"));
             let mut texts = Texts(Vec::new());
-            texts.visit_expr(&field.expr);
+            texts.visit_expr(value);
             self.unread += usize::from(!none && texts.0.is_empty());
             self.found.extend(texts.0);
         }
+    }
+}
+
+impl<'ast> Visit<'ast> for NameKeys {
+    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+        self.given(&field.member, &field.expr);
         syn::visit::visit_field_value(self, field);
+    }
+
+    fn visit_expr_assign(&mut self, assign: &'ast syn::ExprAssign) {
+        if let syn::Expr::Field(left) = &*assign.left {
+            self.given(&left.member, &assign.right);
+        }
+        syn::visit::visit_expr_assign(self, assign);
     }
 
     /// To `syn` what stands in a `vec![…]` is only tokens.
