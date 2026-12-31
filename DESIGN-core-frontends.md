@@ -486,7 +486,7 @@ Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern
 Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern. Was heute `..` heißt, ist nach dem Auszug das Submodul `core/`.
 
 - **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
-- **Der Desktop** ist `desktop/` mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
+- **Der Desktop** ist `desktop/` (bis zu seinem Auszug, §4.2) mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
 - **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
 - **Das Handy** ist `mobile/` (bis zu seinem Auszug, §4.2) mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
 - **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
@@ -499,6 +499,7 @@ Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern
 Die Repositorys liegen unter `aperio-cal/`. Jede App hat ihre Geschichte mitgenommen: Was in ihrem Ordner lag, steht dort im Hauptordner, mit allen Commits davor.
 
 - **Das Handy** ist `aperio-cal/mobile`. In seinem Hauptordner liegt, was hier `mobile/` war, die Anbindung in `rust/`. Der Kern ist dort das Submodul `core/` und zeigt auf genau einen Commit.
+- **Der Desktop** ist `aperio-cal/desktop`: `src-tauri/`, `src/` und `xtask/` liegen in seinem Hauptordner, der Kern im Submodul `core/`. Sein Ablauf auf GitHub baut die Pakete zum Herunterladen, signiert den Mac-Bau und lässt ihn von Apple prüfen. Eine Version entsteht, wenn dort ein Tag gesetzt wird, der die Version aus `Cargo.toml` nennt.
 - **Ein neuer Kern** kommt in eine App, indem sie das Submodul weiterstellt und ihre Prüfungen laufen lässt. Welche Fassung sie benutzt, bestimmt also sie. Eine Änderung im Kern macht keine App kaputt, sie zeigt sich erst beim Weiterstellen: an der Typprüfung, an den Tests der Texte und an der Lockfile, die vollständig sein muss.
 - **Wer etwas ändert, das eine App benutzt**, probiert es dort mit dem Submodul auf dem eigenen Zweig, bevor es in den Kern kommt.
 - **Fehlerberichte, Hilfe, TODO.md und die Entwürfe** bleiben beim Kern.
@@ -524,7 +525,7 @@ Und zum Auszug, ebenfalls am 2026-12-30:
 
 - **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
 - **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
-- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche. Der Kern hat seine in `Cargo.toml`, der Desktop in `desktop/Cargo.toml`, das Handy in `mobile/app.json`.
+- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche. Alle drei stehen im Hauptordner ihres Repositorys: die des Kerns und die des Desktops in `Cargo.toml`, die des Handys in `app.json`.
 
 ## 6. Später zu entscheiden
 

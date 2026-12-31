@@ -73,54 +73,26 @@ code-verified list of what is still open.
 
 ## Building from source
 
-| Tool       | Version                                                       |
-|------------|---------------------------------------------------------------|
-| Rust       | ≥ 1.90                                                        |
-| Node.js    | ≥ 20                                                          |
-| Tauri CLI  | 2.x (`npm ci` in `desktop/` installs it)                      |
+This repository is the core: the engine, the adapters and what both apps share. Each app is a
+repository of its own, with this one in it as the submodule `core/`, and its readme says how to
+build it:
 
-Platform-specific prerequisites: see the
-[Tauri docs](https://v2.tauri.app/start/prerequisites/).
+- [aperio-cal/desktop](https://github.com/aperio-cal/desktop): Windows, macOS and Linux
+- [aperio-cal/mobile](https://github.com/aperio-cal/mobile): iOS and Android
 
-### Linux
-
-For Tauri builds:
+The core itself needs Rust 1.90 or later, and Node.js 20 or later with
+[wasm-pack](https://rustwasm.github.io/wasm-pack/) for what is written in TypeScript:
 
 ```bash
-sudo apt-get install \
-  libwebkit2gtk-4.1-dev \
-  libayatana-appindicator3-dev \
-  librsvg2-dev \
-  libssl-dev \
-  libgtk-3-dev \
-  libsoup-3.0-dev \
-  libjavascriptcoregtk-4.1-dev \
-  libasound2-dev
-```
-
-### Windows
-
-[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) ships
-with Windows 10 21H2+ and Windows 11. On older systems the app downloads
-a bootstrap installer on first start.
-
-### Development
-
-```bash
-# The desktop, with hot reload
-cd desktop
-npm ci
-npm run tauri dev
-
-# Its tests and lint; the same commands in the main folder are for the core
-# and what both apps share
 cargo test --workspace
-npm test
 cargo clippy --workspace --all-targets -- -D warnings
-npm run lint
+
+npm ci
+npm run build:wasm
+npm run types && npm run lint && npm test
 ```
 
-Aperio runs **portable** by default: if a writable `data/` directory exists
+The desktop app runs **portable** by default: if a writable `data/` directory exists
 (or can be created) next to the binary, all data lives there; otherwise it
 falls back to the platform's user-profile directory. For notifications on
 Windows, Aperio needs one entry outside its folder: a Start menu shortcut,
@@ -145,15 +117,10 @@ aperio/
 │                           #   (+ the -plugin and -cdylib crates around it)
 ├── shared/                 # TypeScript both apps use, some of it generated from the Rust
 ├── locales/                # The words of the apps, in German and English
-├── desktop/                # The desktop app: a workspace and packages of its own
-│   ├── src-tauri/          #   the program around the host (window, tray, reminders)
-│   └── src/                #   its React/TypeScript window
 └── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
 ```
 
-The app for the phone is a repository of its own,
-[aperio-cal/mobile](https://github.com/aperio-cal/mobile),
-with this one in it as the submodule `core/`. Its issues are here as well.
+The issues of the apps are here as well.
 
 ## On the use of AI
 

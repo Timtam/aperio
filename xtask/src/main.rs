@@ -94,7 +94,7 @@ Tasks:
         target/<profile>/plugins/bundled/<plugin-id>/. Run it after a build
         that produced the cdylibs, or with --build. The desktop asks for it
         with a folder beside its own binary (`cargo xtask stage-plugins` in
-        desktop/).
+        its repository).
 
         --build   build exactly those cdylibs first (`cargo build -p <shell>`
                   for each), and nothing else of the workspace: not the phone's

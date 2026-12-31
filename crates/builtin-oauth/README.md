@@ -17,7 +17,8 @@ So a build is in one of two postures, and both are supported:
 
 ## Supplying credentials to a LOCAL build
 
-Create `oauth-clients.local.env` in the repository root. It is gitignored — the
+Create `oauth-clients.local.env` in this repository's main folder; in an app's
+repository that is the submodule `core/`. It is gitignored — the
 rule is in `.gitignore` under "Built-in OAuth client credentials", and
 `git check-ignore -v oauth-clients.local.env` will confirm it before you write
 anything sensitive into it.

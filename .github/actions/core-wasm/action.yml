@@ -18,6 +18,8 @@ runs:
         # Its own cache key: this builds ONE crate for wasm32, which shares almost nothing
         # with the host-target build the `rust` job caches.
         shared-key: wasm
+        # In an app's repository the core is the submodule `core/`.
+        workspaces: ${{ hashFiles('core/Cargo.lock') != '' && 'core' || '.' }}
         cache-on-failure: true
 
     # Pinned, not `latest`, and for a measured reason: on 2026-09-09 the same

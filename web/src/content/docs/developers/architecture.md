@@ -6,7 +6,7 @@ title: "Architecture"
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│  Frontend  (React + TypeScript: desktop/src/, the phone's)   │
+│  Frontend  (React + TypeScript, a repository for each app)   │
 │  Accessible views, dialogs, the keyboard model. No provider  │
 │  logic, no persistence — it only asks the host and hears     │
 │  what the host tells by itself.                              │
@@ -90,21 +90,24 @@ The repository is one Cargo workspace. Key members:
 - **`crates/cal-core-wasm`** — the core's rules as WebAssembly: for the desktop's
   webview, and for the tests of everything written in TypeScript.
 
-Beside the crates: `desktop/` is the app for the computer, `shared/` is the
-TypeScript both apps use, `locales/` holds the texts, and `web/` this
-documentation and the landing page.
+Beside the crates: `shared/` is the TypeScript both apps use, `locales/` holds the
+texts, and `web/` this documentation and the landing page.
 
-**`desktop/`** stands on its own: a Cargo workspace, npm packages and build tasks
-of its own, which reach the core by paths (`../crates/…`, `../shared`,
-`../locales`). In it, `src-tauri/` (crate `aperio`) is the app around the host —
-the window, the tray, notifications, sounds, files, plugins and the browser
-sign-in — and `src/` its React interface. The plugins are built by the core's
-workspace, into the core's `target/`, and staged beside the desktop's binary.
+Each app is a repository of its own and has this one in it as the submodule
+`core/`, which points at one commit.
 
-**The phone's app** is a repository of its own,
-[aperio-cal/mobile](https://github.com/aperio-cal/mobile). It has this
-one in it as the submodule `core/`, which points at one commit, and reaches it by
-paths the same way. Its Rust is `rust/` there (crate `cal-ffi`): the core's rules
+**The desktop's app** is
+[aperio-cal/desktop](https://github.com/aperio-cal/desktop): a Cargo
+workspace, npm packages and build tasks of its own, which reach the core by paths
+(`core/crates/…`, `core/shared`, `core/locales`). `src-tauri/` (crate `aperio`) is
+the app around the host — the window, the tray, notifications, sounds, files,
+plugins and the browser sign-in — and `src/` its React interface. The plugins are
+built by the core's workspace, into the core's `target/`, and staged beside the
+desktop's binary.
+
+**The phone's app** is
+[aperio-cal/mobile](https://github.com/aperio-cal/mobile) and reaches
+the core the same way. Its Rust is `rust/` (crate `cal-ffi`): the core's rules
 and `aperio-host` as a UniFFI library, with every adapter linked in, as iOS loads
 none at run time.
 
@@ -135,14 +138,14 @@ useEffect(() => onHostEvent('sync_log', reload), [reload])
 How a call reaches Rust is the frontend's own:
 
 - **The desktop** has one Tauri command, `host_call`, and one Tauri event,
-  `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs` in `desktop/`). The
-  wrappers the UI calls live in `desktop/src/api/client.ts`.
+  `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs` in its repository). The
+  wrappers the UI calls live in `src/api/client.ts`.
 - **The phone** has one function in each native module and one event
   (`modules/cal-ffi` in its repository). Its wrappers live in `src/api/client.ts`
   there.
 
 What only one system can do stays with its app. On the desktop that is a
-`#[tauri::command]` in `desktop/src-tauri/src/commands/`: windows, the tray, sounds,
+`#[tauri::command]` in its `src-tauri/src/commands/`: windows, the tray, sounds,
 files, plugins, the browser sign-in.
 
 ### The domain types are generated, not mirrored
@@ -187,13 +190,12 @@ text: a `cal_core::Message` names keys of `locales/<language>/translation.json` 
 what fills their slots. `say(message, t)` (`shared/say.ts`) puts it in words. Which
 sentence a failure gets is decided in `cal_core::failure_words`, whose tests read the
 real locale files. Texts only one app says, for its own buttons and windows, are its own
-(`desktop/locales/`, `locales/` in the phone's repository); i18next looks there after the
-core's.
+(`locales/` in its repository); i18next looks there after the core's.
 
-The desktop's Content Security Policy (`desktop/src-tauri/tauri.conf.json`) carries
+The desktop's Content Security Policy (its `src-tauri/tauri.conf.json`) carries
 `'wasm-unsafe-eval'` in `script-src`: a webview compiles WebAssembly only with
 it, and it allows nothing broader (unlike `'unsafe-eval'`). `tauri dev` and the
-tests run without that policy, so `desktop/src/wasm/csp.test.ts` guards it.
+tests run without that policy, so its `src/wasm/csp.test.ts` guards it.
 
 Two comparisons stand beside the call, because a sort asks them many times:
 `compareNames` for names of things (case- and accent-insensitive) and
