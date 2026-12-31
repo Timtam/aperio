@@ -562,6 +562,33 @@ mod tests {
             adapter_checks::assigns(manifest, &[]);
             adapter_checks::says_its_gap(manifest, &["it asks nobody"]);
         }
+        let plugins = sample_plugins::with(&sample_plugins::ALL);
+        adapter_checks::together(&plugins, builtin_manifests(), &["de", "en"]);
+    }
+
+    /// "This device" allows one account per database (decision 183).
+    #[test]
+    fn only_the_device_adapter_limits_its_accounts() {
+        let limited = builtin_manifests()
+            .into_iter()
+            .filter(|it| it.single_instance);
+        let limited: Vec<_> = limited.map(|it| it.adapter_kind.clone()).collect();
+        assert_eq!(limited, [Some(AdapterKind::DEVICE_CALENDAR.to_string())]);
+    }
+
+    /// The name of a kind belongs to the manifest of the adapter that owns it. A leftover in
+    /// the translations would still name some adapters, and leave the others without a name.
+    #[test]
+    fn the_translations_carry_no_names_for_adapters() {
+        for text in [
+            include_str!("../../../locales/en/translation.json"),
+            include_str!("../../../locales/de/translation.json"),
+        ] {
+            let all: serde_json::Value = serde_json::from_str(text).expect("it is JSON");
+            for old in ["/dialogs/accounts/kindName", "/syncAccountsConnect/kind"] {
+                assert_eq!(all.pointer(old), None, "{old}");
+            }
+        }
     }
 
     /// TODO B7 222: "after the start" is offered where it is kept. The local
@@ -584,14 +611,15 @@ mod tests {
             "the device calendar keeps no reminder at all"
         );
         assert!(!after_start("unknown"));
-        // The CalDAV adapter (iCloud too) declares it in the manifest it ships.
-        let caldav = PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST)
-            .expect("the CalDAV manifest parses");
-        assert!(caldav.reminders.after_start);
-        // Google counts only minutes before the start, and says nothing.
-        let google = PluginManifest::from_bytes(adapter_google_plugin::MANIFEST)
-            .expect("the Google manifest parses");
-        assert!(!google.reminders.after_start);
+        // Another account's is what its manifest says.
+        let adapters = sample_plugins::with(&[
+            sample_plugins::server::linked,
+            sample_plugins::suite::linked,
+        ]);
+        let kinds = ["server", "suite"].map(|kind| (kind.to_string(), AdapterKind::new(kind)));
+        let kinds = std::collections::HashMap::from(kinds);
+        let keeps = |kind| reminder_capabilities_for_account(&adapters, kind, &kinds).after_start;
+        assert!(keeps("server") && !keeps("suite"));
     }
 
     /// The phone's own calendars write no repeat rule, so they offer none
@@ -631,31 +659,28 @@ mod tests {
         );
     }
 
-    /// The changed occurrences of a new series go with it only where the
-    /// adapter's manifest says so: CalDAV's does (iCloud too) and Google's, a
-    /// subscribed calendar's says nothing, and a local calendar keeps no such
-    /// row at all.
+    /// The changed occurrences of a new series go with it only where the adapter's manifest says
+    /// so: no manifest speaks for a local calendar or an account that is gone.
     #[test]
     fn a_manifest_says_whether_a_new_series_brings_its_changed_occurrences() {
-        for (manifest, takes) in [
-            (adapter_caldav_plugin::MANIFEST, true),
-            (adapter_google_plugin::MANIFEST, true),
-            (adapter_ical_plugin::MANIFEST, false),
-        ] {
-            let manifest = PluginManifest::from_bytes(manifest).expect("the manifest parses");
-            assert_eq!(
-                manifest.recurrence.takes_changed_occurrences, takes,
-                "{}",
-                manifest.id
-            );
-        }
-        // No manifest speaks for a local calendar or an account that is gone.
         let db = crate::db::DbHandle::open_in_memory()
             .expect("a database")
             .shared();
-        let manager = plugin_core::PluginManager::new("0.1.0");
-        for account in [crate::registry::LOCAL_ID, "unknown"] {
-            assert!(!takes_changed_occurrences(&manager, &db, account));
+        let accounts = crate::accounts::AccountsRepo::new(&db);
+        let added = |kind| {
+            accounts
+                .create(AdapterKind::new(kind), "A", "{}")
+                .unwrap()
+                .id
+        };
+        let (server, feed) = (added("server"), added("feed"));
+        let adapters = sample_plugins::with(&sample_plugins::ALL);
+        assert!(takes_changed_occurrences(&adapters, &db, &server));
+        for account in [&*feed, crate::registry::LOCAL_ID, "unknown"] {
+            assert!(
+                !takes_changed_occurrences(&adapters, &db, account),
+                "{account}"
+            );
         }
     }
 
@@ -666,18 +691,15 @@ mod tests {
     /// never filled all end the same way: the manifest parses, the library does
     /// not open, and the plugin is not registered. Those accounts stay on
     /// screen — they are the rows that say "plugin missing" — and this is what
-    /// keeps them from saying it about `caldav` instead of about CalDAV.
+    /// keeps them from saying it about the kind instead of the name.
     #[test]
     fn a_plugin_whose_library_would_not_open_still_names_its_accounts() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let plugin_dir = dir.path().join("com.aperio.cal-adapter-caldav");
+        let plugin_dir = dir.path().join("com.aperio.sample-server");
         std::fs::create_dir_all(&plugin_dir).expect("plugin dir");
         // The manifest as it ships, and no library beside it.
-        std::fs::write(
-            plugin_dir.join("plugin.json"),
-            adapter_caldav_plugin::MANIFEST,
-        )
-        .expect("write manifest");
+        let manifest = sample_plugins::server::MANIFEST;
+        std::fs::write(plugin_dir.join("plugin.json"), manifest).expect("write manifest");
 
         let manager = plugin_core::PluginManager::new("0.1.0");
         let errors = manager.scan_dir(dir.path());
@@ -687,10 +709,10 @@ mod tests {
         );
         assert_eq!(manager.len(), 0, "nothing was registered");
 
-        let (name, short) = kind_name_for(&manager, "caldav", "de");
-        assert_ne!(name, "caldav", "a failed load still parsed its manifest");
-        assert_eq!(short, "CalDAV");
-        assert!(manifest_of(&manager, "caldav").is_some());
+        let (name, short) = kind_name_for(&manager, "server", "de");
+        assert_ne!(name, "server", "a failed load still parsed its manifest");
+        assert_eq!(short, "Server");
+        assert!(manifest_of(&manager, "server").is_some());
     }
 
     /// What it is does not change because its library is gone: a place for the dataset still
@@ -698,18 +720,18 @@ mod tests {
     #[test]
     fn a_place_whose_library_would_not_open_is_still_one() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let plugin_dir = dir.path().join("com.aperio.sync-adapter-webdav");
+        let plugin_dir = dir.path().join("com.aperio.sample-storage");
         std::fs::create_dir_all(&plugin_dir).expect("plugin dir");
-        let manifest = adapter_webdav_plugin::MANIFEST;
+        let manifest = sample_plugins::storage::MANIFEST;
         std::fs::write(plugin_dir.join("plugin.json"), manifest).expect("write manifest");
         let manager = plugin_core::PluginManager::new("0.1.0");
         assert_eq!(manager.scan_dir(dir.path()).len(), 1);
 
         let plugins = crate::sync_target::LoadedPlugins(&manager);
-        let says = crate::sync_target::SyncPlugins::manifest(&plugins, "webdav");
+        let says = crate::sync_target::SyncPlugins::manifest(&plugins, "storage");
         assert!(says.is_some_and(|it| it.only_syncs()));
         assert!(!crate::accounts::travels_between_devices(
-            &manager, "webdav"
+            &manager, "storage"
         ));
     }
 
@@ -772,7 +794,7 @@ mod tests {
         assert!(single_instance(&manager, device_calendar_kind()));
         assert!(!single_instance(&manager, AdapterKind::LOCAL));
         assert!(
-            !single_instance(&manager, "caldav"),
+            !single_instance(&manager, "server"),
             "a kind nobody limits allows many accounts"
         );
         assert!(builtin_adapter_kinds("en")
@@ -803,7 +825,7 @@ mod tests {
         assert!(holds_data(&manager, "local"));
         assert!(holds_data(&manager, device_calendar_kind()));
         assert!(!holds_data(&manager, "local_folder"));
-        assert!(!holds_data(&manager, "caldav"), "no plugin says so");
+        assert!(!holds_data(&manager, "server"), "no plugin says so");
         assert!(local.owns_containers);
         assert!(
             local.can_sync,
@@ -845,3 +867,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "kind_names_tests.rs"]
+mod kind_names_tests;

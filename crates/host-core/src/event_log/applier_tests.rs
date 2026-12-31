@@ -953,7 +953,7 @@ fn account_events_round_trip_through_applier() {
             other.clone(),
             SyncEvent::AccountCreated(AccountPayload {
                 id: "acc-1".into(),
-                adapter_kind: "caldav".into(),
+                adapter_kind: "server".into(),
                 display_name: "Work".into(),
                 config_json: r#"{"server_url":"https://dav.example.com"}"#.into(),
                 created_at: "2026-05-12T09:14:22Z".into(),
@@ -965,7 +965,7 @@ fn account_events_round_trip_through_applier() {
             other.clone(),
             SyncEvent::AccountUpdated(AccountPayload {
                 id: "acc-1".into(),
-                adapter_kind: "caldav".into(),
+                adapter_kind: "server".into(),
                 display_name: "Work (renamed)".into(),
                 config_json: r#"{"server_url":"https://dav.example.com"}"#.into(),
                 created_at: "2026-05-12T09:14:22Z".into(),

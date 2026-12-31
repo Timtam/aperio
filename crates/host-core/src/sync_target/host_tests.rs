@@ -257,7 +257,7 @@ async fn an_account_is_chosen_by_its_id() {
         assert_eq!(code(host.preview(id, None).await), refusal, "{id}");
         assert_eq!(device.state(), (false, false));
     }
-    let made = AccountsRepo::new(&device.shared).create("sftp".into(), "NAS", "{}");
+    let made = AccountsRepo::new(&device.shared).create("vault".into(), "NAS", "{}");
     let sftp = made.unwrap().id;
     assert_eq!(code(host.select(&sftp, None).await), "plugin_missing");
     assert_eq!(code(host.host_key_of(&sftp).await), "plugin_missing");
@@ -425,7 +425,7 @@ async fn encryption_at_an_empty_target_starts_a_dataset() {
     device.selects(None).await.unwrap();
     device.makes("NeverPlain");
     let accounts = AccountsRepo::new(&device.shared);
-    let work = accounts.create(AdapterKind::new("caldav"), "Work", "{}");
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
     let work = work.unwrap().id;
     let password = SecretSlot::Password;
     device.secrets.store(&work, password, "hunter2").unwrap();
@@ -950,7 +950,7 @@ async fn a_presented_host_key_is_compared() {
     assert_eq!(code(host.host_key_of("local").await), "invalid_input");
     assert!(host.host_key_pin_of("local").unwrap().is_none());
     assert!(host.host_key_pin_of("nope").unwrap().is_none());
-    for (kind, refusal) in [("local", "invalid_input"), ("sftp", "plugin_missing")] {
+    for (kind, refusal) in [("local", "invalid_input"), ("vault", "plugin_missing")] {
         let values = form(Path::new("/dataset"));
         let target = Described {
             kind,

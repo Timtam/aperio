@@ -269,7 +269,7 @@ fn a_move_whose_source_delete_is_busy_deletes_the_original_later() {
     serve(
         &host,
         "acc-x",
-        "caldav",
+        "server",
         &["L1", "L2"],
         Arc::new(BusyDeletes),
     );
@@ -303,7 +303,7 @@ fn a_move_to_a_provider_carries_the_people_picked_there() {
             turns_away,
             ..TakesPeople::default()
         });
-        serve(&host, "acc-v", "vikunja", &["V1"], Arc::clone(&target) as _);
+        serve(&host, "acc-v", "board", &["V1"], Arc::clone(&target) as _);
         let local = make_list(&host, "Inbox");
         let before = make_task(&host, &local, "Plan the trip");
         let mut task = before.clone();
@@ -457,7 +457,7 @@ fn what_was_written_before_is_offered_with_where_it_is() {
 #[test]
 fn a_task_still_to_do_is_offered_however_many_are_done() {
     let (_dir, host) = open_host();
-    serve(&host, "acc-x", "caldav", &["L1"], Arc::new(BusyDeletes));
+    serve(&host, "acc-x", "server", &["L1"], Arc::new(BusyDeletes));
     let mut rows: Vec<Task> = Vec::new();
     for at in 0..250 {
         let mut done = a_task(&format!("t{at}"), "L1");
@@ -565,7 +565,7 @@ fn a_task_is_deleted_once_you_said_so() {
 #[test]
 fn a_task_of_a_list_only_to_read_stays() {
     let (_dir, host) = open_host();
-    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let shared = Lists::at(&host, "board", &["T1"], true);
     let deletion = deletion_of(&a_task("t-1", "T1"));
     for (answers, go) in [(&[][..], false), (SURE, true)] {
         let refused = answer(&host, "delete_task", "deletion", &deletion, answers, go);
@@ -580,7 +580,7 @@ fn a_task_of_a_list_only_to_read_stays() {
 #[test]
 fn a_task_of_a_list_only_to_read_takes_no_change() {
     let (_dir, host) = open_host();
-    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let shared = Lists::at(&host, "board", &["T1"], true);
     let inbox = make_list(&host, "Inbox");
     let (task, today) = (a_task("t-1", "T1"), "2026-06-01");
     let target = json!({ "list_id": inbox, "section_id": null });
@@ -676,7 +676,7 @@ fn a_task_needs_a_title_and_a_list() {
 fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
     const WITHOUT: &[(&str, &str)] = &[("times", "without")];
     let (_dir, host) = open_host();
-    let days = Lists::at(&host, "google", &["G1"], false);
+    let days = Lists::at(&host, "suite", &["G1"], false);
     let inbox = make_list(&host, "Inbox");
     let mut timed = new_task("Zahnarzt");
     timed["scheduled_date"] = json!("2026-06-15");

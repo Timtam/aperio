@@ -425,7 +425,7 @@ Konsument musste seinen Import ändern.
 
 **Das Feature ist absichtlich standardmäßig aus.** cargo vereinheitlicht
 Features über den ganzen Graphen — wäre `ts-export` an, zöge jede Adapter-Kiste
-`ts-rs` mit, auch die zwölf, die künftig in eigenen Repositories liegen. Aus
+`ts-rs` mit, auch die zwölf in ihren eigenen Repositories. Aus
 demselben Grund ist die Kistenliste in der xtask **keine Liste**: erzeugt wird
 aus jedem Workspace-Mitglied, das ein `ts-export`-Feature deklariert. Deklariert
 es niemand mehr, ist das ein Fehler und kein stiller Erfolg über einem
@@ -909,33 +909,31 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 
 #### Cargo-Workspace
 
-Jeder Adapter wird als **eigenständiges Crate** in einem Cargo-Workspace entwickelt. Das ermöglicht unabhängige Versionierung, separate Tests und spätere Auskopplung als öffentliche Crates auf crates.io oder in separate Repositories – ohne Änderung an der Aperio-Architektur.
+Jeder Adapter ist ein **eigenständiges Crate** in einem eigenen Repository (`aperio-cal/<Name>`), mit eigenen Tests und eigenen Versionen. Der Kern kennt keinen davon (`DESIGN-core-frontends.md` §4.3).
 
 Die Crates im Überblick (jedes einzeln beschrieben in `web/src/content/docs/developers/architecture.md`):
 
-- **Adapter:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehören `…-plugin` (die Hülle für das Plugin-ABI) und `…-cdylib` (dieselbe Hülle als ladbare Bibliothek). `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
+- **Adapter, je in ihrem Repository:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehört `…-plugin` (die Hülle für das Plugin-ABI). Als ladbare Bibliothek baut ihn der Desktop, in seinem Repository. `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
+- **Was jeder Adapter einhalten muss:** `adapter-checks` (als Tests, die er selbst laufen lässt); `sample-plugins` sind Adapter von niemandem, gegen die der Kern sich prüft
 - **Verträge:** `cal-core`, `vc-core`, `sync-core` (Typen, Traits, Regeln), `plugin-core` und `plugin-sdk` (Plugin-ABI)
-- **Host:** `aperio-host` (jeder Aufruf einer Oberfläche an den Host, mit Namen und JSON), `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `host-plugins`, `builtin-oauth`
+- **Host:** `aperio-host` (jeder Aufruf einer Oberfläche an den Host, mit Namen und JSON), `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `builtin-oauth`
 - **Türen zu den Oberflächen:** `desktop/src-tauri` (Desktop), `cal-core-wasm` (Kernregeln im Webview), `cal-ffi` (Handy)
 - **Von Adaptern geteilt:** siehe unten bei den strikten Regeln
 
 #### Bundling-Strategie und Auskopplungsfähigkeit
 
-Alle Adapter, die in diesem Dokument spezifiziert sind, werden **mit der Haupt-App zusammen entwickelt und ausgeliefert** ("nativ gebundelt"). Das gilt für alle Kalender-, Aufgaben-, Kontakt-, Sync- und Videokonferenz-Adapter – einschließlich Vikunja, Todoist, EWS, FTP, SFTP, iCloud usw.
+Alle Adapter, die in diesem Dokument spezifiziert sind, werden **mit den Apps ausgeliefert** ("nativ gebundelt"). Das gilt für alle Kalender-, Aufgaben-, Kontakt-, Sync- und Videokonferenz-Adapter – einschließlich Vikunja, Todoist, EWS, FTP, SFTP, iCloud usw.
 
 Damit gilt:
 
-- **Einheitliche Wartung:** Adapter-Updates erfolgen mit App-Releases; kein Drift zwischen Aperio-Version und Adapter-Version
-- **Mobile-tauglich:** In die Handy-App (Abschnitt 25.1) werden alle gebundelten Adapter statisch in die App einkompiliert (über die Adapter-Features von `host-plugins`, siehe Abschnitt 20.6) – dynamisches Plugin-Laden ist auf Mobile nicht möglich. Da alle relevanten Adapter gebundelt sind, fehlt auf Mobile keine Funktionalität
+- **Jede App wählt:** Sie nennt jeden Adapter, den sie mitbringt, mit einem Tag seines Repositorys. Ein neuer Stand kommt mit einem Release der App, nicht von selbst
+- **Mobile-tauglich:** In die Handy-App (Abschnitt 25.1) werden ihre Adapter statisch einkompiliert (Abschnitt 20.6) – dynamisches Plugin-Laden ist auf Mobile nicht möglich
+- **Ein Kern:** Adapter und App bauen gegen denselben Kern, den der App
 - **Crates.io-Wiederverwendbarkeit:** Jeder Adapter ist eine reine Rust-Crate und kann unabhängig auf crates.io veröffentlicht werden
-- **Auskopplung ohne Architektur-Bruch:** Soll ein Adapter später aus dem Workspace in ein eigenes Repository wandern (z.B. weil die Wartung an einen externen Maintainer übergeht), genügt:
-  1. Crate-Verzeichnis in das neue Repo verschieben
-  2. Eintrag in `Cargo.toml` (Workspace) entfernen
-  3. Im Haupt-Repo eine Git-Submodul- oder Pfad-Referenz hinterlassen, falls weiter gebundelt werden soll – andernfalls verschwindet der Adapter aus zukünftigen Aperio-Builds und wird zum Community-Plugin
 
 Damit das ohne Reibung funktioniert, gelten zwei strikte Regeln:
 
-- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen), `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google und Microsoft 365, Exchange nimmt daraus nur Takt und Fehler), `oauth-loopback` (die Anmeldung im Browser: PKCE, `state` und der Lauscher auf diesem Rechner; Google, Microsoft 365, Dropbox und Webex) und `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
+- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen), `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google und Microsoft 365, Exchange nimmt daraus nur Takt und Fehler), `oauth-loopback` (die Anmeldung im Browser: PKCE, `state` und der Lauscher auf diesem Rechner; Google, Microsoft 365, Dropbox und Webex) und `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein Adapter holt sie sich wie `cal-core`, als Git-Abhängigkeit auf dieses Repository
 - **Stabile Trait-Schnittstelle:** Die in `cal-core` definierten Traits werden semantisch versioniert; Breaking Changes nur in Major-Releases
 
 #### Plugin-System bleibt als Erweiterungspunkt erhalten
@@ -1004,7 +1002,7 @@ Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `c
 
 #### Abhängigkeiten je Adapter-Crate
 
-> **Hinweis:** Die Videokonferenz-Adapter sind eigenständige Plugin-Crates im Workspace. Sie sind hier der Vollständigkeit halber aufgeführt; inhaltlich gehören sie zu Abschnitt 11.
+> **Hinweis:** Die Videokonferenz-Adapter liegen wie alle anderen in eigenen Repositorys. Sie sind hier der Vollständigkeit halber aufgeführt; inhaltlich gehören sie zu Abschnitt 11.
 
 | Crate | Externe Abhängigkeiten |
 |---|---|
@@ -4302,16 +4300,14 @@ Log-Kompaktierung: Alte Log-Dateien werden periodisch zu einem Snapshot zusammen
 
 ### 19.5 Sync-Adapter-Architektur
 
-Analog zu den Daten-Adaptern (Abschnitt 6.1) wird jeder Sync-Adapter als **eigenständiges Crate** im Cargo-Workspace entwickelt. Die vollständige Workspace-Struktur inkl. aller Sync-Adapter-Crates ist in Abschnitt 6.1 und 23 dokumentiert.
+Wie die Daten-Adapter (Abschnitt 6.1) hat jeder Sync-Adapter sein **eigenes Repository**. Was sie gemeinsam haben, das Trait und das Ereignisformat, steht im Kern (`crates/sync-core`).
 
-```
-crates/
-├── sync-core/                  # Gemeinsames Trait & Ereignisformat
-├── adapter-webdav/        # WebDAV (verschlüsselt & unverschlüsselt)
-├── adapter-ftp/           # FTPS
-├── adapter-sftp/          # SFTP
-└── adapter-dropbox/       # Dropbox API v2
-```
+| Repository | Ziel |
+|---|---|
+| `aperio-cal/webdav` | WebDAV (verschlüsselt und unverschlüsselt) |
+| `aperio-cal/ftp` | FTPS |
+| `aperio-cal/sftp` | SFTP |
+| `aperio-cal/dropbox` | Dropbox (API v2) |
 
 Google Drive und der Ordner-Spiegel stehen nicht in dieser Liste: Drive ist
 `adapter-google::drive`, der Spiegel ist `adapter-local::mirror`. Ein Adapter
@@ -4793,12 +4789,12 @@ Was dabei gewahrt bleiben muss:
 
 ### 20.1 Designprinzip
 
-Das Plugin-System ist die architektonische Grundlage für alle Adapter (Kalender, Aufgaben, Kontakte, Sync, Videokonferenz) und Erweiterungen durch Drittentwickler. Alle Aperio-eigenen Adapter sind Teil dieses Workspace ("nativ gebundelt", siehe Abschnitt 6.1) und folgen derselben Trait- und Plugin-Architektur wie Drittentwickler-Plugins. Der Unterschied liegt ausschließlich im Auslieferungsweg: gebundelte Adapter werden mit der App mitgeliefert (auf Desktop dynamisch als shared library geladen oder auf Mobile statisch einkompiliert), während Community-Plugins vom Nutzer manuell als `.aperio`-Archiv installiert werden (siehe Abschnitt 20.7).
+Das Plugin-System ist die architektonische Grundlage für alle Adapter (Kalender, Aufgaben, Kontakte, Sync, Videokonferenz) und Erweiterungen durch Drittentwickler. Alle Aperio-eigenen Adapter ("nativ gebundelt", siehe Abschnitt 6.1) folgen derselben Trait- und Plugin-Architektur wie Drittentwickler-Plugins. Der Unterschied liegt ausschließlich im Auslieferungsweg: gebundelte Adapter werden mit der App mitgeliefert (auf Desktop dynamisch als shared library geladen oder auf Mobile statisch einkompiliert), während Community-Plugins vom Nutzer manuell als `.aperio`-Archiv installiert werden (siehe Abschnitt 20.7).
 
 **Kernprinzipien:**
 - Einheitliche Plugin-ABI für alle Plugin-Typen
 - Nativ kompiliert pro Plattform (`.dll` / `.dylib` / `.so`)
-- Auf Desktop dynamisch zur Laufzeit geladen; auf Mobile statisch einkompiliert (über die Adapter-Features von `host-plugins`, siehe Abschnitt 20.6)
+- Auf Desktop dynamisch zur Laufzeit geladen; auf Mobile statisch einkompiliert (siehe Abschnitt 20.6)
 - Sprach-agnostisch über stabiles C-ABI
 - Erweiterbar um neue Plugin-Typen ohne Änderung am Core
 
@@ -5231,15 +5227,13 @@ Jede Kiste, die ein `plugin.json` mitbringt, exportiert es selbst:
 pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.json"));
 ```
 
-Wer das Manifest braucht — `host-plugins` beim statischen Registrieren,
+Wer das Manifest braucht — ein Plugin, das sich aufnehmen lässt (`linked()`),
 `host-core::builtin_adapters` für die eingebauten Adapter, jeder Test, der gegen
 ein echtes Schema prüft — liest diese Konstante. **Nicht** den Pfad in das
 Verzeichnis der Nachbarkiste. Ein `include_bytes!("../../adapter-x-plugin/plugin.json")`
 funktioniert nur, solange beide Kisten in demselben Checkout nebeneinander
 liegen; eine cargo-Abhängigkeit liefert die *Kiste*, nicht das Verzeichnis, aus
-dem sie gebaut wurde. Zehn dieser Zugriffe, auf fünf verschiedene Kisten, hatten
-nicht einmal eine Abhängigkeitskante — nichts als das Verzeichnislayout verband
-die beiden Kisten.
+dem sie gebaut wurde.
 
 **Bytes, kein geparstes `PluginManifest`.** Der geparste Typ gehört derjenigen
 `plugin-core`-Auflösung, die der *Leser* gewählt hat; gäbe die Kiste einen Wert
@@ -5250,10 +5244,9 @@ genau die Kopplung, die die Konstante auflöst.
 
 Eine Plugin-Kiste nennt **eine** Aperio-Kiste, das SDK. Es re-exportiert
 `plugin_core`, `cal_core`, `sync_core` und `vc_core`, also ist alles über
-`plugin_sdk::` erreichbar. In diesem Repo ist das Bequemlichkeit; sobald ein
-Adapter in einem eigenen Repository liegt, ist es mehr: **jede Kiste, die er
-NENNT, ist eine Version, die er nachführen muss** — per git-Tag, per `[patch]`,
-per Submodul-Pfad, welcher Mechanismus auch gewinnt. Vier Namen sind vier
+`plugin_sdk::` erreichbar. Ein Adapter liegt in einem eigenen Repository, und
+**jede Kiste, die er
+NENNT, ist eine Version, die er nachführen muss**. Vier Namen sind vier
 Dinge, die zueinander passen müssen; einer ist einer.
 
 Es ist ein Re-Export, kein Umzug, und das ist Absicht. `cal-core` ist das
@@ -5272,16 +5265,7 @@ geladen; sie hätten für ein FFI-SDK erst recht keinen Grund.
 
 `adapter_checks::names_only_the_sdk` fragt die **Manifeste**, nicht die
 Quellen: ein `use` lässt sich umschreiben, eine Abhängigkeit muss deklariert
-werden — und genau die wird beim Umzug zum zusätzlichen Pin.
-
-Zwei Tests halten das fest (`crates/host-plugins/tests/manifest_reach.rs`):
-keine Quelle bindet eine Datei **außerhalb ihrer eigenen Kiste** ein, und keine
-Kiste mit `plugin.json` vergisst, es zu exportieren.
-
-Die Frage ist nicht, welche Datei gelesen wird, sondern ob eine
-cargo-Abhängigkeit sie erreichen könnte. Die bestehenden Zugriffe stehen
-namentlich in `KNOWN_REACHES`, mit Begründung: Kisten des Kerns lesen die
-Vereinbarungen in `shared/contracts/`, die auch die Oberflächen prüfen.
+werden — und genau die ist ein zusätzlicher Pin.
 
 #### Wie ein Adapter heißt
 
@@ -5375,29 +5359,6 @@ ließe es ohne Adapter oder ohne Anmeldung zurück.
 Ob sich die Adapter **miteinander** vertragen und die Sprachen der App sprechen,
 weiß erst, wer sie zusammen nimmt; das fragt `adapter_checks::together`.
 
-Was der Host von den gebündelten Adaptern wissen muss — welche einen
-Datenbestand halten — wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
-(`crates/host-plugins/tests/manifests_parse.rs`). Quelle ist ein
-`PluginManager`, den `register_all_static` gefüllt hat, plus
-`host_core::builtin_adapters::builtin_manifests()` für die beiden Adapter, die
-der Host einbindet statt sie zu laden. Beide Listen werden dort gepflegt, wo sie
-ohnehin stehen; der Test führt keine dritte.
-
-Ein `read_dir` über `crates/` beantwortete die Frage „welche Kisten liegen
-zufällig neben dieser" — genau die Tatsache, die ein Umzug ändert. Die Tabellen
-schlüsseln deshalb auch nach **Plugin-Id** statt nach Verzeichnisnamen: die Id
-deklariert das Manifest und darauf schlüsselt der Loader.
-
-Zwei Fragen bleiben Fragen über den Baum. **Kein `plugin.json` in diesem Repo,
-das kein Build deklariert:** ein Manifest, das niemand lädt, erreicht keinen
-Nutzer — es ist aber eine Kiste, die jemand anschließen wollte und nicht
-angeschlossen hat. Und **keine zwei Kisten mit derselben Plugin-Id** — das kann
-die Registry gar nicht sehen, weil der Manager die zweite Registrierung ablehnt
-und das Paar nie als Paar ankommt. Beide Fragen haben nur dann eine Antwort,
-wenn der Build alle Adapter einbindet; der Test trägt genau diese **Bedingung**
-und nicht den Namen des Sammel-Features, denn `cal-ffi` schaltet die zwölf
-einzeln ein und nennt `static` nie.
-
 ### 20.5 Plugin-Manager (Laufzeit)
 
 Der Plugin-Manager im Rust-Backend ist zuständig für:
@@ -5431,98 +5392,25 @@ fn load_plugin(path: &Path) -> Result<LoadedPlugin> {
 
 ### 20.6 Nativ gebundelte Plugins
 
-Nativ gebundelte Plugins (alle in diesem Dokument spezifizierten Adapter) werden als shared libraries mit der App ausgeliefert und beim Start automatisch geladen – kein Nutzereingriff nötig. Sie landen in einem `plugins/bundled/`-Verzeichnis relativ zur App-Binary.
+Nativ gebundelte Plugins (alle in diesem Dokument spezifizierten Adapter) kommen mit der App, kein Nutzereingriff nötig. Welche es sind, entscheidet jede App für sich; der Kern nennt keinen. Wie sie in die App kommen, folgt daraus, *welche App es ist*:
 
-#### Wie sie dorthin kommen
+- **Desktop** (`aperio-cal/desktop`). Ein Adapter ist dort eine **Datei, die die
+  App findet**: eine ladbare Bibliothek unter `plugins/bundled/` neben der
+  App-Binary, geladen über `PluginManager::scan_dir`. Je Adapter liegt dort eine
+  kleine Hülle (`plugins/<Name>/`), die nichts tut, als die C-Exporte
+  herauszugeben (`declare_cdylib_exports!`). `cargo xtask stage-plugins` und
+  `pack-plugins` gibt es nur dort.
+- **Handy** (`aperio-cal/mobile`). iOS erlaubt kein Nachladen zur Laufzeit. Ein
+  Adapter ist dort **Quelltext, den die App mitkompiliert**: `linked()` des
+  Plugins, übergeben an `PluginManager::register_linked`. Welche freiwilligen
+  Exporte es hat, sagt es dabei selbst (geschrieben von `declare_linked!`).
 
-`cargo xtask stage-plugins --build`: Der xtask baut genau die cdylibs der
-gebündelten Plugins (`cargo build -p <Hülle>` für jede) und kopiert danach jede
-samt ihrer `plugin.json` nach `target/<profile>/plugins/bundled/<plugin-id>/`.
-Ohne `--build` kopiert er, was ein früherer Build hinterlassen hat, etwa
-`cargo build --workspace` in der CI.
+Beide Wege enden bei demselben Plugin und denselben Prüfungen, und die
+Plugin-API bleibt für den Rest der App identisch. Dass sich die Adapter einer App
+vertragen, prüft sie mit `adapter_checks::together`.
 
-Nicht `--workspace` im Desktop-Build: Der baute auch die UniFFI-Bindung des
-Handys (`cal-ffi`, drei Crate-Typen, jeder mit allen Adaptern), die
-WebAssembly-Tür als native Bibliothek, die niemand lädt, zwei
-Entwicklerwerkzeuge und die App selbst ohne `custom-protocol`, sodass
-`tauri build` sie danach ein zweites Mal baute. Im Release ist jedes davon ein
-voller LTO-Link.
-
-Zwei Schritte, und zwar aus einem Grund: Kopieren kann erst, wenn die
-Bibliotheken existieren. Vorher stand das Kopieren im Build-Skript von
-`desktop/src-tauri` — also *während* des Builds, in dem cargo die Workspace-Mitglieder
-parallel übersetzt. Die cdylibs waren oft noch nicht da. Umgangen wurde das,
-indem `tauri.conf.json` die App **zweimal** baute, den zweiten Durchlauf allein
-dafür, das Skript erneut laufen zu lassen. Eine fehlende cdylib war eine
-`cargo:warning` und der Build lief weiter — eine Release-Binary, die startet und
-sich mit nichts verbinden kann. Jetzt ist eine fehlende cdylib ein Fehler.
-
-**Welche Plugins gebundelt werden, steht nirgends geschrieben.** Es war eine
-Tabelle aus zwölf Tripeln in `build.rs`, gelesen von vier weiteren Stellen —
-zwei `sed`/`grep`-Schritten im Release-Workflow und einem Rust-Test, der
-`build.rs` per `include_str!` abgriff. Der xtask fragt stattdessen
-`cargo metadata`: ein gebundeltes Plugin ist genau ein Workspace-Mitglied, das
-eine `cdylib` erzeugt und von einer `*-plugin`-Kiste abhängt. `cal-ffi` ist
-ebenfalls eine cdylib, hängt aber von keinem Adapter direkt ab und ist deshalb
-korrekt keines.
-
-**Die Hülle muss Mitglied sein, die `*-plugin`-Kiste dahinter nicht.** Zwei
-Fragen, zwei Antworten, sobald ein Adapter in ein eigenes Repository zieht: Auf
-eine cdylib kann nichts zeigen, sie ist ein Blatt, das cargo allein wegen der
-Mitgliedschaft baut — zöge sie mit um, würde sie in *keinem* Repository je
-gebaut. Die rlib dahinter darf dagegen von überall kommen, und ihre
-`plugin.json` kommt mit: eine git-Abhängigkeit landet samt Manifest unter
-`~/.cargo/git/checkouts/…`, und cargo nennt diesen Pfad wie jeden anderen.
-Deshalb wird die Verzeichniskarte aus **allen** Paketen des Graphen gebaut, der
-Hüllen-Scan aber nur über `workspace_members` — sonst würde eine fremde cdylib
-aus dem Abhängigkeitsbaum als Plugin gestaget.
-
-**Eine blinde Stelle hat diese Frage aber**, und ausgerechnet die, auf die es
-zuläuft: Ein Adapter, der den Workspace *verlässt*, existiert für
-`cargo metadata` nicht mehr. Der xtask fände elf statt zwölf, stagete elf und
-meldete Erfolg — das Release-Artefakt käme ohne diesen Adapter heraus, mit
-grünen Toren. Deshalb wird die Antwort gegen eine Liste geprüft, die **nicht**
-aus der Workspace-Mitgliedschaft stammt: die `static`-Feature-Liste von
-`host-plugins` (§20.6). Sie ist keine Zählung für diese Prüfung, sondern der
-Schirm, unter dem die Einzel-Features des Crates zusammenlaufen, kann also
-nicht still veralten.
-
-Sie sagt „dieser Adapter existiert“, nicht „beide Plattformen liefern ihn aus“ —
-Letzteres wäre falsch, weil Mobile einen Adapter bewusst weglassen darf. Für
-`pack-plugins` gilt dieselbe Prüfung aus demselben Grund: auch das fragt den
-Workspace.
-
-Auf mobilen Plattformen (iOS, Android) ist dynamisches Nachladen nicht erlaubt,
-also werden die gebundelten Adapter dort **statisch einkompiliert**.
-
-**Es gibt dafür kein Feature-Flag an der App.** Der Unterschied ist nicht ein
-Modus, den ein Host umschaltet, sondern *welcher Host es ist*:
-
-- **Desktop.** `desktop/src-tauri` hängt gar nicht von `host-plugins` ab. Es lädt, was
-  gestaget wurde, über `PluginManager::scan_dir` — ein Adapter ist dort eine
-  **Datei, die die App findet**.
-- **Mobile.** `cal-ffi` hängt von `host-plugins` ab und schaltet dessen
-  Adapter-Features einzeln ein (`caldav`, `ical`, `google`, …, je ein
-  `dep:adapter-X-plugin`); `register_all_static` übergibt jedes an
-  `PluginManager::register_linked`. Welche freiwilligen Exporte ein Plugin hat,
-  sagt es dabei selbst (`linked()`, geschrieben von `declare_linked!`). Ein Adapter ist dort **Quelltext, den die
-  App mitkompiliert**.
-
-Die Feature-Liste `static` in `crates/host-plugins/Cargo.toml` ist damit die
-geschriebene Aufzählung der zwölf Adapter, die **existieren**, und
-`cargo xtask stage-plugins` prüft dagegen: verschwindet ein Adapter aus dem
-Workspace, fällt das namentlich auf, statt dass elf gestaget und als Erfolg
-gemeldet werden.
-
-Was diese Prüfung ausdrücklich **nicht** sagt, ist, ob Mobile alle zwölf
-ausliefert. `cal-ffi` schaltet die Features einzeln ein, gerade **damit** es
-einen Adapter weglassen kann, den es nicht anbietet — das ist eine gewollte
-Möglichkeit, kein Fehler. Die Liste beantwortet also „gibt es diesen Adapter
-noch“, nicht „führen ihn beide Plattformen“.
-
-`adapter-local` taucht in dieser Liste bewusst nicht auf — er ist host-intern (siehe Hinweis in §20.2) und wird direkt von src-tauri als gewöhnliche Bibliothek genutzt, nicht über den Plugin-Manager. Auf Mobile gilt dasselbe wie auf Desktop: der `LocalAdapter` ist Teil der App-Binary, nicht ein zu ladendes Artefakt.
-
-Die Plugin-API bleibt für den Rest der App in beiden Fällen identisch.
+`adapter-local` und `adapter-device-calendar` sind host-intern (siehe Hinweis in
+§20.2): gewöhnliche Bibliotheken der App-Binary, keine zu ladenden Artefakte.
 
 ### 20.7 Community-Plugins: Installation & Sicherheit
 
@@ -5542,8 +5430,9 @@ solches Archiv erzeugt hätte. Das einzige `.aperio`, das je existierte, baute e
 Test-Helfer mit einer Attrappe als Bibliothek. Das erste echte hätte ein fremder
 Adapter-Autor gebaut, und der hätte herausgefunden, was am Format nicht stimmt.
 
-Jetzt packt `cargo xtask pack-plugins` die zwölf gebündelten Adapter, und ein
-Test packt sie, inspiziert sie, installiert sie und **lädt** sie — ein Archiv,
+Jetzt packt `cargo xtask pack-plugins` im Repository des Desktops seine
+gebündelten Adapter, und ein Test dort packt sie, inspiziert sie, installiert
+sie und **lädt** sie — ein Archiv,
 das sich in ein Verzeichnis auspacken lässt, das der Host nicht öffnen kann, hat
 nichts bewiesen.
 
@@ -5919,9 +5808,9 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner.
+Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner. Nennt eines der Design-Dokumente einen Pfad unter `adapters/<Name>/`, meint es denselben Ordner im Repository dieses Adapters, `aperio-cal/<Name>`.
 
-> **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene, gebundelte Adapter** – sie sind Teil dieses Workspaces und werden mit jeder App-Version mitgeliefert.
+> **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene Adapter** – sie liegen unter `aperio-cal/<Name>`, und jede App liefert die mit, die sie nennt.
 
 ---
 

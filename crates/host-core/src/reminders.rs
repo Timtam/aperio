@@ -5635,7 +5635,7 @@ mod tests {
                 .unwrap()
                 .execute(
                     "INSERT INTO accounts (id, display_name, adapter_kind, config_json, created_at, updated_at) \
-                     VALUES ('acc-1', 'acc-1', 'vikunja', '{}', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z')",
+                     VALUES ('acc-1', 'acc-1', 'board', '{}', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z')",
                     [],
                 )
                 .unwrap();
@@ -5862,7 +5862,7 @@ mod tests {
                 for account in ["acc-1", "acc-2"] {
                     conn.execute(
                         "INSERT INTO accounts (id, display_name, adapter_kind, config_json, created_at, updated_at) \
-                         VALUES (?1, ?1, 'google', '{}', '2026-11-09T00:00:00Z', '2026-11-09T00:00:00Z')",
+                         VALUES (?1, ?1, 'suite', '{}', '2026-11-09T00:00:00Z', '2026-11-09T00:00:00Z')",
                         params![account],
                     )
                     .unwrap();

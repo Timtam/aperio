@@ -30,7 +30,7 @@ impl Moves {
 
     async fn between(home: People, there: People) -> Self {
         let (f, there) = (Fixture::with(home).await, Arc::new(there));
-        (f.store).contact_account(THERE, "google", there.clone(), &[TO]);
+        (f.store).contact_account(THERE, "suite", there.clone(), &[TO]);
         f.people.asked();
         Self { f, there }
     }
@@ -383,7 +383,7 @@ async fn what_a_book_does_not_show_is_not_lost() {
     };
     let f = Fixture::with(people).await;
     let there = Arc::new(there);
-    (f.store).contact_account(THERE, "google", there.clone(), &[TO]);
+    (f.store).contact_account(THERE, "suite", there.clone(), &[TO]);
     let m = Moves { f, there };
     m.is_limited(no_notes());
     assert_eq!(m.f.shown("Ada").unwrap().notes, None);
@@ -627,7 +627,7 @@ async fn an_edit_goes_beside_what_the_book_does_not_show() {
     };
     let f = Fixture::with(people).await;
     let there = Arc::new(People::default());
-    (f.store).contact_account(THERE, "google", there.clone(), &[TO]);
+    (f.store).contact_account(THERE, "suite", there.clone(), &[TO]);
     let m = Moves { f, there };
     // Somebody else changed another thing, which nobody read.
     m.f.people.elsewhere("Ada", org("Royal Society"));

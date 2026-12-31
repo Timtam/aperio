@@ -182,7 +182,7 @@ mod tests {
     fn scope() -> ResolvedScope {
         ResolvedScope {
             account_id: "account-1".into(),
-            plugin_id: "com.aperio.vc-adapter-webex".into(),
+            plugin_id: "com.aperio.sample-rooms".into(),
             generation: 1,
             live: true,
         }

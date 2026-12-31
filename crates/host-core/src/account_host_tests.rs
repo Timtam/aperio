@@ -1,10 +1,9 @@
-//! What is done with an account, against real adapters: a feed and a calendar server that
-//! type their credential, and two providers with a sign-in of their own.
+//! What is done with an account, against the samples: a feed and a calendar server that type
+//! their credential, and two providers with a sign-in of their own.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use plugin_core::manifest::PluginManifest;
 use serde_json::json;
 use sync_engine::test_support::FakeSecrets;
 use sync_engine::SecretError;
@@ -14,7 +13,7 @@ use crate::credential_sync::PREF_E2E_ENABLED;
 use crate::db::DbHandle;
 use crate::startup::{open, Opened};
 use crate::sync_target::{select_account, SyncHost};
-use crate::write_fixture::{learns_caldav, with_google, NoViews};
+use crate::write_fixture::NoViews;
 
 pub(crate) struct Device {
     parts: Opened,
@@ -24,31 +23,6 @@ pub(crate) struct Device {
     plugins: Arc<PluginManager>,
     // Last: what is open in it closes before.
     dir: tempfile::TempDir,
-}
-
-/// Every plugin the tests here ask for. Leaked for the life of the process, as every
-/// descriptor is.
-fn plugins() -> PluginManager {
-    let plugins = with_google();
-    learns_caldav(&plugins);
-    let learns = |manifest, descriptor, destroy| {
-        let manifest = PluginManifest::from_bytes(manifest).unwrap();
-        plugins
-            .register_static(manifest, descriptor, destroy)
-            .unwrap();
-    };
-    unsafe {
-        use {adapter_ical_plugin as ical, adapter_webex_plugin as webex};
-        learns(ical::MANIFEST, ical::build_descriptor(), ical::DESTROY_FN);
-        learns(
-            webex::MANIFEST,
-            webex::build_descriptor(),
-            webex::DESTROY_FN,
-        );
-        use adapter_sftp_plugin as sftp;
-        learns(sftp::MANIFEST, sftp::build_descriptor(), sftp::DESTROY_FN);
-    }
-    plugins
 }
 
 impl Device {
@@ -61,7 +35,7 @@ impl Device {
         let dir = tempfile::tempdir().unwrap();
         let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
         let shared = db.shared();
-        let plugins = Arc::new(plugins());
+        let plugins = Arc::new(sample_plugins::with(&sample_plugins::ALL));
         let parts = open(&db, dir.path(), &secrets, &plugins);
         UserPrefsRepo::new(&shared)
             .set(PREF_E2E_ENABLED, "true")
@@ -109,8 +83,8 @@ impl Device {
             "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
             "path": "/dataset",
         });
-        let (sftp, config) = (AdapterKind::new("sftp"), config.to_string());
-        self.host().repo().create(sftp, "Work", &config).unwrap()
+        let (vault, config) = (AdapterKind::new("vault"), config.to_string());
+        self.host().repo().create(vault, "Work", &config).unwrap()
     }
 
     pub(crate) fn adds(&self, kind: &str, values: Value) -> Result<Account> {
@@ -175,7 +149,7 @@ fn ops(told: &[(String, Value)]) -> Vec<&str> {
     told.iter().map(|(op, _)| op.as_str()).collect()
 }
 
-pub(crate) fn caldav() -> Value {
+pub(crate) fn typed() -> Value {
     json!({
         "server_url": "https://dav.example.invalid/",
         "username": "alice",
@@ -209,7 +183,7 @@ impl SecretStore for Locked {
 #[tokio::test]
 async fn an_account_is_added_opened_and_told() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     assert_eq!(account.display_name, "Work");
     assert!(device.opened(&account));
     let password = device.holds(&account, SecretSlot::Password);
@@ -236,7 +210,7 @@ async fn an_account_without_a_name_or_an_adapter_is_not_added() {
     let device = Device::new();
     let unnamed = device
         .host()
-        .connect(AdapterKind::new("caldav"), "  ", &object(caldav()), None);
+        .connect(AdapterKind::new("server"), "  ", &object(typed()), None);
     let empty = |err| matches!(err, AccountError::Setup(AccountSetupError::InvalidInput(_)));
     assert!(empty(unnamed.unwrap_err()));
     let unserved = device.adds("zoom", json!({})).unwrap_err();
@@ -256,7 +230,7 @@ async fn an_account_that_cannot_be_kept_leaves_nothing() {
         "key_path": "C:/keys/id",
         "key_passphrase": "p",
     });
-    let refused = device.adds("sftp", values).unwrap_err();
+    let refused = device.adds("vault", values).unwrap_err();
     assert!(matches!(
         refused,
         AccountError::Setup(AccountSetupError::Secret(_))
@@ -272,16 +246,16 @@ async fn an_account_that_cannot_be_kept_leaves_nothing() {
 }
 
 /// Every credential that lasts goes to the other devices, the client secret as well: without
-/// it their refresh token is worth nothing. An access token is not even kept where the plugin
-/// asks for none.
+/// it their refresh token is worth nothing. An access token stays here, and is not even kept
+/// where the plugin asks for none.
 #[tokio::test]
 async fn a_sign_in_offers_every_credential_that_lasts() {
     let device = Device::new();
     let tokens = json!({ "refresh_token": "lasts", "access_token": "short" });
-    let account = device.signs_in("google", tokens).unwrap();
+    let account = device.signs_in("suite", tokens).unwrap();
     assert!(device.opened(&account));
-    let access = device.holds(&account, SecretSlot::AccessToken);
-    assert_eq!(access, None);
+    let access = |account: &Account| device.holds(account, SecretSlot::AccessToken);
+    assert_eq!(access(&account).as_deref(), Some("short"));
 
     let told = device.told().await;
     let offered: BTreeSet<_> = told
@@ -301,13 +275,17 @@ async fn a_sign_in_offers_every_credential_that_lasts() {
     assert_eq!(offered, BTreeSet::from(lasting));
     assert_eq!(config(&account)["client_id"], "mine");
     assert!(!account.config_json.contains("s3cret"));
+
+    let tokens = json!({ "refresh_token": "lasts", "access_token": "short" });
+    let rooms = device.signs_in("rooms", tokens).unwrap();
+    assert_eq!(access(&rooms), None);
 }
 
 #[tokio::test]
 async fn a_sign_in_without_a_lasting_token_adds_nothing() {
     let device = Device::new();
     for tokens in [json!({}), json!({ "refresh_token": " " })] {
-        let refused = device.signs_in("webex", tokens).unwrap_err();
+        let refused = device.signs_in("rooms", tokens).unwrap_err();
         assert!(matches!(refused, AccountError::Protocol(_)), "{refused}");
     }
     assert_eq!(device.added(), 0);
@@ -319,7 +297,7 @@ async fn a_sign_in_without_a_lasting_token_adds_nothing() {
 async fn an_account_is_signed_in_anew_with_its_own_registration() {
     let device = Device::new();
     let tokens = json!({ "refresh_token": "first" });
-    let account = device.signs_in("webex", tokens).unwrap();
+    let account = device.signs_in("rooms", tokens).unwrap();
     let slot = SecretSlot::OauthClientSecret;
     let host = device.host();
 
@@ -367,9 +345,9 @@ async fn an_account_is_signed_in_anew_with_its_own_registration() {
 async fn each_account_is_repaired_the_way_its_adapter_says() {
     let device = Device::new();
     let host = device.host();
-    let typed = device.adds("caldav", caldav()).unwrap();
+    let typed = device.adds("server", typed()).unwrap();
     let tokens = json!({ "refresh_token": "lasts" });
-    let signed_in = device.signs_in("webex", tokens).unwrap();
+    let signed_in = device.signs_in("rooms", tokens).unwrap();
     assert!(host.renewal(&typed.id, None).is_err());
     assert!(host.set_secret(&signed_in.id, "x").is_err());
     for unknown in [
@@ -388,10 +366,10 @@ async fn each_account_is_repaired_the_way_its_adapter_says() {
 async fn an_account_without_its_credential_is_named_until_it_has_one() {
     let device = Device::new();
     let feed = json!({ "feed_url": "https://example.invalid/a.ics" });
-    device.adds("ical", feed).unwrap();
-    let typed = device.adds("caldav", caldav()).unwrap();
+    device.adds("feed", feed).unwrap();
+    let typed = device.adds("server", typed()).unwrap();
     let tokens = json!({ "refresh_token": "lasts" });
-    let signed_in = device.signs_in("webex", tokens).unwrap();
+    let signed_in = device.signs_in("rooms", tokens).unwrap();
     assert!(device.lacking().is_empty(), "a feed needs none");
 
     device
@@ -401,7 +379,7 @@ async fn an_account_without_its_credential_is_named_until_it_has_one() {
     let client = SecretSlot::OauthClientSecret;
     device.secrets.delete(&signed_in.id, client).unwrap();
     device.parts.registry.unregister(&typed.id);
-    assert_eq!(device.lacking(), [typed.id.clone(), signed_in.id]);
+    assert_eq!(device.lacking(), [signed_in.id, typed.id.clone()]);
 
     let before = device.told().await.len();
     device.host().set_secret(&typed.id, "again").unwrap();
@@ -415,7 +393,7 @@ async fn an_account_without_its_credential_is_named_until_it_has_one() {
 #[tokio::test]
 async fn an_edit_keeps_a_blank_secret_and_what_the_form_does_not_show() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let mut stored = config(&account);
     stored["auth_kind"] = json!("basic");
     let repo = AccountsRepo::new(&device.shared);
@@ -449,7 +427,7 @@ async fn an_edit_keeps_a_blank_secret_and_what_the_form_does_not_show() {
 #[tokio::test]
 async fn a_name_is_trimmed_and_never_empty() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let before = device.told().await.len();
     let renamed = device.host().rename(&account.id, " Home ").unwrap();
     assert_eq!(renamed.display_name, "Home");
@@ -463,7 +441,7 @@ async fn a_name_is_trimmed_and_never_empty() {
 #[tokio::test]
 async fn an_account_goes_with_everything_of_it_unless_the_device_syncs_through_it() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let before = device.told().await.len();
     let goes = || device.host().delete(&account.id, &device.operations);
     let prefs = UserPrefsRepo::new(&device.shared);
@@ -500,11 +478,11 @@ async fn an_account_goes_with_everything_of_it_unless_the_device_syncs_through_i
 async fn a_test_and_an_action_ask_for_what_they_need_first() {
     let device = Device::new();
     let host = device.host();
-    let caldav = AccountFormOn::New {
-        adapter_kind: "caldav".into(),
+    let server = AccountFormOn::New {
+        adapter_kind: "server".into(),
     };
     let blank = object(json!({ "server_url": "https://dav.example.invalid/" }));
-    let lacking = host.test(&caldav, &blank).await.unwrap_err();
+    let lacking = host.test(&server, &blank).await.unwrap_err();
     assert!(matches!(
         lacking,
         AccountError::Setup(AccountSetupError::Field {
@@ -512,7 +490,7 @@ async fn a_test_and_an_action_ask_for_what_they_need_first() {
             ..
         })
     ));
-    let none = host.run_action(&caldav, "discover", &blank).await;
+    let none = host.run_action(&server, "discover", &blank).await;
     assert!(matches!(none.unwrap_err(), AccountError::Unserved(_)));
     assert_eq!(device.added(), 0);
 }

@@ -114,7 +114,7 @@ pub(super) fn set_default_reminders(host: &Opened, calendar: &str, to: &Value) -
 fn a_reminder_that_would_not_arrive_is_asked_about() {
     let (_dir, host) = open_host();
     let adapter = Arc::new(events::MovesThrough::default());
-    events::serve(&host, "acc-g", "google", &["cal-g"], adapter);
+    events::serve(&host, "acc-g", "suite", &["cal-g"], adapter);
     let calendar: cal_core::Calendar = serde_json::from_value(json!({
         "id": "cal-g", "name": "Arbeit", "color": null, "read_only": false,
         "default_sound": null, "supports_event_color": true

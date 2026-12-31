@@ -486,10 +486,9 @@ Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern
 
 Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern. Was heute `..` heißt, ist nach dem Auszug das Submodul `core/`.
 
-- **Der Kern** ist der Hauptordner: `crates/`, `adapters/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
+- **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
 - **Der Desktop** ist `desktop/` (bis zu seinem Auszug, §4.2) mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
-- **Ein Adapter** ist ein Ordner, `adapters/ews/` und so weiter, mit drei Crates: dem Adapter, seinem Plugin (`-plugin`, auch für das Handy, das alles fest einbaut) und der ladbaren Bibliothek (`-cdylib`). Alle drei gehören zum Cargo-Workspace des Kerns, bis die Adapter ausziehen (§4.3). Was Aperio von jedem Adapter verlangt, prüft er selbst, mit einer Zeile in `tests/aperio.rs` (`crates/adapter-checks`). Die eigenen Kalender (`adapter-local`) und der Gerätekalender (`adapter-device-calendar`) sind keine Plugins und bleiben unter `crates/`.
-- **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
+- **Ein Adapter** ist ein eigenes Repository (§4.3). Was Aperio von jedem verlangt, prüft er selbst, mit einer Zeile in `tests/aperio.rs` (`crates/adapter-checks`). Die eigenen Kalender (`adapter-local`) und der Gerätekalender (`adapter-device-calendar`) sind keine Plugins und bleiben unter `crates/`.
 - **Das Handy** ist `mobile/` (bis zu seinem Auszug, §4.2) mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
 - **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
 - **Die Texte** des Kerns und die, die mehrere Apps sagen, stehen in `locales/`. Was nur eine App sagt (ihre Knöpfe, ihre Fenster), steht in `desktop/locales/` und `mobile/locales/`; i18next sieht dort nach denen des Kerns nach (`fallbackNS`). Ein Test je App vergleicht beide Sprachen, verbietet doppelte Schlüssel und nennt jeden Schlüssel, den der Code der App sagt und den niemand hat: Fällt im Kern ein Text weg, den eine App noch braucht, ist sie beim Nachziehen rot (`shared/testing/texts.ts`).
@@ -504,19 +503,19 @@ Die Repositorys liegen unter `aperio-cal/`. Jede App hat ihre Geschichte mitgeno
 - **Der Desktop** ist `aperio-cal/desktop`: `src-tauri/`, `src/` und `xtask/` liegen in seinem Hauptordner, der Kern im Submodul `core/`. Sein Ablauf auf GitHub baut die Pakete zum Herunterladen, signiert den Mac-Bau und lässt ihn von Apple prüfen. Eine Version entsteht, wenn dort ein Tag gesetzt wird, der die Version aus `Cargo.toml` nennt.
 - **Ein neuer Kern** kommt in eine App, indem sie das Submodul weiterstellt und ihre Prüfungen laufen lässt. Welche Fassung sie benutzt, bestimmt also sie. Eine Änderung im Kern macht keine App kaputt, sie zeigt sich erst beim Weiterstellen: an der Typprüfung, an den Tests der Texte und an der Lockfile, die vollständig sein muss.
 - **Wer etwas ändert, das eine App benutzt**, probiert es dort mit dem Submodul auf dem eigenen Zweig, bevor es in den Kern kommt.
-- **Fehlerberichte, Hilfe, TODO.md und die Entwürfe** bleiben beim Kern.
+- **Fehlerberichte, TODO.md und die Entwürfe** bleiben beim Kern. Die Website mit der Hilfe liegt in `web/`, bis sie nach den Adaptern nach `aperio-cal/website` zieht.
 - **Zugangsdaten** für die Veröffentlichung liegen nur in dem Repository, das sie braucht.
 
 ### 4.3 Die Adapter in eigenen Repositorys (Stufe 6)
 
-Jeder Adapter bekommt sein Repository, `aperio-cal/ews` und so weiter. Der Kern kennt danach keinen mehr, und jede App holt sich die, die sie will.
+Jeder Adapter hat sein Repository, `aperio-cal/ews` und so weiter. Der Kern kennt keinen, und jede App holt sich die, die sie will.
 
 - **Ein Repository** hat zwei Crates, den Adapter und sein Plugin, mit eigenem Cargo-Workspace und eigener Lockfile. Es baut und testet für sich. Die Crates des Kerns (`cal-core`, `plugin-sdk` und die wenigen anderen) holt es aus dessen Repository.
 - **Eine App** nennt jeden Adapter mit einer Zeile in ihrer `Cargo.toml`, als Git-Abhängigkeit mit einem Tag. Dieselbe Datei lenkt mit `[patch]` alle Crates des Kerns auf ihr Submodul `core/` um. Adapter und App bauen so gegen denselben Kern, und es gibt jede seiner Crates genau einmal. Welchen Kern ein Adapter für seine eigenen Tests nimmt, spielt dabei keine Rolle.
 - **Einen neuen Stand** eines Adapters holt eine App, indem sie den Tag ändert. Passt er nicht zu ihrem Kern, baut sie nicht.
 - **Die Liste der Adapter** steht in der App: je eine Zeile, die `linked()` des Plugins an den `PluginManager` gibt. `adapter_checks::together` prüft dort, dass sich ihre Adapter vertragen.
-- **Die ladbaren Bibliotheken** gehören zum Desktop, denn nur er lädt zur Laufzeit. Je Adapter liegt dort eine kleine Hülle, und `stage-plugins` und `pack-plugins` ziehen mit um.
-- **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern.
+- **Die ladbaren Bibliotheken** gehören zum Desktop, denn nur er lädt zur Laufzeit. Je Adapter liegt dort eine kleine Hülle, und `stage-plugins` und `pack-plugins` gibt es nur dort.
+- **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern (`crates/sample-plugins`): acht ganze Plugins von niemandem, jedes mit eigenem Manifest. Sie erreichen kein Netz und antworten nur, was ein Test braucht. Vier davon baut er als Bibliotheken, packt sie ein und lädt sie, denn ob sich ein Plugin laden lässt, muss der Kern selbst wissen.
 - **Ein Konto ohne Adapter** bleibt auf dem Gerät und sagt, dass kein Adapter es bedient. Das kommt vor, sobald nicht mehr jede App jeden Adapter hat.
 
 ## 5. Ein Verhalten statt zweier

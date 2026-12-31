@@ -437,7 +437,7 @@ mod tests {
     fn account(config: &str) -> Account {
         Account {
             id: "acc-1".into(),
-            adapter_kind: crate::accounts::AdapterKind::new("sftp"),
+            adapter_kind: crate::accounts::AdapterKind::new("vault"),
             display_name: "Files".into(),
             config_json: config.to_string(),
             created_at: String::new(),
@@ -504,7 +504,7 @@ mod tests {
         );
         let seen = plugins.seen.lock().unwrap();
         let (plugin_id, config) = seen.first().expect("the plugin was opened");
-        assert_eq!(plugin_id, "com.example.sftp");
+        assert_eq!(plugin_id, "com.example.vault");
         let parsed: serde_json::Value = serde_json::from_str(config).unwrap();
         assert_eq!(
             parsed["key_path"].as_str(),
@@ -531,7 +531,7 @@ mod tests {
         )
         .err()
         .expect("must refuse");
-        assert!(err.to_string().contains("sftp"), "{err}");
+        assert!(err.to_string().contains("vault"), "{err}");
     }
 
     /// The pin a screen offers to forget is found without a network round

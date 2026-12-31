@@ -13,7 +13,6 @@ use super::*;
 use crate::event_meetings::{
     MeetingAct, MeetingAsked, MeetingChanged, MeetingOffered, MeetingShown,
 };
-use crate::write_fixture::{learns_caldav, learns_webex};
 
 const LOOKING: &str = "Aperio sieht noch nach, ob dieser Termin schon ein Meeting hat.";
 const OWNED: &str = "Für diesen Termin wurde ein Meeting angelegt.";
@@ -22,13 +21,10 @@ const OWN_EVENT_FIRST: &str = "In diesem Kalender wird dieser Termin beim Speich
     Termin außerhalb der Serie. Speichere ihn zuerst, dann kannst du ihn öffnen und ein Meeting \
     dafür erzeugen.";
 
-fn knows_webex() -> &'static PluginManager {
-    static PLUGINS: LazyLock<PluginManager> = LazyLock::new(|| {
-        let plugins = PluginManager::new("0.1.0");
-        learns_caldav(&plugins);
-        learns_webex(&plugins);
-        plugins
-    });
+fn knows_rooms() -> &'static PluginManager {
+    use sample_plugins::{rooms, server};
+    static PLUGINS: LazyLock<PluginManager> =
+        LazyLock::new(|| sample_plugins::with(&[server::linked, rooms::linked]));
     &PLUGINS
 }
 
@@ -84,7 +80,7 @@ impl Office {
     /// Its accounts have the plugins that serve them.
     fn served(&self) -> EventMeetings<'_> {
         let mut meetings = self.meetings();
-        meetings.writes.plugins = knows_webex();
+        meetings.writes.plugins = knows_rooms();
         meetings
     }
 
@@ -126,7 +122,7 @@ impl Office {
 
 fn make() -> MeetingAct {
     MeetingAct::Make {
-        account_id: "webex".into(),
+        account_id: "rooms".into(),
         room: false,
         language: "de".into(),
     }
@@ -216,7 +212,7 @@ async fn a_meeting_is_made_and_removed_in_words() {
     let own = vec!["Meeting entfernen".to_owned(), OWNED.to_owned()];
     assert_eq!(office.shows(&on("ev-1")), (own, true));
     let asked = office.asks_to_remove(&on("ev-1")).await;
-    assert!(asked.contains("löscht es bei Cisco Webex"), "{asked}");
+    assert!(asked.contains("löscht es bei Musterräume"), "{asked}");
     office.rooms.asked();
 
     let gone = office.does(&on("ev-1"), MeetingAct::Remove).await;
@@ -273,7 +269,7 @@ async fn a_refusal_leaves_what_the_editor_shows() {
 /// was made, where to look first.
 #[tokio::test]
 async fn a_failure_says_what_to_do_about_it() {
-    const NO_ROOM: &str = "This Webex account has no Personal Meeting Room link.";
+    const NO_ROOM: &str = "This account has no Personal Meeting Room link.";
     let cases: [(fn(String) -> Error, &str); 2] = [
         (
             Error::Network,

@@ -48,7 +48,7 @@ impl Office {
     /// The date has m-10 for its own.
     fn bind_date(&self, date: &Event, origin: Origin) {
         let shared = self.store.db.shared();
-        let bound = MeetingsRepo::new(&shared).bind_to(date, ("webex", "m-10"), OTHER, origin);
+        let bound = MeetingsRepo::new(&shared).bind_to(date, ("rooms", "m-10"), OTHER, origin);
         bound.unwrap();
     }
 
@@ -238,7 +238,7 @@ async fn a_date_says_whose_meeting_it_has() {
 async fn a_link_a_date_has_from_its_series_is_that_of_the_series() {
     let takes_over = |id: String, meeting: &str, link: &str| AdoptMeetingRequest {
         at: at(&id, "cal-a"),
-        account_id: "webex".into(),
+        account_id: "rooms".into(),
         meeting_id: meeting.into(),
         join_url: link.into(),
     };
@@ -298,7 +298,7 @@ async fn a_date_with_the_meeting_of_its_series_is_in_it() {
     caches(&office.store, &[mondays(), row_of(10)]);
     let shared = office.store.db.shared();
     let same =
-        MeetingsRepo::new(&shared).bind_to(&row_of(10), ("webex", "m-9"), LINK, Origin::Made);
+        MeetingsRepo::new(&shared).bind_to(&row_of(10), ("rooms", "m-9"), LINK, Origin::Made);
     same.unwrap();
     assert!(office.saves(mondays()).await.is_empty());
     // It is one meeting to delete, too.
@@ -482,7 +482,7 @@ async fn the_dates_of_a_series_elsewhere_are_not_its_own() {
         ..with_other(row_of(17))
     };
     let shared = office.store.db.shared();
-    let m11 = ("webex", "m-11");
+    let m11 = ("rooms", "m-11");
     let m11 = MeetingsRepo::new(&shared).bind_to(&elsewhere, m11, OTHER, Origin::Made);
     m11.unwrap();
     assert_eq!(office.asks("ev-1"), Some(1));
@@ -756,7 +756,7 @@ async fn the_meeting_of_a_date_goes_to_none_that_is_cancelled_or_has_one() {
     let series = moved_to_ten(&mondays());
     office.saves(series.clone()).await;
     let shared = office.store.db.shared();
-    let m11 = ("webex", "m-11");
+    let m11 = ("rooms", "m-11");
     let m11 = MeetingsRepo::new(&shared).bind_to(&at_ten(3), m11, OTHER, Origin::Made);
     m11.unwrap();
     let cancelled = Event {
@@ -798,7 +798,7 @@ async fn the_meetings_of_the_dates_go_over_to_the_new_part() {
     let office = Office::with_apart(standing(&mondays())).await;
     let third = with_other(row_of(24));
     let shared = office.store.db.shared();
-    let m11 = MeetingsRepo::new(&shared).bind_to(&third, ("webex", "m-11"), OTHER, Origin::Made);
+    let m11 = MeetingsRepo::new(&shared).bind_to(&third, ("rooms", "m-11"), OTHER, Origin::Made);
     m11.unwrap();
     caches(&office.store, &[mondays(), apart(), third]);
     let split = SeriesSplit {

@@ -104,10 +104,10 @@ fn a_section_is_made_changed_and_deleted() {
     assert_eq!(sections(&host, &list).as_array().unwrap().len(), 1);
 }
 
-/// Todoist deletes them, Vikunja puts them elsewhere: that is asked, done and said.
+/// One provider deletes them, another puts them elsewhere: that is asked, done and said.
 #[test]
 fn a_provider_may_delete_the_tasks_of_a_section_with_it() {
-    for (kind, takes_tasks) in [("todoist", true), ("vikunja", false)] {
+    for (kind, takes_tasks) in [("suite", true), ("board", false)] {
         let (_dir, host) = open_host();
         let _lists = Lists::at(&host, kind, &["L"], false);
         let task = |id: &str, section: Value, above: Value| {

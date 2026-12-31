@@ -1,0 +1,134 @@
+{
+  "id": "com.aperio.sample-vault",
+  "name": "Aperio Sample vault",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "sync"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "A place for the dataset on a server that is trusted by its fingerprint.",
+  "adapter_kind": "vault",
+  "kind_names": {
+    "vault": {
+      "name": "Sample vault",
+      "name_key": "kind.vault.name"
+    }
+  },
+  "account": {
+    "named_after": "host",
+    "host_key_pin": {
+      "field": "pinned_fingerprint",
+      "host_field": "host",
+      "port_field": "port"
+    },
+    "fields": [
+      {
+        "key": "host",
+        "kind": "text",
+        "label": "Server",
+        "label_key": "account.host.label",
+        "required": true
+      },
+      {
+        "key": "port",
+        "kind": "number",
+        "label": "Port",
+        "label_key": "account.port.label",
+        "required": false,
+        "default": "22",
+        "min": 1,
+        "max": 65535
+      },
+      {
+        "key": "user",
+        "kind": "text",
+        "label": "Username",
+        "label_key": "account.user.label",
+        "required": true
+      },
+      {
+        "key": "password",
+        "kind": "secret",
+        "secret_slot": "password",
+        "label": "Password",
+        "label_key": "account.password.label",
+        "required": false
+      },
+      {
+        "key": "path",
+        "kind": "text",
+        "label": "Directory on the server",
+        "label_key": "account.path.label",
+        "required": true
+      },
+      {
+        "key": "auth_method",
+        "kind": "choice",
+        "label": "Authentication",
+        "label_key": "account.auth_method.label",
+        "required": true,
+        "default": "password",
+        "device_local": true,
+        "options": [
+          {
+            "value": "password",
+            "label": "Password",
+            "label_key": "account.auth_method.password"
+          },
+          {
+            "value": "key",
+            "label": "Key",
+            "label_key": "account.auth_method.key"
+          }
+        ]
+      },
+      {
+        "key": "key_path",
+        "kind": "file",
+        "label": "Key file",
+        "label_key": "account.key_path.label",
+        "required": false,
+        "device_local": true
+      },
+      {
+        "key": "key_passphrase",
+        "kind": "secret",
+        "secret_slot": "key_passphrase",
+        "label": "Key passphrase",
+        "label_key": "account.key_passphrase.label",
+        "required": false
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.auth_method.key": "Key",
+      "account.auth_method.label": "Authentication",
+      "account.auth_method.password": "Password",
+      "account.host.label": "Server",
+      "account.key_passphrase.label": "Key passphrase",
+      "account.key_path.label": "Key file",
+      "account.password.label": "Password",
+      "account.path.label": "Directory on the server",
+      "account.port.label": "Port",
+      "account.user.label": "Username",
+      "kind.vault.name": "Sample vault"
+    },
+    "de": {
+      "account.auth_method.key": "Schlüssel",
+      "account.auth_method.label": "Anmeldung",
+      "account.auth_method.password": "Passwort",
+      "account.host.label": "Server",
+      "account.key_passphrase.label": "Passphrase des Schlüssels",
+      "account.key_path.label": "Schlüsseldatei",
+      "account.password.label": "Passwort",
+      "account.path.label": "Verzeichnis auf dem Server",
+      "account.port.label": "Port",
+      "account.user.label": "Benutzername",
+      "kind.vault.name": "Mustertresor"
+    }
+  }
+}

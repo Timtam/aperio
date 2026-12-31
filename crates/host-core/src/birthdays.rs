@@ -615,8 +615,7 @@ mod tests {
     mod id_contract {
         use super::*;
 
-        /// `include_str!` on purpose — `host-core` is the host and never leaves
-        /// this repository (see the reach guard in `host-plugins`).
+        /// `include_str!` on purpose: `host-core` never leaves this repository.
         const CONTRACT: &str = include_str!("../../../shared/contracts/birthdayIds.json");
 
         #[test]

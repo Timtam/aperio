@@ -411,7 +411,7 @@ async fn a_task_without_a_day_was_moved_from_none() {
 async fn a_new_task_is_told_or_read_again() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     let home = f.local_list("Home");
     let made = create_task(&f.host(), &home, new_task(None), Asked::default())
         .await
@@ -453,7 +453,7 @@ async fn a_spoken_task_of_an_own_list_is_created_once() {
 async fn a_new_task_that_aperio_brings_back_names_its_series() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     let named = |new: NewTask| async {
         create_task(&f.host(), "L1", new, Asked::default())
             .await
@@ -506,7 +506,7 @@ async fn a_local_move_that_completes_a_recurring_task_logs_its_next_turn() {
 async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through() {
     for stands in [true, false] {
         let f = Fixture::new();
-        f.task_account(ACC, "caldav", Provider::fine(), &["L2"]);
+        f.task_account(ACC, "server", Provider::fine(), &["L2"]);
         let from = f.local_list("Home");
         let original = if stands {
             f.local.create_task_sync(&from, new_task(None)).unwrap()
@@ -537,7 +537,7 @@ async fn a_local_original_is_logged_deleted_only_where_its_delete_went_through()
 #[tokio::test]
 async fn a_local_original_that_stays_is_not_told_as_deleted() {
     let f = Fixture::new();
-    f.task_account(ACC, "caldav", Provider::fine(), &["L2"]);
+    f.task_account(ACC, "server", Provider::fine(), &["L2"]);
     let from = f.local_list("Home");
     let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
     moved.list_id = "L2".into();
@@ -593,7 +593,7 @@ async fn an_original_that_stays_is_deleted_later() {
     for (delete, held, stays) in cases {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), delete);
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-old", "L1")])
             .unwrap();
@@ -629,7 +629,7 @@ async fn an_original_nobody_knows_is_only_named() {
     for (delete, deletion) in cases {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), delete);
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         let read = || f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
         let before = read();
         let saved = moves(&f).await;
@@ -649,7 +649,7 @@ async fn an_original_nobody_knows_is_only_named() {
 async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     // The list the editor read the task from is cached.
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
@@ -670,7 +670,7 @@ async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
 
     let f = Fixture::new();
     let provider = Provider::answering(|| Err(cal_core::Error::Network("reset".into())), || Ok(()));
-    f.task_account(ACC, "caldav", provider, &["L1"]);
+    f.task_account(ACC, "server", provider, &["L1"]);
     let err = update_task(&f.host(), task("t-1", "L1"), None, false)
         .await
         .unwrap_err();
@@ -685,7 +685,7 @@ async fn an_external_edit_reaches_the_provider_the_cache_and_the_notice() {
 #[tokio::test]
 async fn the_phone_reminder_store_gets_no_recurrence_step() {
     for (kind, records) in [
-        ("caldav", 1),
+        ("server", 1),
         (crate::builtin_adapters::device_calendar_kind(), 0),
     ] {
         let f = Fixture::new();
@@ -749,7 +749,7 @@ async fn a_save_and_a_deletion_wait_where_they_may() {
     use cal_core::operation::PendingMark;
     let device = crate::builtin_adapters::device_calendar_kind();
     let once = ["written L1", "changed"];
-    for (kind, may_wait) in [("caldav", true), ("caldav", false), (device, true)] {
+    for (kind, may_wait) in [("server", true), ("server", false), (device, true)] {
         for (delete, mark) in [(false, PendingMark::NotSent), (true, PendingMark::Deleting)] {
             let f = Fixture::new();
             f.task_account(ACC, kind, Provider::answering(busy, busy), &["L1"]);
@@ -764,7 +764,7 @@ async fn a_save_and_a_deletion_wait_where_they_may() {
                 edit.title = "Bins out, both".into();
                 update_task(&host, edit, None, may_wait).await.map(Some)
             };
-            if may_wait && kind == "caldav" {
+            if may_wait && kind == "server" {
                 assert_eq!(answer.unwrap().unwrap().pending, Some(mark));
                 assert_eq!(f.kept(), 1);
                 // The next one meets a provider that said it is busy.
@@ -799,7 +799,7 @@ fn listed(f: &Fixture) -> Vec<OperationState> {
 #[tokio::test]
 async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
     let f = Fixture::new();
-    f.task_account(ACC, "caldav", Provider::answering(read_only, busy), &["L1"]);
+    f.task_account(ACC, "server", Provider::answering(read_only, busy), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let host = f.host();
@@ -847,7 +847,7 @@ async fn an_outdated_save_nobody_was_there_for_waits() {
         Err(Error::Conflict("412".into()))
     }
     let f = Fixture::new();
-    f.task_account(ACC, "caldav", Provider::answering(outdated, busy), &["L1"]);
+    f.task_account(ACC, "server", Provider::answering(outdated, busy), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let mut edit = task("t-1", "L1");
@@ -869,7 +869,7 @@ async fn a_turn_completed_in_part_with_nobody_there_goes_on_once() {
     }
     let f = Fixture::new();
     let provider = Provider::answering(status_stands, busy);
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(on_demand());
     open.series_id = Some("s-1".into());
@@ -901,7 +901,7 @@ async fn a_save_behind_a_lost_answer_waits_and_says_so() {
     use cal_core::operation::PendingMark;
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     let rows = [task("t-1", "L1")];
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let mut edit = task("t-1", "L1");
@@ -927,7 +927,7 @@ async fn a_deletion_taken_back_before_its_turn_is_not_sent() {
     for (changed, mark) in [(true, Some(PendingMark::NotSent)), (false, None)] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1"]);
         let rows = [task("t-1", "L1")];
         f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
         let mut edit = task("t-1", "L1");
@@ -956,7 +956,7 @@ async fn a_deletion_taken_back_before_its_turn_is_not_sent() {
 async fn the_mark_of_a_waiting_change_is_not_saved() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1"]);
     let mut edit = task("t-1", "L1");
     edit.pending = Some(cal_core::operation::PendingMark::NotSent);
 
@@ -973,7 +973,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
     let rows = |f: &Fixture| f.cache.read_tasks(ACC, "L1").unwrap().len();
     for (answer, left) in [(Provider::fine(), 0), (Provider::answering(busy, busy), 1)] {
         let f = Fixture::new();
-        f.task_account(ACC, "caldav", answer, &["L1"]);
+        f.task_account(ACC, "server", answer, &["L1"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
@@ -1003,7 +1003,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
 async fn a_move_takes_the_waiting_change_along() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
         .unwrap();
@@ -1030,7 +1030,7 @@ async fn a_move_takes_the_waiting_change_along() {
 async fn a_move_waits_for_the_change_on_its_way() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
     let turn = f.operations.turn(ACC, "t-1").await;
     let host = f.host();
     let moving = update_task(&host, task("t-1", "L2"), Some("L1".into()), false);
@@ -1050,7 +1050,7 @@ async fn a_move_waits_for_the_change_on_its_way() {
 async fn a_turn_is_completed_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "vikunja", provider.clone(), &["L1"]);
+    f.task_account(ACC, "board", provider.clone(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(weekly());
     let rows = std::slice::from_ref(&open);
@@ -1093,7 +1093,7 @@ async fn a_turn_is_completed_once() {
 #[tokio::test]
 async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
     let f = Fixture::new();
-    f.task_account(ACC, "vikunja", Provider::fine(), &["L1"]);
+    f.task_account(ACC, "board", Provider::fine(), &["L1"]);
     let mut open = task("t-1", "L1");
     open.recurrence = Some(weekly());
     let mut next = open.clone();
@@ -1129,7 +1129,7 @@ async fn a_refresh_beside_a_check_off_keeps_the_next_turn() {
     for done_before in [false, true] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.task_account(ACC, "vikunja", provider.clone(), &["L1"]);
+        f.task_account(ACC, "board", provider.clone(), &["L1"]);
         let mut open = task("t-1", "L1");
         open.recurrence = Some(on_demand());
         let done = completed(open.clone());
@@ -1155,7 +1155,7 @@ async fn a_task_that_is_gone_is_deleted() {
     for moves in [false, true] {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), gone);
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
@@ -1187,7 +1187,7 @@ async fn a_task_that_is_gone_is_deleted() {
 async fn a_task_is_moved_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
     f.cache
         .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
         .unwrap();
@@ -1207,7 +1207,7 @@ async fn a_task_is_moved_once() {
 async fn a_local_task_is_moved_once() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
     moved.list_id = "L2".into();
@@ -1228,7 +1228,7 @@ async fn a_local_task_is_moved_once() {
 async fn a_moved_local_task_leaves_its_subtasks() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let made = |title: &str, parent: Option<&Task>| {
         let mut new = new_task(None);
@@ -1284,7 +1284,7 @@ async fn a_local_task_is_not_moved_again_where_a_copy_may_stand() {
         let f = Fixture::new();
         let provider = Provider::fine();
         *provider.create_fails.lock().unwrap() = Some(fails);
-        f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L2"]);
         let from = f.local_list("Home");
         let mut moved = f.local.create_task_sync(&from, new_task(None)).unwrap();
         moved.list_id = "L2".into();
@@ -1318,7 +1318,7 @@ async fn a_task_is_not_moved_again_where_a_copy_may_stand() {
         let provider = Provider::answering(|| Ok(()), delete);
         let copied = fails.is_none();
         *provider.create_fails.lock().unwrap() = fails;
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         let rows = [task("t-1", "L1")];
         f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
         let host = f.host();
@@ -1340,7 +1340,7 @@ async fn a_task_is_not_moved_again_where_a_copy_may_stand() {
 async fn a_local_task_that_is_being_moved_takes_no_change() {
     let f = Fixture::new();
     let provider = Provider::fine();
-    f.task_account(ACC, "caldav", provider.clone(), &["L2"]);
+    f.task_account(ACC, "server", provider.clone(), &["L2"]);
     let from = f.local_list("Home");
     let edit = f.local.create_task_sync(&from, new_task(None)).unwrap();
     let mut moved = edit.clone();
@@ -1367,7 +1367,7 @@ async fn a_task_whose_move_came_to_wait_takes_no_change() {
         let [is_here, is_before, is_deleted] = [1, 2, 4].map(|bit| case & bit != 0);
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         let (account, old) = if is_here {
             let home = f.local_list("Home");
             let old = f.local.create_task_sync(&home, new_task(None));
@@ -1427,7 +1427,7 @@ async fn a_task_whose_move_may_stand_takes_no_change() {
     for is_deleted in [false, true] {
         let f = Fixture::new();
         let provider = Provider::fine();
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         let old = task("t-1", "L1");
         let rows = std::slice::from_ref(&old);
         f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
@@ -1461,7 +1461,7 @@ async fn a_deletion_during_a_move_says_the_task_is_elsewhere() {
     for may_wait in [false, true] {
         let f = Fixture::new();
         let provider = Provider::answering(|| Ok(()), || Err(Error::NotFound("404".into())));
-        f.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        f.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         f.cache
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();

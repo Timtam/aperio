@@ -1,0 +1,61 @@
+{
+  "id": "com.aperio.sample-storage",
+  "name": "Aperio Sample storage",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "sync"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "Nothing but a place for the dataset.",
+  "adapter_kind": "storage",
+  "kind_names": {
+    "storage": {
+      "name": "Sample storage",
+      "name_key": "kind.storage.name"
+    }
+  },
+  "account": {
+    "named_after": "url",
+    "fields": [
+      {
+        "key": "url",
+        "kind": "url",
+        "label": "Folder URL",
+        "label_key": "account.url.label",
+        "required": true
+      },
+      {
+        "key": "user",
+        "kind": "text",
+        "label": "Username",
+        "label_key": "account.user.label",
+        "required": false
+      },
+      {
+        "key": "password",
+        "kind": "secret",
+        "secret_slot": "password",
+        "label": "Password",
+        "label_key": "account.password.label",
+        "required": false
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.password.label": "Password",
+      "account.url.label": "Folder URL",
+      "account.user.label": "Username",
+      "kind.storage.name": "Sample storage"
+    },
+    "de": {
+      "account.password.label": "Passwort",
+      "account.url.label": "Ordner-Adresse",
+      "account.user.label": "Benutzername",
+      "kind.storage.name": "Musterspeicher"
+    }
+  }
+}

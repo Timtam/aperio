@@ -314,14 +314,25 @@ Siehe DESIGN §4.2.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
     - [x] `aperio-cal/mobile` und `aperio-cal/desktop` bestehen und bauen sich
       selbst; hier liegt keine App mehr (2026-12-31).
-    - [x] Jeder Adapter hat einen Ordner für sich (`adapters/ews/` und so weiter)
-      und prüft selbst, was Aperio von jedem verlangt (`crates/adapter-checks`).
-    - [ ] Die Adapter bekommen eigene Repositorys, und jede App holt sich ihre
-      (`DESIGN-core-frontends.md` §4.3): anlegen, Liste und Hüllen in die Apps,
-      dann den Kern ohne sie, mit Muster-Plugins für seine Tests.
+    - [x] Jeder Adapter hat sein eigenes Repository (`aperio-cal/ews` und so
+      weiter) und prüft selbst, was Aperio von jedem verlangt
+      (`crates/adapter-checks`). Jede App holt sich ihre; der Kern kennt keinen
+      und testet mit Muster-Plugins (`DESIGN-core-frontends.md` §4.3). Punkte
+      dieser Liste, die einen Adapter nennen, meinen den Ordner in seinem
+      Repository.
     - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt
       (übergeben am 2026-12-30).
+    - [ ] Die Website (`web/`) zieht nach `aperio-cal/website`: nach den
+      Adaptern, vor dem Hauptrepository (Toni, 2026-12-30). Alles bleibt eine
+      Seite unter `aperiocal.app` mit denselben Adressen; Entwürfe, diese Liste
+      und die Fehlerberichte bleiben hier. Die Domain ist bei GitHub für Tonis
+      eigenes Konto bestätigt: Vor dem Umschalten bestätigt Toni sie für die
+      Organisation (ein TXT-Eintrag) und lässt `www` auf
+      `aperio-cal.github.io` zeigen. Unmittelbar davor noch einmal fragen,
+      wegen der Google-Prüfung. Danach zeigen „Bearbeiten“ und der Knopf der
+      Startseite dorthin, und ein Pull Request mit einer sichtbaren Änderung
+      nennt seinen für die Hilfe (§24.6).
     - [ ] Der Mac-Bau des Desktops wird signiert (Developer ID Application) und
       von Apple geprüft (notarisiert). Der Ablauf dafür steht
       (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
@@ -1676,7 +1687,8 @@ Neun Pakete, je ein PR (siehe Erledigt).
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
       scripts/scout-unused.keep.json --desktop <Ordner der Desktop-App>
-      --mobile <Ordner der Handy-App>`, die neuen Kandidaten mit einem kleinen
+      --mobile <Ordner der Handy-App> --adapters <Ordner mit allen
+      Adaptern>`, die neuen Kandidaten mit einem kleinen
       Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen und, was
       bewusst bleibt, als Schlüssel in die Keep-Datei eintragen; Schlüssel,
       die nichts mehr treffen, dabei streichen. Dazu gilt

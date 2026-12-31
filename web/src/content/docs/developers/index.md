@@ -23,9 +23,31 @@ backend, or a video-conferencing integration), read the
   ([aperio-cal/mobile](https://github.com/aperio-cal/mobile)). It is a
   thin, accessible view layer — all persistence and provider logic live in
   the backend.
-- **Core domain + adapters:** a Cargo workspace of ~40 crates under
-  `crates/` — `cal-core` (the shared domain types and traits) plus one
-  crate per provider adapter and per plugin.
+- **Core:** a Cargo workspace under `crates/` — `cal-core` (the shared
+  domain types, traits and rules), the host around it, and what adapters
+  share.
+- **Adapters:** one repository per provider, which each app names in its
+  `Cargo.toml`.
+
+## The repositories
+
+| Repository | What it holds |
+|---|---|
+| [Timtam/aperio](https://github.com/Timtam/aperio) | The core, what the apps share, this documentation, and the issues of all of them |
+| [aperio-cal/desktop](https://github.com/aperio-cal/desktop) | The app for Windows, macOS and Linux |
+| [aperio-cal/mobile](https://github.com/aperio-cal/mobile) | The app for iOS and Android |
+| [aperio-cal/caldav](https://github.com/aperio-cal/caldav) | Adapter: CalDAV and CardDAV: iCloud, Nextcloud, mailbox.org and others |
+| [aperio-cal/dropbox](https://github.com/aperio-cal/dropbox) | Adapter: Dropbox, a place for the sync |
+| [aperio-cal/ews](https://github.com/aperio-cal/ews) | Adapter: Microsoft Exchange over EWS |
+| [aperio-cal/ftp](https://github.com/aperio-cal/ftp) | Adapter: FTPS, a place for the sync |
+| [aperio-cal/google](https://github.com/aperio-cal/google) | Adapter: Google, and Google Drive as a place for the sync |
+| [aperio-cal/ical](https://github.com/aperio-cal/ical) | Adapter: iCalendar feeds, read only, and .ics files for the import |
+| [aperio-cal/microsoft-graph](https://github.com/aperio-cal/microsoft-graph) | Adapter: Microsoft 365 and Outlook.com |
+| [aperio-cal/sftp](https://github.com/aperio-cal/sftp) | Adapter: SFTP, a place for the sync |
+| [aperio-cal/todoist](https://github.com/aperio-cal/todoist) | Adapter: Todoist |
+| [aperio-cal/vikunja](https://github.com/aperio-cal/vikunja) | Adapter: Vikunja |
+| [aperio-cal/webdav](https://github.com/aperio-cal/webdav) | Adapter: WebDAV, a place for the sync |
+| [aperio-cal/webex](https://github.com/aperio-cal/webex) | Adapter: Cisco Webex meetings |
 
 ## How to read this book
 

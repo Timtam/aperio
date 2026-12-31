@@ -1665,66 +1665,23 @@ mod tests {
 
     use super::*;
     use crate::db::DbHandle;
-    use plugin_core::manifest::PluginManifest;
+    use plugin_core::manager::LinkedPlugin;
+    use sample_plugins::{feed, rooms, vault};
 
-    /// The REAL manifest, parsed from the plugin's own `plugin.json`.
-    ///
-    /// It used to be a hand-written twin, and the twin drifted the moment the
-    /// adapter declared an `account` block: the twin still said `adapter_kind:
-    /// None`, so `plugin_for_adapter_kind` found nothing and registration fell
-    /// through to a per-kind arm that no longer exists. A copy of a manifest is
-    /// a manifest that will disagree with the manifest.
-    fn ical_manifest() -> PluginManifest {
-        PluginManifest::from_bytes(adapter_ical_plugin::MANIFEST)
-            .expect("the shipped iCal manifest parses")
-    }
-
-    /// Registry backed by exactly one real plugin. iCal needs no keychain
-    /// secret and opens its instance without touching the network, so the
-    /// register path runs for real without any fixture server.
-    fn ical_registry() -> AdapterRegistry {
-        let manager = Arc::new(PluginManager::new("0.1.0"));
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static(ical_manifest(), descriptor, adapter_ical_plugin::DESTROY_FN)
-            .expect("register the static iCal plugin");
+    /// A registry for an app that has `samples`.
+    fn registry_with(samples: &[fn() -> LinkedPlugin]) -> AdapterRegistry {
         AdapterRegistry::new(
-            manager,
+            Arc::new(sample_plugins::with(samples)),
             Arc::new(sync_engine::test_support::FakeSecrets::default()),
         )
     }
 
-    /// The iCal plugin, registered under a manifest whose account schema
-    /// declares a host-key pin.
-    ///
-    /// A real pin-declaring plugin (SFTP) cannot be used here — host-core must
-    /// not depend on a sync adapter, which is exactly why the probe's missing
-    /// merge went unnoticed by every test in this crate. Borrowing iCal's
-    /// descriptor and giving it a pinned schema tests the REGISTRY's rule,
-    /// which is the part that was wrong; the plugin behind it is irrelevant to
-    /// the question and never gets opened in the refusing case.
-    fn ical_registry_with_pinned_schema() -> AdapterRegistry {
-        let mut manifest = ical_manifest();
-        let mut schema = manifest.account.clone().expect("iCal declares a schema");
-        schema.host_key_pin = Some(plugin_core::account_schema::AccountHostKeyPin {
-            field: "pinned_fingerprint".into(),
-            host_field: "host".into(),
-            port_field: "port".into(),
-        });
-        manifest.account = Some(schema);
-
-        let manager = Arc::new(PluginManager::new("0.1.0"));
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static(manifest, descriptor, adapter_ical_plugin::DESTROY_FN)
-            .expect("register the static iCal plugin");
-        AdapterRegistry::new(
-            manager,
-            Arc::new(sync_engine::test_support::FakeSecrets::default()),
-        )
+    /// The feed needs no keychain secret, and opens without asking anybody.
+    fn feed_registry() -> AdapterRegistry {
+        registry_with(&[feed::linked])
     }
 
-    fn ical_config(url: &str) -> String {
+    fn feed_config(url: &str) -> String {
         serde_json::json!({ "feed_url": url, "username": Value::Null }).to_string()
     }
 
@@ -1742,26 +1699,16 @@ mod tests {
 
     // ── the videoconference account's meetings calendar ────────────────────
 
-    /// Registry backed by the real Webex plugin, with the two credentials it
-    /// opens against already in the (fake) keychain.
-    fn webex_registry() -> (AdapterRegistry, Arc<sync_engine::test_support::FakeSecrets>) {
-        webex_registry_watched(None)
+    /// Registry with an adapter for meetings, and the keychain it asks for its two credentials.
+    fn rooms_registry() -> (AdapterRegistry, Arc<sync_engine::test_support::FakeSecrets>) {
+        rooms_registry_watched(None)
     }
 
-    /// [`webex_registry`], its adapters watched by `gates` where given.
-    fn webex_registry_watched(
+    /// [`rooms_registry`], its adapters watched by `gates` where given.
+    fn rooms_registry_watched(
         gates: Option<crate::account_gate::AccountGates>,
     ) -> (AdapterRegistry, Arc<sync_engine::test_support::FakeSecrets>) {
-        let manager = Arc::new(PluginManager::new("0.1.0"));
-        let descriptor = unsafe { adapter_webex_plugin::build_descriptor() };
-        manager
-            .register_static(
-                PluginManifest::from_bytes(adapter_webex_plugin::MANIFEST)
-                    .expect("the shipped Webex manifest parses"),
-                descriptor,
-                adapter_webex_plugin::DESTROY_FN,
-            )
-            .expect("register the static Webex plugin");
+        let manager = Arc::new(sample_plugins::with(&[rooms::linked]));
         let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
         let store = Arc::clone(&secrets) as Arc<dyn SecretStore>;
         let registry = match gates {
@@ -1775,10 +1722,9 @@ mod tests {
     /// meetings — the one that makes a meeting created in the provider's web UI
     /// visible at all (`vc_calendar`).
     ///
-    /// Asked of the REAL plugin on purpose: the calendar exists only when the
-    /// adapter can enumerate its meetings, and for a plugin that is decided by
-    /// whether it exports the `list_meetings` vtable slot. Nothing short of the
-    /// shipped library can answer that.
+    /// Asked of a plugin on purpose: the calendar exists only when the adapter can
+    /// enumerate its meetings, and for a plugin that is decided by whether it fills
+    /// the `list_meetings` vtable slot.
     #[test]
     fn a_videoconference_account_brings_its_meetings_calendar() {
         meetings_calendar_of_a_videoconference_account(false);
@@ -1788,7 +1734,7 @@ mod tests {
     /// still comes (stage 1b-1b-3): left to the trait default,
     /// `can_list_meetings` would answer `false`, and the calendar would be
     /// gone without a word. That every surface is put behind the observer
-    /// is checked from the sources (`host-plugins/tests/gate_observer.rs`).
+    /// is checked from the sources (`gate_observer_forward_tests.rs`).
     #[test]
     fn a_watched_videoconference_account_still_brings_its_meetings_calendar() {
         meetings_calendar_of_a_videoconference_account(true);
@@ -1799,12 +1745,12 @@ mod tests {
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
         let gates = watched.then(|| crate::account_gate::AccountGates::new(db.clone()));
-        let (registry, secrets) = webex_registry_watched(gates);
+        let (registry, secrets) = rooms_registry_watched(gates);
 
         let account = repo
             .create(
-                AdapterKind::new("webex"),
-                "Webex",
+                AdapterKind::new("rooms"),
+                "Rooms",
                 &serde_json::json!({ "client_id": "cid", "site_url": Value::Null }).to_string(),
             )
             .expect("create the account");
@@ -1821,7 +1767,7 @@ mod tests {
 
         registry.register(&account).expect("register the account");
         // The gap between its calls is the one its manifest declares (stage 4-4).
-        let manifest = PluginManifest::from_bytes(adapter_webex_plugin::MANIFEST).expect("parses");
+        let manifest = sample_plugins::manifest(rooms::MANIFEST);
         let declared = if watched { manifest.min_call_gap_ms } else { 0 };
         assert_eq!(db.traffic(&account.id).declared_ms(), declared);
         assert!(!watched || declared > 0);
@@ -1834,37 +1780,26 @@ mod tests {
             .block_on(adapter.list_calendars())
             .expect("listing the meetings calendar touches no network");
         assert_eq!(cals.len(), 1, "one calendar, for this account's meetings");
-        assert_eq!(cals[0].name, "Webex", "named after the account");
+        assert_eq!(cals[0].name, "Rooms", "named after the account");
         assert!(cals[0].read_only, "it shows what exists at the provider");
     }
 
-    /// Every adapter the registry opens from a plugin is watched by the
-    /// account gate (stage 1b-1b-3): a real iCal feed that answers 429 with
-    /// a wait closes the gate for the account, and its next read of the
-    /// feed's events opens it again.
+    /// Every adapter the registry opens from a plugin is watched by the account gate (stage
+    /// 1b-1b-3): a feed that is busy and names a wait closes the gate for the account, and its
+    /// next read of the events opens it again.
     #[test]
     fn a_registered_adapter_tells_the_gate_what_it_met() {
         use cal_core::account_gate::Family;
 
-        let mut server = mockito::Server::new();
-        let busy = server
-            .mock("GET", "/f.ics")
-            .with_status(429)
-            .with_header("Retry-After", "600")
-            .create();
+        const URL: &str = "https://busy.example/f.ics";
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let url = format!("{}/f.ics", server.url());
         let account = repo
-            .create(AdapterKind::new("ical"), "Feed", &ical_config(&url))
+            .create(AdapterKind::new("feed"), "Feed", &feed_config(URL))
             .expect("create the account");
         let gates = crate::account_gate::AccountGates::new(db.clone());
-        let manager = Arc::new(PluginManager::new("0.1.0"));
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static(ical_manifest(), descriptor, adapter_ical_plugin::DESTROY_FN)
-            .expect("register the static iCal plugin");
+        let manager = Arc::new(sample_plugins::with(&[feed::linked]));
         let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
         let registry = AdapterRegistry::with_data_dir(manager, secrets, None, gates.clone());
         registry.register(&account).expect("register the account");
@@ -1873,30 +1808,24 @@ mod tests {
             .enable_all()
             .build()
             .expect("runtime");
+        let held = || {
+            let held = gates.held(&account.id, Family::Calendars);
+            held.expect("held").is_some()
+        };
 
+        feed::is_busy(URL, true);
         let err = runtime
             .block_on(adapter.list_calendars())
             .expect_err("the feed is busy");
         assert!(err.is_provider_busy(), "{err}");
-        let held = gates.held(&account.id, Family::Calendars).expect("held");
-        assert!(held.is_some(), "the busy feed closed the gate");
+        assert!(held(), "the busy feed closed the gate");
 
-        busy.remove();
-        let answers = server
-            .mock("GET", "/f.ics")
-            .with_status(200)
-            .with_body("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")
-            .expect(1)
-            .create();
+        feed::is_busy(URL, false);
         // Listing the calendars may answer from memory: it opens nothing.
         let calendars = runtime
             .block_on(adapter.list_calendars())
             .expect("the feed answers");
-        let held = gates.held(&account.id, Family::Calendars).expect("held");
-        assert!(held.is_some(), "a listing opened the gate");
-        // Reading the events answers from the body the feed sent after its
-        // busy answer (the plugin keeps it for half a minute, never past a
-        // busy answer): the feed's own answer, which opens the gate.
+        assert!(held(), "a listing opened the gate");
         let start = chrono::Utc::now();
         let range = cal_core::DateRange {
             start,
@@ -1905,9 +1834,7 @@ mod tests {
         runtime
             .block_on(adapter.get_events(&calendars[0].id, range))
             .expect("the feed answers");
-        let held = gates.held(&account.id, Family::Calendars).expect("held");
-        assert!(held.is_none(), "a success at the feed opened the gate");
-        answers.assert();
+        assert!(!held(), "a success at the feed opened the gate");
     }
 
     /// The upgrade must not cost a working account.
@@ -1922,12 +1849,12 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let (registry, secrets) = webex_registry();
+        let (registry, secrets) = rooms_registry();
 
         let account = repo
             .create(
-                AdapterKind::new("webex"),
-                "Webex",
+                AdapterKind::new("rooms"),
+                "Rooms",
                 // Exactly what the older connect path wrote: the secret beside
                 // the client id, in the row.
                 &serde_json::json!({
@@ -1963,12 +1890,12 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let (registry, secrets) = webex_registry();
+        let (registry, secrets) = rooms_registry();
 
         let account = repo
             .create(
-                AdapterKind::new("webex"),
-                "Webex",
+                AdapterKind::new("rooms"),
+                "Rooms",
                 &serde_json::json!({
                     "client_id": "cid",
                     "client_secret": "STALE",
@@ -2038,7 +1965,7 @@ mod tests {
     /// plugin is opened.
     #[test]
     fn an_unconfirmed_host_key_refuses_to_open() {
-        let registry = ical_registry();
+        let registry = feed_registry();
         registry.set_host_key_pins(Arc::new(Pins(None)));
         let err = registry
             .apply_host_key_pin(&pin_schema(), r#"{"host":"files.example.com","port":22}"#)
@@ -2051,71 +1978,53 @@ mod tests {
         }
     }
 
-    /// The probe used to be the ONE opener that never merged the pin, and the
-    /// omission hid behind the plugin tolerating a missing one.
-    ///
-    /// For a sync-only adapter there is no listing to run, so opening the
-    /// instance IS the whole test — which meant "Verbindung testen" answered
-    /// "fine" for a host whose key had never been confirmed, and would have
-    /// gone on answering "fine" while the adapter underneath accepted whatever
-    /// key the network offered. The moment the plugin started refusing an empty
-    /// pin, the same button flipped to always-failing, including for accounts
-    /// that were pinned and syncing. Both readings came from the same missing
-    /// merge.
+    /// What the accounts form produces: every declared field, and no pin, which is no field but
+    /// merged by the host.
+    fn vault_form() -> String {
+        serde_json::json!({
+            "host": "backup.example.invalid", "port": 22, "user": "alice",
+            "path": "/home/alice/aperio", "auth_method": "password",
+        })
+        .to_string()
+    }
+
+    /// The probe used to be the one opener that never merged the pin. For an adapter that only
+    /// syncs there is no listing to run, so opening the instance is the whole test: it said that
+    /// all was well with a server nobody had confirmed. The refusal is the one both frontends
+    /// pair with a button that shows the fingerprint, not a sentence from inside the plugin.
     #[tokio::test]
     async fn the_probe_refuses_a_host_whose_key_is_not_confirmed() {
-        let registry = ical_registry_with_pinned_schema();
+        let registry = registry_with(&[vault::linked]);
         registry.set_host_key_pins(Arc::new(Pins(None)));
         let err = registry
-            .probe_account(
-                &crate::accounts::AdapterKind::new("ical"),
-                r#"{"feed_url":"https://files.example.com/f.ics","username":null,"host":"files.example.com","port":22}"#,
-                None,
-            )
+            .probe_account(&AdapterKind::new("vault"), &vault_form(), Some("swordfish"))
             .await
             .expect_err("an unconfirmed host must not be probed");
         match err {
             RegistryError::HostKeyNotTrusted { host_port } => {
-                // The error both frontends already know how to translate and
-                // offer a "check the fingerprint" button for — not a sentence
-                // from inside the plugin that nothing up here can act on.
-                assert_eq!(host_port, "files.example.com:22");
+                assert_eq!(host_port, "backup.example.invalid:22");
             }
-            other => panic!("wrong refusal: {other}"),
+            other => panic!("the user cannot act on this: {other}"),
         }
     }
 
-    /// And the other half, which is the direction a user actually feels: a
-    /// host that HAS been confirmed gets PAST the gate.
-    ///
-    /// The probe then goes on to do whatever that adapter's probe does — here
-    /// iCal fetches its feed, so the call still ends in a network error
-    /// against a host that does not exist. That is the assertion: the failure
-    /// must no longer be `HostKeyNotTrusted`. Without the merge above, a
-    /// pinned, syncing account was told its host key was unconfirmed.
+    /// And the direction a user actually feels: without the merge, the test of an account whose
+    /// sync works perfectly failed for good.
     #[tokio::test]
-    async fn a_confirmed_host_key_gets_past_the_gate() {
-        let registry = ical_registry_with_pinned_schema();
-        registry.set_host_key_pins(Arc::new(Pins(Some("SHA256:abc".into()))));
-        let err = registry
-            .probe_account(
-                &crate::accounts::AdapterKind::new("ical"),
-                r#"{"feed_url":"https://files.example.invalid/f.ics","username":null,"host":"files.example.com","port":22}"#,
-                None,
-            )
+    async fn the_probe_of_a_confirmed_host_passes() {
+        let registry = registry_with(&[vault::linked]);
+        registry.set_host_key_pins(Arc::new(Pins(Some("SHA256:abcd1234".into()))));
+        registry
+            .probe_account(&AdapterKind::new("vault"), &vault_form(), Some("swordfish"))
             .await
-            .expect_err("the feed host does not resolve");
-        assert!(
-            !matches!(err, RegistryError::HostKeyNotTrusted { .. }),
-            "a confirmed pin was not merged: {err}"
-        );
+            .expect("a pinned host is exactly the account the button must call fine");
     }
 
     /// A host that has never wired the store is in the same position as one
     /// with no pin: refusing, not connecting.
     #[test]
     fn no_pin_store_at_all_refuses_too() {
-        let registry = ical_registry();
+        let registry = feed_registry();
         registry
             .apply_host_key_pin(&pin_schema(), r#"{"host":"h","port":22}"#)
             .expect_err("must refuse");
@@ -2127,7 +2036,7 @@ mod tests {
     /// other and the user is asked to confirm a host they already trusted.
     #[test]
     fn a_numeric_and_a_textual_port_look_up_the_same_pin() {
-        let registry = ical_registry();
+        let registry = feed_registry();
         registry.set_host_key_pins(Arc::new(Pins(Some("SHA256:abc".into()))));
         for config in [
             r#"{"host":"files.example.com","port":22}"#,
@@ -2145,7 +2054,7 @@ mod tests {
     /// A schema that declares no pin is untouched — most adapters.
     #[test]
     fn an_adapter_without_a_pin_is_left_alone() {
-        let registry = ical_registry();
+        let registry = feed_registry();
         let schema = plugin_core::account_schema::AccountSchema::default();
         assert!(registry
             .apply_host_key_pin(&schema, "{}")
@@ -2160,12 +2069,12 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let registry = ical_registry();
+        let registry = feed_registry();
         let cache = Arc::new(CacheStore::new(db.clone()));
         registry.set_cache(Arc::clone(&cache));
-        let kind = AdapterKind::new("ical");
+        let kind = AdapterKind::new("feed");
         let mut account = repo
-            .create(kind, "Feed", &ical_config("https://one.example/f.ics"))
+            .create(kind, "Feed", &feed_config("https://one.example/f.ics"))
             .unwrap();
         let lists = || cache.read_task_lists(&account.id).unwrap().len();
         let generation =
@@ -2182,7 +2091,7 @@ mod tests {
         assert!(again > before);
         assert_eq!(lists(), 1, "the same server");
         let mut another = account.clone();
-        another.config_json = ical_config("https://two.example/f.ics");
+        another.config_json = feed_config("https://two.example/f.ics");
         registry.register(&another).unwrap();
         assert!(generation() > again);
         assert_eq!(lists(), 0);
@@ -2200,21 +2109,21 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let registry = ical_registry();
+        let registry = feed_registry();
         let cache = Arc::new(CacheStore::new(db.clone()));
         registry.set_cache(Arc::clone(&cache));
-        let kind = AdapterKind::new("ical");
+        let kind = AdapterKind::new("feed");
         let mut account = repo
-            .create(kind, "Feed", &ical_config("https://one.example/f.ics"))
+            .create(kind, "Feed", &feed_config("https://one.example/f.ics"))
             .unwrap();
         registry.register(&account).unwrap();
         let known = [crate::cache::tests::calendar("known")];
         cache.replace_calendars(&account.id, &known).unwrap();
-        account.config_json = ical_config("no address");
+        account.config_json = feed_config("no address");
         assert!(registry.register(&account).is_err());
         assert!(cal_adapter(&registry, &account.id).is_none());
         assert!(cache.read_calendars(&account.id).unwrap().is_empty());
-        account.config_json = ical_config("https://two.example/f.ics");
+        account.config_json = feed_config("https://two.example/f.ics");
         registry.register(&account).unwrap();
         assert!(cal_adapter(&registry, &account.id).is_some());
     }
@@ -2224,23 +2133,23 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let registry = ical_registry();
+        let registry = feed_registry();
 
         // `live` stands in for an account added through the normal command
         // path (already registered); `synced` for one the event-log applier
         // wrote during a sync round — its row exists, its adapter doesn't.
         let live = repo
             .create(
-                AdapterKind::new("ical"),
+                AdapterKind::new("feed"),
                 "Live",
-                &ical_config("https://example.invalid/live.ics"),
+                &feed_config("https://example.invalid/live.ics"),
             )
             .expect("create live account");
         let synced = repo
             .create(
-                AdapterKind::new("ical"),
+                AdapterKind::new("feed"),
                 "Synced",
-                &ical_config("https://example.invalid/synced.ics"),
+                &feed_config("https://example.invalid/synced.ics"),
             )
             .expect("create synced account");
 
@@ -2279,7 +2188,7 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let registry = ical_registry();
+        let registry = feed_registry();
 
         // Migration 0003 seeds the implicit local account; the device
         // calendar is built by `aperio-host` over the phone's store.
@@ -2296,19 +2205,19 @@ mod tests {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let registry = ical_registry();
+        let registry = feed_registry();
         let kept = repo
             .create(
-                AdapterKind::new("ical"),
+                AdapterKind::new("feed"),
                 "Kept",
-                &ical_config("https://example.invalid/kept.ics"),
+                &feed_config("https://example.invalid/kept.ics"),
             )
             .expect("create kept account");
         let gone = repo
             .create(
-                AdapterKind::new("ical"),
+                AdapterKind::new("feed"),
                 "Gone",
-                &ical_config("https://example.invalid/gone.ics"),
+                &feed_config("https://example.invalid/gone.ics"),
             )
             .expect("create gone account");
         registry.register(&kept).expect("register kept");

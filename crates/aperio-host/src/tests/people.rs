@@ -79,7 +79,7 @@ fn answers_to_an_invitation_go_where_you_said_or_to_yourself() {
     super::events::serve(
         &host,
         "acc-x",
-        "caldav",
+        "server",
         &["cal-x", "cal-y"],
         Arc::new(Mailbox),
     );

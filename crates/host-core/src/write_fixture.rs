@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use adapter_local::LocalAdapter;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::{CalendarFeature, ContactsFeature, Event, TasksFeature};
-use plugin_core::{PluginManager, PluginManifest};
+use plugin_core::PluginManager;
 use sync_core::DeviceId;
 use tempfile::TempDir;
 
@@ -99,45 +99,16 @@ impl CacheObserver for NoViews {
     fn pending_changed(&self) {}
 }
 
-/// A manager that knows CalDAV, whose manifest says what its calendars take.
-pub fn knows_caldav() -> &'static PluginManager {
-    static PLUGINS: LazyLock<PluginManager> = LazyLock::new(|| {
-        let plugins = PluginManager::new("0.1.0");
-        learns_caldav(&plugins);
-        plugins
-    });
+/// An app with a server whose manifest says what its calendars take.
+pub fn knows_server() -> &'static PluginManager {
+    static PLUGINS: LazyLock<PluginManager> =
+        LazyLock::new(|| sample_plugins::with(&[sample_plugins::server::linked]));
     &PLUGINS
 }
 
-/// `plugins` knows CalDAV from now on.
-pub fn learns_caldav(plugins: &PluginManager) {
-    let manifest = PluginManifest::from_bytes(adapter_caldav_plugin::MANIFEST);
-    // Leaked for the life of the process, as every descriptor is.
-    let descriptor = unsafe { adapter_caldav_plugin::build_descriptor() };
-    let destroy = adapter_caldav_plugin::DESTROY_FN;
-    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
-    registered.unwrap();
-}
-
-/// The same of Webex, which makes meetings.
-pub fn learns_webex(plugins: &PluginManager) {
-    let manifest = PluginManifest::from_bytes(adapter_webex_plugin::MANIFEST);
-    // Leaked as well.
-    let descriptor = unsafe { adapter_webex_plugin::build_descriptor() };
-    let destroy = adapter_webex_plugin::DESTROY_FN;
-    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
-    registered.unwrap();
-}
-
-/// A manager that knows Google, whose manifest says what its lists keep of a task.
-pub fn with_google() -> PluginManager {
-    let plugins = PluginManager::new("0.1.0");
-    let manifest = PluginManifest::from_bytes(adapter_google_plugin::MANIFEST);
-    let descriptor = unsafe { adapter_google_plugin::build_descriptor() };
-    let destroy = adapter_google_plugin::DESTROY_FN;
-    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
-    registered.unwrap();
-    plugins
+/// `plugins` knows that server from now on.
+pub fn learns_server(plugins: &PluginManager) {
+    sample_plugins::learns(plugins, sample_plugins::server::linked);
 }
 
 /// Siri asks for something, under the id its request has.
@@ -176,7 +147,7 @@ impl Store {
         let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
         let log = event_log(tmp.path());
         let registry = Arc::new(AdapterRegistry::new(
-            Arc::new(with_google()),
+            Arc::new(sample_plugins::with(&[sample_plugins::suite::linked])),
             Arc::new(sync_engine::test_support::FakeSecrets::default()),
         ));
         let cache = Arc::new(CacheStore::new(db.clone()));

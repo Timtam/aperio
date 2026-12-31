@@ -61,7 +61,7 @@ pub(crate) fn setup_in(db: DbHandle) -> CacheStore {
         .with_conn(|c| {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES (?1, 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES (?1, 'server', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 params![ACC],
             )
         })
@@ -1598,7 +1598,7 @@ fn reconcile_cache_generation_resets_external_accounts_once() {
     db.with_conn(|c| {
         c.execute(
             "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-             VALUES ('ext','caldav','Work','{}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+             VALUES ('ext','server','Work','{}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
             params![],
         )?;
         for acc in ["ext", "local"] {
@@ -2882,7 +2882,7 @@ fn refresh_errors_groups_per_account_and_resolves_names() {
         .with_conn(|c| {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-2', 'caldav', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES ('acc-2', 'server', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 [],
             )
         })

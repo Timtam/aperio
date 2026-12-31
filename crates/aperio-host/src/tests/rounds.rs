@@ -250,17 +250,17 @@ fn an_account_that_changed_is_read_at_once() {
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     host.ask("set_account_secret", secret).unwrap();
     assert!(read(), "a new token, and not read");
-    moved(&host, &id, "https://vikunja.example.invalid/");
+    moved(&host, &id, "https://board.example.invalid/");
     assert!(read(), "saved, and not read");
 
     let nas = "https://nas.example.invalid/";
     let storage = json!({ "url": nas, "user": "u", "password": "pw" });
-    added(&host, "webdav", "Storage", storage);
+    added(&host, "storage", "Storage", storage);
     let passes = || !host.told("cache_refresh").is_empty();
     assert!(!within(Duration::from_millis(300), passes));
 }
 
-/// Saves the form of the Vikunja account `id` with this server.
+/// Saves the form of the task account `id` with this server.
 fn moved(host: &Opened, id: &str, server: &str) {
     let form = json!({ "opens": "account", "account_id": id });
     let save = json!({ "form": form, "name": "Tasks", "values": { "server_url": server } });

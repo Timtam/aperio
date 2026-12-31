@@ -279,7 +279,7 @@ impl Fixture {
     async fn with(people: People) -> Self {
         *people.rows.lock().unwrap() = vec![contact("Ada"), contact("Grace")];
         let (store, people) = (Store::new(), Arc::new(people));
-        store.contact_account(ACC, "caldav", people.clone(), &[BOOK]);
+        store.contact_account(ACC, "server", people.clone(), &[BOOK]);
         let views = Arc::new(Views::default());
         let operations = Arc::new(Operations::new(
             store.registry.clone(),

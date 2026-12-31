@@ -303,7 +303,7 @@ async fn a_day_with_nothing_is_over_once_everything_was_read() {
     f.is_over_by(at_once).await;
     // Of another account not even the lists are known.
     let unknown = Arc::clone(&f.provider);
-    f.store.task_account("acc-new", "vikunja", unknown, &[]);
+    f.store.task_account("acc-new", "board", unknown, &[]);
     f.is_over_by(once_more).await;
     f.store.cache.replace_task_lists("acc-new", &[]).unwrap();
     // Nor is there anything where no list is shown: that is no reason to look again.

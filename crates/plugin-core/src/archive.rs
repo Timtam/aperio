@@ -118,7 +118,7 @@ pub fn pack_archive(
     if !has_library {
         return Err(PluginError::Manifest(format!(
             "{} holds no shared library, so the archive would install and load \
-             nothing. Stage the plugin first — see `cargo xtask stage-plugins`",
+             nothing. Build the plugin and put its library beside plugin.json",
             plugin_dir.display(),
         )));
     }

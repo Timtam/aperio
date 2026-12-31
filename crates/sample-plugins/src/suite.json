@@ -1,0 +1,103 @@
+{
+  "id": "com.aperio.sample-suite",
+  "name": "Aperio Sample suite",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "calendar",
+    "tasks",
+    "contacts",
+    "sync"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "Everything of one provider behind one sign-in in the browser, a place for the dataset among it.",
+  "adapter_kind": "suite",
+  "adopts_adapter_kinds": [
+    "suitedrive"
+  ],
+  "min_call_gap_ms": 100,
+  "kind_names": {
+    "suite": {
+      "name": "Sample suite",
+      "name_key": "kind.suite.name"
+    },
+    "suitedrive": {
+      "name": "Sample drive",
+      "name_key": "kind.suitedrive.name"
+    }
+  },
+  "recurrence": {
+    "deletions_in_steps": true,
+    "takes_changed_occurrences": true
+  },
+  "tasks": {
+    "task_time_of_day": false,
+    "one_task_date": true,
+    "subtasks": true,
+    "max_subtask_depth": 1,
+    "task_recurrence": false,
+    "supports_in_progress": false,
+    "create_lists": true,
+    "delete_lists": true,
+    "sections": true,
+    "manageable_sections": true,
+    "deletes_tasks_with_section": true
+  },
+  "account": {
+    "privacy_policy": {
+      "provider": "Sample suite",
+      "url": "https://suite.example.invalid/privacy"
+    },
+    "oauth": {
+      "builtin_provider": "suite",
+      "client_id_field": "client_id",
+      "client_secret_field": "client_secret",
+      "refresh_token_field": "refresh_token",
+      "access_token_field": "access_token"
+    },
+    "fields": [
+      {
+        "key": "client_id",
+        "kind": "text",
+        "label": "Client ID",
+        "label_key": "account.client_id.label",
+        "required": true
+      },
+      {
+        "key": "client_secret",
+        "kind": "secret",
+        "secret_slot": "oauth_client_secret",
+        "label": "Client secret",
+        "label_key": "account.client_secret.label",
+        "required": true
+      },
+      {
+        "key": "folder_name",
+        "kind": "text",
+        "label": "Folder",
+        "label_key": "account.folder_name.label",
+        "required": false,
+        "default": "Aperio",
+        "sync_only": true
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.client_id.label": "Client ID",
+      "account.client_secret.label": "Client secret",
+      "account.folder_name.label": "Folder",
+      "kind.suite.name": "Sample suite",
+      "kind.suitedrive.name": "Sample drive"
+    },
+    "de": {
+      "account.client_id.label": "Client-ID",
+      "account.client_secret.label": "OAuth-Client-Secret",
+      "account.folder_name.label": "Ordner",
+      "kind.suite.name": "Musterpaket",
+      "kind.suitedrive.name": "Musterlaufwerk"
+    }
+  }
+}

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sync_engine::SecretSlot;
 
 use super::*;
-use crate::account_host::tests::{caldav, object, Device};
+use crate::account_host::tests::{object, typed, Device};
 use crate::account_host::{AccountOffer, AccountRepair};
 use crate::account_setup::has_builtin_client;
 use crate::accounts::AdapterKind;
@@ -55,29 +55,30 @@ fn field<'f>(form: &'f AccountForm, key: &str) -> &'f crate::account_form::Accou
 async fn the_form_of_a_new_account_starts_with_what_its_adapter_says() {
     let device = Device::new();
     let form = |kind: &str| device.actions().form(&new(kind)).unwrap();
-    let sftp = form("sftp").unwrap();
-    assert_eq!(sftp.name, "");
-    assert_eq!(field(&sftp, "port").value, "22");
-    assert!(field(&sftp, "host").required);
-    assert!(!field(&sftp, "auth_method").options.is_empty());
-    assert!(sftp.can_test && !sftp.signs_in);
-    assert!(sftp.notes.is_empty());
+    let vault = form("vault").unwrap();
+    assert_eq!(vault.name, "");
+    assert_eq!(field(&vault, "port").value, "22");
+    assert!(field(&vault, "host").required);
+    assert!(!field(&vault, "auth_method").options.is_empty());
+    assert!(vault.can_test && !vault.signs_in);
+    assert!(vault.notes.is_empty());
     assert!(form("zoom").is_none());
 
-    // The registration to sign in with is asked for only where this build has none.
-    let google = form("google").unwrap();
-    let (_, schema) = device.host().served("google").unwrap();
-    let is_builtin = has_builtin_client(schema.oauth.as_ref().unwrap());
-    let mut fields = google.fields.iter();
-    assert_eq!(fields.any(|field| field.key == "client_id"), !is_builtin);
-    assert!(google.signs_in);
-    assert_eq!(google.notes.len(), if is_builtin { 1 } else { 2 });
+    // The registration to sign in with is asked for where the build brings none, as here:
+    // nobody registered it with a sample.
+    let suite = form("suite").unwrap();
+    let (_, schema) = device.host().served("suite").unwrap();
+    assert!(!has_builtin_client(schema.oauth.as_ref().unwrap()));
+    let mut fields = suite.fields.iter();
+    assert!(fields.any(|field| field.key == "client_id"));
+    assert!(suite.signs_in);
+    assert_eq!(suite.notes.len(), 2);
 }
 
 #[tokio::test]
 async fn the_form_of_an_account_holds_what_is_stored_but_its_password() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let form = device.actions().form(&of(&account)).unwrap().unwrap();
     assert_eq!(form.name, "Work");
     assert_eq!(field(&form, "username").value, "alice");
@@ -92,8 +93,8 @@ async fn the_form_of_an_account_holds_what_is_stored_but_its_password() {
     assert!(!serde_json::to_string(&form).unwrap().contains("hunter2"));
 
     let signed_in = json!({ "access_token": "a", "refresh_token": "r" });
-    let google = device.signs_in("google", signed_in).unwrap();
-    let form = device.actions().form(&of(&google)).unwrap().unwrap();
+    let suite = device.signs_in("suite", signed_in).unwrap();
+    let form = device.actions().form(&of(&suite)).unwrap().unwrap();
     let mut fields = form.fields.iter();
     assert!(!fields.any(|field| field.key.starts_with("client_")));
     assert!(!form.signs_in);
@@ -104,20 +105,20 @@ async fn the_form_of_an_account_holds_what_is_stored_but_its_password() {
 async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     let device = Device::new();
     let refused = |save: AccountToSave| device.actions().refused(&save).map(|why| german(&why));
-    let caldav_with = |key: &str, value: &str| {
-        let mut values = caldav();
+    let typed_but = |key: &str, value: &str| {
+        let mut values = typed();
         values[key] = json!(value);
-        save(new("caldav"), "Work", values)
+        save(new("server"), "Work", values)
     };
-    assert_eq!(refused(save(new("caldav"), "Work", caldav())), None);
+    assert_eq!(refused(save(new("server"), "Work", typed())), None);
     assert_eq!(
-        refused(save(new("caldav"), "  ", caldav())).unwrap(),
+        refused(save(new("server"), "  ", typed())).unwrap(),
         "Bitte gib einen Anzeigenamen ein."
     );
-    let form = device.actions().form(&new("caldav")).unwrap().unwrap();
+    let form = device.actions().form(&new("server")).unwrap().unwrap();
     for key in ["server_url", "username", "secret"] {
         let label = &field(&form, key).label;
-        let why = refused(caldav_with(key, " ")).unwrap();
+        let why = refused(typed_but(key, " ")).unwrap();
         assert!(why.contains(label.as_str()), "{why} / {label}");
     }
     assert_eq!(
@@ -125,12 +126,12 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
         "Kein installierter Adapter bedient dieses Konto."
     );
 
-    let sftp = |port: &str| {
+    let vault = |port: &str| {
         let values =
             json!({ "host": "h", "user": "u", "password": "p", "path": "/a", "port": port });
         refused(AccountToSave {
             name: None,
-            ..save(new("sftp"), "", values)
+            ..save(new("vault"), "", values)
         })
     };
     // A dataset can also be kept in a folder of this device, which no plugin is needed for.
@@ -146,14 +147,14 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     assert_eq!(folder("D:\\Aperio"), None);
     assert!(folder(" ").unwrap().contains("Ordner"));
 
-    assert_eq!(sftp("22"), None);
+    assert_eq!(vault("22"), None);
     assert_eq!(
-        sftp(""),
+        vault(""),
         None,
         "it stands for the port the adapter declares"
     );
-    assert!(sftp("x").unwrap().contains("eine ganze Zahl"));
-    assert!(sftp("70000").unwrap().contains("65535"));
+    assert!(vault("x").unwrap().contains("eine ganze Zahl"));
+    assert!(vault("70000").unwrap().contains("65535"));
 }
 
 /// Its fingerprint is confirmed where the sync is set up.
@@ -164,8 +165,8 @@ async fn a_server_nobody_confirmed_is_sent_there() {
         "host": "nas", "user": "alice", "auth_method": "password", "password": "hunter2",
         "path": "/dataset",
     });
-    let refused = device.adds("sftp", values).unwrap_err();
-    let why = german(&device.actions().why(&new("sftp"), refused));
+    let refused = device.adds("vault", values).unwrap_err();
+    let why = german(&device.actions().why(&new("vault"), refused));
     assert!(why.contains("bei der Synchronisierung"), "{why}");
 }
 
@@ -176,7 +177,7 @@ async fn what_a_provider_says_is_said_without_a_change() {
     let device = Device::new();
     let why = |err: cal_core::Error| {
         let err = AccountError::Probe(RegistryError::Probe(err));
-        german(&device.actions().why(&new("caldav"), err))
+        german(&device.actions().why(&new("server"), err))
     };
     assert_eq!(
         why(cal_core::Error::NotFound("404 /dav".into())),
@@ -192,8 +193,8 @@ async fn what_a_provider_says_is_said_without_a_change() {
 #[tokio::test]
 async fn a_blank_password_is_taken_in_the_form_of_an_account() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
-    let mut values = caldav();
+    let account = device.adds("server", typed()).unwrap();
+    let mut values = typed();
     values["secret"] = json!("");
     let edited = save(of(&account), "Work", values);
     assert_eq!(device.actions().refused(&edited), None);
@@ -210,22 +211,22 @@ async fn the_notice_about_contacts_comes_once() {
     let device = Device::new();
     let added = |account: Account| device.actions().added(account);
     let feed = json!({ "feed_url": "https://example.invalid/feed.ics" });
-    let feed = added(device.adds("ical", feed).unwrap());
+    let feed = added(device.adds("feed", feed).unwrap());
     assert_eq!(german(&feed.outcome.said), "Work hinzugefügt.");
     assert_eq!(feed.outcome.stands, Stands::Whole);
     assert_eq!(feed.notice, None, "a feed has no contacts");
 
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let notice = added(account.clone()).notice.unwrap();
     assert_eq!(notice.link, None, "the server is one's own");
     assert_eq!(notice.lines.len(), 3);
 
     let tokens = json!({ "access_token": "a", "refresh_token": "r" });
-    let google = device.signs_in("google", tokens).unwrap();
-    let notice = added(google).notice.unwrap();
+    let suite = device.signs_in("suite", tokens).unwrap();
+    let notice = added(suite).notice.unwrap();
     let link = notice.link.unwrap();
-    assert!(german(&link.label).contains("Google"));
-    assert!(german(notice.lines.last().unwrap()).contains("Google"));
+    assert!(german(&link.label).contains("Sample suite"));
+    assert!(german(notice.lines.last().unwrap()).contains("Sample suite"));
     assert!(link.url.starts_with("https://"));
 
     let prefs = UserPrefsRepo::new(&device.shared);
@@ -236,13 +237,13 @@ async fn the_notice_about_contacts_comes_once() {
 #[tokio::test]
 async fn a_password_typed_again_is_said_and_an_empty_one_refused() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
-    let typed = device.actions().set_secret(&account.id, " new ");
+    let account = device.adds("server", typed()).unwrap();
+    let done = device.actions().set_secret(&account.id, " new ");
     assert_eq!(
-        german(&typed.outcome.said),
+        german(&done.outcome.said),
         "Zugangsdaten für Work aktualisiert."
     );
-    assert_eq!(typed.account.unwrap().account.id, account.id);
+    assert_eq!(done.account.unwrap().account.id, account.id);
     let held = || device.holds(&account, SecretSlot::Password);
     assert_eq!(held().as_deref(), Some("new"));
 
@@ -258,18 +259,18 @@ async fn a_password_typed_again_is_said_and_an_empty_one_refused() {
 async fn a_registration_whose_secret_is_missing_is_asked_for() {
     let device = Device::new();
     let tokens = json!({ "access_token": "a", "refresh_token": "r" });
-    let google = device.signs_in("google", tokens).unwrap();
+    let suite = device.signs_in("suite", tokens).unwrap();
     let client = SecretSlot::OauthClientSecret;
-    device.secrets.delete(&google.id, client).unwrap();
+    device.secrets.delete(&suite.id, client).unwrap();
     let host = device.host();
-    let lacking = host.renewal(&google.id, None).unwrap();
+    let lacking = host.renewal(&suite.id, None).unwrap();
     let err = lacking.choice().err().unwrap().into();
-    let done = device.actions().failed(&of(&google), err);
+    let done = device.actions().failed(&of(&suite), err);
     assert!(done.needs_client_secret);
     assert!(german(&done.outcome.said).contains("OAuth-Client-Secret"));
     let other = device
         .actions()
-        .failed(&of(&google), AccountError::Cancelled);
+        .failed(&of(&suite), AccountError::Cancelled);
     assert!(!other.needs_client_secret);
     assert_eq!(german(&other.outcome.said), "Anmeldung abgebrochen.");
 }
@@ -277,7 +278,7 @@ async fn a_registration_whose_secret_is_missing_is_asked_for() {
 #[tokio::test]
 async fn an_account_is_removed_only_once_you_said_so() {
     let device = Device::new();
-    let account = device.adds("caldav", caldav()).unwrap();
+    let account = device.adds("server", typed()).unwrap();
     let said = |json: Value| serde_json::from_value::<Said>(json).unwrap();
     let remove = |id: &str, answers: Value| {
         let actions = device.actions();
@@ -314,26 +315,26 @@ async fn an_account_is_removed_only_once_you_said_so() {
 async fn an_account_offers_what_can_be_done_with_it() {
     use AccountOffer::*;
     let device = Device::new();
-    let caldav = device.adds("caldav", caldav()).unwrap();
+    let server = device.adds("server", typed()).unwrap();
     let tokens = json!({ "access_token": "a", "refresh_token": "r" });
-    let google = device.signs_in("google", tokens).unwrap();
-    let webex = device
-        .signs_in("webex", json!({ "refresh_token": "r" }))
+    let suite = device.signs_in("suite", tokens).unwrap();
+    let rooms = device
+        .signs_in("rooms", json!({ "refresh_token": "r" }))
         .unwrap();
     // Its key is not trusted yet, so it does not open.
-    let sftp = AdapterKind::new("sftp");
-    let sftp = device.host().repo().create(sftp, "Work", "{}").unwrap();
+    let vault = AdapterKind::new("vault");
+    let vault = device.host().repo().create(vault, "Work", "{}").unwrap();
     let rows = device.host().rows(Some("de")).unwrap();
     let row = |id: &str| rows.iter().find(|row| row.account.id == id).unwrap();
 
     assert_eq!(row("local").offers, [Rename]);
     assert_eq!(row("local").repair, None);
-    assert_eq!(row(&caldav.id).offers, [Rename, Edit, Resync, Remove]);
-    let form = device.actions().form(&new("caldav")).unwrap().unwrap();
+    assert_eq!(row(&server.id).offers, [Rename, Edit, Resync, Remove]);
+    let form = device.actions().form(&new("server")).unwrap().unwrap();
     let label = field(&form, "secret").label.clone();
-    assert_eq!(row(&caldav.id).repair, Some(AccountRepair::Enter { label }));
-    assert_eq!(row(&google.id).repair, Some(AccountRepair::SignIn));
+    assert_eq!(row(&server.id).repair, Some(AccountRepair::Enter { label }));
+    assert_eq!(row(&suite.id).repair, Some(AccountRepair::SignIn));
     // Neither has calendars, lists or address books of its own.
-    assert_eq!(row(&webex.id).offers, [Rename, Remove]);
-    assert_eq!(row(&sftp.id).offers, [Rename, Remove]);
+    assert_eq!(row(&rooms.id).offers, [Rename, Remove]);
+    assert_eq!(row(&vault.id).offers, [Rename, Remove]);
 }

@@ -1218,7 +1218,7 @@ impl Fixture {
         let there = Arc::new(Provider::default());
         *there.lists_new.lock().unwrap() = true;
         self.store
-            .task_account("acc-b", "caldav", there.clone(), &["M1"]);
+            .task_account("acc-b", "server", there.clone(), &["M1"]);
         let lists = [task_list("M1")];
         self.store
             .cache
@@ -1917,7 +1917,7 @@ async fn an_edit_from_before_the_move_is_no_question() {
     let trip = f.trip();
     let there = Arc::new(Provider::default());
     f.store
-        .task_account("acc-b", "caldav", there.clone(), &["M1"]);
+        .task_account("acc-b", "server", there.clone(), &["M1"]);
     let lists = [task_list("M1")];
     f.store.cache.replace_task_lists("acc-b", &lists).unwrap();
     f.store.operations.pause(ACC, true).unwrap();
@@ -2121,7 +2121,7 @@ async fn what_both_changed_is_told_by_what_the_new_account_keeps() {
         let f = Fixture::new();
         let (account, list) = ("acc-g", "G1");
         let provider = f.provider.clone();
-        f.store.task_account(account, "google", provider, &[list]);
+        f.store.task_account(account, "suite", provider, &[list]);
         let cache = &f.store.cache;
         let lists = [task_list(list)];
         cache.replace_task_lists(account, &lists).unwrap();
@@ -2177,7 +2177,7 @@ async fn a_day_both_changed_is_asked_about_though_no_single_change_says_so() {
     let f = Fixture::new();
     let (account, list) = ("acc-g", "G1");
     f.store
-        .task_account(account, "google", f.provider.clone(), &[list]);
+        .task_account(account, "suite", f.provider.clone(), &[list]);
     let lists = [task_list(list)];
     f.store.cache.replace_task_lists(account, &lists).unwrap();
     let day = |day| NaiveDate::from_ymd_opt(2026, 12, day);

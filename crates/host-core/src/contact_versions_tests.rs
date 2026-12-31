@@ -159,7 +159,7 @@ async fn an_edit_goes_over_what_somebody_else_changed() {
         let store = Store::new();
         store.contact_account(
             ACC,
-            "caldav",
+            "server",
             std::sync::Arc::new(Server::default()),
             &[BOOK],
         );
@@ -265,7 +265,7 @@ async fn a_deletion_takes_the_contact_the_user_saw() {
         let store = Store::new();
         store.contact_account(
             ACC,
-            "caldav",
+            "server",
             std::sync::Arc::new(Server::default()),
             &[BOOK],
         );
@@ -289,7 +289,7 @@ async fn a_deletion_takes_the_contact_the_user_saw() {
     };
     let (store, id) = (Store::new(), opened().id);
     let adapter = std::sync::Arc::new(Server::default());
-    store.contact_account(ACC, "caldav", adapter, &[BOOK]);
+    store.contact_account(ACC, "server", adapter, &[BOOK]);
     let shown = [opened()];
     let kept = store.cache.replace_list_contacts(ACC, BOOK, &shown);
     kept.unwrap();

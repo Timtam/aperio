@@ -41,11 +41,8 @@
 //! host links the adapter `-plugin` rlibs — iOS forbids dlopen —
 //! and hands each one to [`PluginManager::register_linked`].
 //!
-//! The mobile host picks its adapters through `host-plugins`'
-//! per-adapter cargo features, one `dep:` each, and that list is
-//! also what `cargo xtask stage-plugins` checks the desktop's
-//! staging against, so the two platforms cannot drift apart
-//! quietly.
+//! Which adapters there are is each app's own choice: the core
+//! names none.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
@@ -725,7 +722,7 @@ impl PluginManager {
         // final register (`insert`) and the failed-loads push take the
         // manager's `RwLock`, which serialises them. On a cold launch
         // this overlaps the per-library page-in instead of paying it for
-        // all 12 bundled plugins strictly back-to-back. A bounded pool
+        // all bundled plugins strictly back-to-back. A bounded pool
         // of scoped threads (≤ CPU count) pulls dirs off a shared index,
         // so we don't oversubscribe the disk with one thread per plugin.
         let next = AtomicUsize::new(0);
@@ -1015,7 +1012,9 @@ impl PluginManager {
         self.insert(id, Arc::new(loaded))
     }
 
-    /// Take in a plugin that is built into the app (`<plugin>::linked()`).
+    /// Take in a plugin that is built into the app (`<plugin>::linked()`): no `dlopen`, and no
+    /// [`Library`] to retain (DESIGN.md §20.6). Its optional exports come as functions, where
+    /// the other path looks them up by name.
     pub fn register_linked(&self, plugin: LinkedPlugin) -> PluginResult<()> {
         let manifest = PluginManifest::from_bytes(plugin.manifest)?;
         // Before there is a descriptor somebody would have to destroy.
@@ -1023,61 +1022,24 @@ impl PluginManager {
         // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for. The
         // `LoadedPlugin` made of it calls `destroy` once, when it is dropped.
         let descriptor = unsafe { (plugin.create)() };
-        self.register_static_with_hooks(manifest, descriptor, plugin.destroy, plugin.hooks)
-    }
-
-    /// Register a statically-linked plugin (DESIGN.md §20.6 /
-    /// the mobile build path). The descriptor + destroy fn
-    /// come straight from the plugin crate that's part of the
-    /// host binary — no `dlopen`, no [`Library`] to retain.
-    ///
-    /// Register a statically-linked plugin with NO optional hooks — the common
-    /// case (most adapters need only lifecycle + `open_instance`).
-    /// Thin wrapper over [`PluginManager::register_static_with_hooks`].
-    pub fn register_static(
-        &self,
-        manifest: PluginManifest,
-        descriptor: *mut AperioPlugin,
-        destroy_fn: AperioPluginDestroyFn,
-    ) -> PluginResult<()> {
-        self.register_static_with_hooks(manifest, descriptor, destroy_fn, StaticHooks::default())
-    }
-
-    /// Register a statically-linked plugin, carrying its optional auth hooks
-    /// (`interactive_auth_fn` / `discover_fn` / `probe_host_key_fn`). Unlike the
-    /// dlopen path (which resolves these by symbol name from the loaded
-    /// `Library`), a static consumer hands the crate-mangled typed twin
-    /// (`<plugin>::__aperio_*_impl`) straight through; `None` for hooks the
-    /// adapter doesn't expose. This is what lets OAuth (`interactive_auth`),
-    /// Autodiscover (`discover`) and TOFU (`probe_host_key`) adapters work when
-    /// statically embedded (e.g. on mobile), with no behaviour change for the
-    /// many adapters that pass `None`.
-    pub fn register_static_with_hooks(
-        &self,
-        manifest: PluginManifest,
-        descriptor: *mut AperioPlugin,
-        destroy_fn: AperioPluginDestroyFn,
-        hooks: StaticHooks,
-    ) -> PluginResult<()> {
         let StaticHooks {
             interactive_auth_fn,
             discover_fn,
             probe_host_key_fn,
             strings_fn,
             import_file_fn,
-        } = hooks;
-        manifest.compatible_with(&self.app_version)?;
+        } = plugin.hooks;
         warn_unanswered_imports(&manifest, import_file_fn.is_some());
         if descriptor.is_null() {
             return Err(PluginError::Manifest(format!(
-                "static plugin {} descriptor was NULL",
+                "built-in plugin {} descriptor was NULL",
                 manifest.id
             )));
         }
         let loaded = LoadedPlugin {
             manifest,
             plugin_ptr: descriptor,
-            destroy_fn,
+            destroy_fn: plugin.destroy,
             interactive_auth_fn,
             discover_fn,
             probe_host_key_fn,
@@ -1101,7 +1063,7 @@ impl PluginManager {
                 "manifest id {id:?} doesn't match plugin descriptor id {said:?}"
             )));
         }
-        info!(plugin_id = %id, "static plugin registered");
+        info!(plugin_id = %id, "built-in plugin taken in");
         self.insert(id, Arc::new(loaded))
     }
 
@@ -2522,11 +2484,11 @@ mod tests {
     fn an_adopted_kind_resolves_to_the_adopting_plugin() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
 
-        for kind in ["google", "googledrive"] {
+        for kind in ["suite", "suitedrive"] {
             assert_eq!(
                 mgr.plugin_for_adapter_kind(kind)
                     .expect("the merged plugin serves it")
@@ -2536,7 +2498,7 @@ mod tests {
                 "{kind} did not reach the plugin that serves it",
             );
         }
-        assert!(mgr.plugin_for_adapter_kind("dropbox").is_none());
+        assert!(mgr.plugin_for_adapter_kind("rooms").is_none());
     }
 
     /// A manager holding both halves of a consolidation, registered in the
@@ -2546,10 +2508,10 @@ mod tests {
     fn merged_and_legacy(legacy_first: bool) -> PluginManager {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         let mut legacy = stub_manifest("test.legacy");
-        legacy.adapter_kind = Some("googledrive".into());
+        legacy.adapter_kind = Some("suitedrive".into());
         if legacy_first {
             mgr.insert_stub_for_tests("test.legacy", legacy);
             mgr.insert_stub_for_tests("test.merged", merged);
@@ -2568,7 +2530,7 @@ mod tests {
         for legacy_first in [true, false] {
             let mgr = merged_and_legacy(legacy_first);
             assert_eq!(
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .expect("still served")
                     .manifest
                     .id,
@@ -2581,7 +2543,7 @@ mod tests {
             // than leaving them as "plugin missing".
             mgr.set_enabled("test.legacy", false);
             assert_eq!(
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .expect("adopted")
                     .manifest
                     .id,
@@ -2604,7 +2566,7 @@ mod tests {
         for legacy_first in [true, false] {
             let mgr = merged_and_legacy(legacy_first);
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .expect("served")
                     .manifest
                     .id,
@@ -2612,9 +2574,9 @@ mod tests {
                 "legacy_first={legacy_first}",
             );
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .map(|p| p.manifest.id.clone()),
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .map(|p| p.manifest.id.clone()),
                 "the two resolvers named different plugins (legacy_first={legacy_first})",
             );
@@ -2623,7 +2585,7 @@ mod tests {
             // this second resolver exists.
             mgr.set_enabled("test.legacy", false);
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .expect("still this kind's adapter")
                     .manifest
                     .id,
@@ -2645,8 +2607,8 @@ mod tests {
     fn an_adopted_kind_is_listed_but_not_offered() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
 
         let listed: Vec<(String, bool)> = mgr
@@ -2657,8 +2619,8 @@ mod tests {
         assert_eq!(
             listed,
             vec![
-                ("google".to_string(), true),
-                ("googledrive".to_string(), false),
+                ("suite".to_string(), true),
+                ("suitedrive".to_string(), false),
             ],
         );
         // The adopted entry describes the plugin that serves it, so a group
@@ -2666,7 +2628,7 @@ mod tests {
         let adopted = mgr
             .adapter_kinds("en")
             .into_iter()
-            .find(|k| k.kind == "googledrive")
+            .find(|k| k.kind == "suitedrive")
             .expect("listed");
         assert_eq!(adopted.name, "Stub");
     }
@@ -2680,17 +2642,15 @@ mod tests {
             let listed: Vec<_> = mgr
                 .adapter_kinds("en")
                 .into_iter()
-                .filter(|k| k.kind == "googledrive")
+                .filter(|k| k.kind == "suitedrive")
                 .collect();
             assert_eq!(listed.len(), 1, "legacy_first={legacy_first}");
             let entry = &listed[0];
             assert!(entry.offered, "the plugin that OWNS the kind describes it");
-            let resolved = mgr
-                .plugin_for_adapter_kind("googledrive")
-                .expect("resolves");
+            let resolved = mgr.plugin_for_adapter_kind("suitedrive").expect("resolves");
             assert_eq!(
                 resolved.manifest.adapter_kind.as_deref(),
-                Some("googledrive"),
+                Some("suitedrive"),
                 "the list and the resolver must pick the same plugin \
                  (legacy_first={legacy_first})",
             );
@@ -2704,13 +2664,13 @@ mod tests {
     fn disabling_a_plugin_takes_its_adopted_kinds_with_it() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
         mgr.set_enabled("test.merged", false);
 
-        assert!(mgr.plugin_for_adapter_kind("google").is_none());
-        assert!(mgr.plugin_for_adapter_kind("googledrive").is_none());
+        assert!(mgr.plugin_for_adapter_kind("suite").is_none());
+        assert!(mgr.plugin_for_adapter_kind("suitedrive").is_none());
     }
 
     #[test]

@@ -83,7 +83,7 @@ fn the_pending_changes_are_told_when_an_account_goes() {
 /// A task planned for a day, made in a list whose account you stopped; its id among the
 /// pending changes.
 fn waiting(host: &Opened) -> String {
-    serve(host, "acc-v", "vikunja", &["V1"], Arc::new(Unreached));
+    serve(host, "acc-v", "board", &["V1"], Arc::new(Unreached));
     let stop = json!({ "account_id": "acc-v", "paused": true });
     host.ask("pause_pending_changes", stop).unwrap();
     let mut task = super::tasks::new_task("Milch");

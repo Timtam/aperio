@@ -1093,17 +1093,17 @@ mod tests {
     #[test]
     fn settings_say_which_account_it_is() {
         let manifest = |bytes| plugin_core::PluginManifest::from_bytes(bytes).unwrap();
-        let google = manifest(adapter_google_plugin::MANIFEST).account.unwrap();
-        let google = |config: &str| settings_digest(Some(&google), config);
-        let plain = google("{}");
+        let suite = manifest(sample_plugins::suite::MANIFEST).account.unwrap();
+        let suite = |config: &str| settings_digest(Some(&suite), config);
+        let plain = suite("{}");
         for same in [
             r#"{"client_id":"C","client_secret":"S"}"#,
             r#"{"client_source":"builtin","client_fingerprint":"F"}"#,
             r#"{"folder_name":"Work"}"#,
         ] {
-            assert_eq!(google(same), plain, "{same}");
+            assert_eq!(suite(same), plain, "{same}");
         }
-        assert_ne!(google(r#"{"unknown":"Work"}"#), plain);
+        assert_ne!(suite(r#"{"unknown":"Work"}"#), plain);
 
         let server = [
             field("server_url", AccountFieldKind::Url, None, true),
@@ -1204,7 +1204,7 @@ mod tests {
                 field("site_url", AccountFieldKind::Text, None, false),
             ],
             oauth: Some(AccountOauth {
-                builtin_provider: Some("webex".into()),
+                builtin_provider: Some("rooms".into()),
                 client_id_field: "client_id".into(),
                 client_secret_field: Some("client_secret".into()),
                 refresh_token_field: Some("refresh_token".into()),
@@ -1508,7 +1508,7 @@ mod tests {
                 },
             ],
             oauth: Some(AccountOauth {
-                builtin_provider: Some("webex".into()),
+                builtin_provider: Some("rooms".into()),
                 client_id_field: "client_id".into(),
                 client_secret_field: Some("client_secret".into()),
                 refresh_token_field: Some("refresh_token".into()),
@@ -2135,24 +2135,14 @@ mod tests {
         assert!(err.to_string().contains("client secret"), "{err}");
     }
 
-    /// The other direction, against the manifest that ships rather than a
-    /// hand-written twin of it: Google's installed-app flow presents the client
-    /// secret at the token endpoint, the schema says `required`, and an account
-    /// that lost it has to fail here — where the message names the credential —
-    /// instead of at the provider as an `invalid_client` weeks later.
+    /// The other direction: where the manifest says the client secret is `required`, an account
+    /// that lost it has to fail here, where the message names the credential, instead of at the
+    /// provider as an `invalid_client` weeks later.
     #[test]
     fn a_required_client_secret_still_fails_loudly() {
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_google_plugin::MANIFEST)
-                .expect("the shipped manifest parses");
-        let schema = manifest
-            .account
-            .expect("the shipped manifest declares an account schema");
-        assert!(
-            schema.field("client_secret").unwrap().required,
-            "Google Drive's client secret is mandatory; a schema saying otherwise \
-             would make the tolerance above apply to it",
-        );
+        let schema = sample_plugins::manifest(sample_plugins::suite::MANIFEST).account;
+        let schema = schema.expect("it signs in");
+        assert!(schema.field("client_secret").unwrap().required);
 
         let kc = Keychain::new(&[(SecretSlot::RefreshToken, "r3fresh")]);
         let err = init_config(&schema, r#"{"client_id":"C-mine"}"#, kc.reader())

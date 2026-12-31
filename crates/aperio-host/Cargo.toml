@@ -34,9 +34,9 @@ url = "2"
 async-trait.workspace = true
 # What the core answers, in words.
 cal-core = { workspace = true, features = ["test-support"] }
-# The tests open a host as the phone does, with every bundled adapter. The
-# crate itself links none: the frontend hands over a filled `PluginManager`.
-host-plugins = { workspace = true, features = ["static"] }
+# The tests open a host as an app does, over adapters of nobody. The crate itself
+# links none: the frontend hands over a filled `PluginManager`.
+sample-plugins.workspace = true
 # `FakeSecrets`: credentials in memory.
 sync-engine = { workspace = true, features = ["test-support"] }
 tempfile = "3"

@@ -13,9 +13,10 @@ use std::sync::{Arc, Mutex};
 use plugin_sdk::cal_core::CalendarFeature;
 use plugin_sdk::plugin_core::ffi::{PLUGIN_CALL_ERR_FORBIDDEN, PLUGIN_CALL_ERR_INTERNAL};
 use plugin_sdk::plugin_core::{
-    decode_error, manager::StaticHooks, AdapterVtable, CalendarVtable, DiscoverError,
-    FfiCalendarAdapter, OpenInstanceResult, PluginCallResult, PluginError, PluginManager,
-    PluginManifest, ABI_VERSION, PLUGIN_ERR_INIT,
+    decode_error,
+    manager::{LinkedPlugin, StaticHooks},
+    AdapterVtable, CalendarVtable, DiscoverError, FfiCalendarAdapter, OpenInstanceResult,
+    PluginCallResult, PluginError, PluginManager, ABI_VERSION, PLUGIN_ERR_INIT,
 };
 
 /// A forbidden error under the status of an internal one, as a hand-built
@@ -88,8 +89,8 @@ mod global {
     }
 }
 
-fn manifest(id: &str) -> PluginManifest {
-    serde_json::from_value(serde_json::json!({
+fn manifest(id: &str) -> &'static [u8] {
+    let manifest = serde_json::json!({
         "id": id,
         "name": "Mismatch log",
         "version": "0.1.0",
@@ -97,8 +98,8 @@ fn manifest(id: &str) -> PluginManifest {
         "capabilities": ["calendar"],
         "abi_version": ABI_VERSION,
         "min_app_version": "0.1.0",
-    }))
-    .expect("a valid manifest")
+    });
+    manifest.to_string().into_bytes().leak()
 }
 
 /// Everything `run` logged, as text.
@@ -154,25 +155,30 @@ fn only_a_kind_against_its_status_is_logged() {
 
     let manager = PluginManager::new("0.1.0");
     manager
-        .register_static_with_hooks(
-            manifest("test.mismatch-log"),
-            unsafe { global::build_descriptor() },
-            global::DESTROY_FN,
-            StaticHooks {
-                interactive_auth_fn: None,
-                discover_fn: Some(discover_fails),
-                probe_host_key_fn: None,
-                strings_fn: None,
-                import_file_fn: None,
-            },
-        )
+        .register_linked(unsafe {
+            LinkedPlugin::new(
+                manifest("test.mismatch-log"),
+                global::build_descriptor,
+                global::DESTROY_FN,
+                StaticHooks {
+                    interactive_auth_fn: None,
+                    discover_fn: Some(discover_fails),
+                    probe_host_key_fn: None,
+                    strings_fn: None,
+                    import_file_fn: None,
+                },
+            )
+        })
         .expect("registers");
     manager
-        .register_static(
-            manifest("test.mismatch-log-open"),
-            unsafe { refusing::build_descriptor() },
-            refusing::DESTROY_FN,
-        )
+        .register_linked(unsafe {
+            LinkedPlugin::new(
+                manifest("test.mismatch-log-open"),
+                refusing::build_descriptor,
+                refusing::DESTROY_FN,
+                StaticHooks::default(),
+            )
+        })
         .expect("registers");
 
     // The real paths: the shim's call and the manager's hook read their

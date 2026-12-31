@@ -160,7 +160,7 @@ const KINDS: [(&str, ContainerKind, SyncScope); 3] = [
 
 pub(crate) fn with(provider: Provider) -> (Arc<Provider>, Store) {
     let (provider, store) = (Arc::new(provider), Store::new());
-    store.account_row(ACC, "caldav");
+    store.account_row(ACC, "server");
     let registry = &store.registry;
     registry.register_host_adapter(ACC, Some(provider.clone()), Some(provider.clone()));
     registry.register_host_contacts(ACC, provider.clone());

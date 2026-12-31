@@ -3,7 +3,8 @@ title: "Adapters"
 ---
 
 An **adapter** turns one provider's API into Aperio's `cal-core` vocabulary.
-Each has a folder of its own, `adapters/<provider>`. In it,
+Each has a [repository of its own](/developers/#the-repositories),
+`aperio-cal/<provider>`. In it,
 `adapter-<provider>` is a normal Rust library that implements the `cal-core`
 feature traits it can support, and `adapter-<provider>-plugin` exposes it over
 the plugin ABI.
@@ -544,6 +545,11 @@ of `adapter-checks`), and each app of what it writes.
   reached is a refused sign-in, `<phase>: network error: …` (above).
 
 ## The adapters
+
+Each one is a repository of its own, [aperio-cal](https://github.com/aperio-cal)`/<name>`,
+which builds and tests alone, against the core. Only the local store and the
+phone's device calendar are part of the core. `crates/adapter-checks` holds what
+Aperio asks of every adapter, as tests it runs itself.
 
 | Adapter | Crate | Capabilities | Protocol |
 |---|---|---|---|

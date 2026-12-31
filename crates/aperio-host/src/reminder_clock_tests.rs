@@ -304,7 +304,7 @@ async fn a_calendar_two_accounts_list_is_left_to_the_full_read() {
         for id in ["acc-1", "acc-2"] {
             conn.execute(
                 "INSERT INTO accounts (id, display_name, adapter_kind, config_json, created_at, \
-                 updated_at) VALUES (?1, ?1, 'google', '{}', ?2, ?2)",
+                 updated_at) VALUES (?1, ?1, 'suite', '{}', ?2, ?2)",
                 [id, LONG_AGO],
             )
             .unwrap();

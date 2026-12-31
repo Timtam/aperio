@@ -367,7 +367,7 @@ async fn a_meeting_that_cannot_go_now_waits() {
         assert_eq!(waits.state, OperationState::Waiting);
         assert_eq!(waits.hold, Some(hold));
         assert_eq!(waits.title, "Standup");
-        assert_eq!(waits.account_id, "webex");
+        assert_eq!(waits.account_id, "rooms");
         let Some(PendingWhat::Meeting(what)) = waits.what else {
             panic!("{:?}", waits.what);
         };
@@ -421,7 +421,7 @@ async fn the_last_copy_takes_the_meeting_along() {
     assert!(office.rooms.asked().is_empty());
 
     let offered = office.offers("third", "cal-b").unwrap();
-    assert_eq!(offered.account_id, "webex");
+    assert_eq!(offered.account_id, "rooms");
     office.delete("third", "cal-b", true).await.unwrap();
     assert_eq!(office.rooms.asked(), ["drop m-9, telling"]);
     assert!(office.bound().is_empty());
@@ -511,7 +511,7 @@ async fn it_is_written_down_how_a_meeting_came_to_its_event() {
     caches(&office.store, &[row]);
     let adopted = office.meetings().adopt(AdoptMeetingRequest {
         at: at("ev-1", "cal-a"),
-        account_id: "webex".into(),
+        account_id: "rooms".into(),
         meeting_id: "m-9".into(),
         join_url: LINK.into(),
     });
@@ -526,6 +526,6 @@ async fn an_account_that_is_deleted_takes_its_meetings_along() {
     let office = Office::new(Provider::default(), Rooms::default());
     office.bind_as(&event("ev-1", "cal-a"), Origin::Made);
     let shared = office.store.db.shared();
-    AccountsRepo::new(&shared).delete("webex").unwrap();
+    AccountsRepo::new(&shared).delete("rooms").unwrap();
     assert!(office.bound().is_empty());
 }

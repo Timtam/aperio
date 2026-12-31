@@ -146,7 +146,7 @@ impl Fixture {
     /// Must run inside a Tokio runtime ([`Store::new`]).
     pub(crate) fn new() -> Self {
         let (store, provider) = (Store::new(), Arc::new(Provider::default()));
-        store.task_account(ACC, "caldav", provider.clone(), &["L1", "L2"]);
+        store.task_account(ACC, "server", provider.clone(), &["L1", "L2"]);
         let lists = ["L1", "L2"].map(task_list);
         store.cache.replace_task_lists(ACC, &lists).unwrap();
         Self { store, provider }

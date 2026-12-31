@@ -24,7 +24,7 @@ title: "Architecture"
                 │  cal_core traits           │  C ABI vtables
                 │  (in-process, local store) │  (FFI, plugins)
 ┌───────────────┴────────────┐  ┌────────────▼──────────────────┐
-│  cal-core (crates/cal-core) │  │  Adapters (adapters/*)        │
+│  cal-core (crates/cal-core) │  │  Adapters (aperio-cal/<name>) │
 │  Domain types + feature     │  │  Google, CalDAV, Graph, EWS,  │
 │  traits (CalendarFeature,   │  │  Vikunja, Todoist, …,         │
 │  TasksFeature, …)           │  │  each behind a plugin.        │
@@ -39,13 +39,6 @@ The repository is one Cargo workspace. Key members:
   `Calendar`, `TaskList`, `Contact`, colour types, and the feature traits
   (`CalendarFeature`, `TasksFeature`, `ContactsFeature`). Every
   adapter implements a subset of these; the host speaks only `cal-core`.
-- **`adapters/<provider>`** — one folder per provider (`google`, `caldav`,
-  `microsoft-graph`, `ews`, `vikunja`, `todoist`, `ical`), with three crates:
-  `adapter-<provider>` is a normal Rust library implementing the relevant
-  `cal-core` traits, `-plugin` a thin wrapper that exposes it over the C ABI as
-  a plugin (see below), and `-cdylib` the same wrapper as a library that can be
-  loaded at run time. The sync targets (`webdav`, `ftp`, `sftp`, `dropbox`)
-  implement `sync-core`'s trait, `webex` implements `vc-core`'s.
 - **`crates/adapter-local`**, **`crates/adapter-device-calendar`** — the
   calendars Aperio keeps itself and those the phone holds. They are part of the
   host and no plugins.
@@ -84,14 +77,24 @@ The repository is one Cargo workspace. Key members:
   its name, with JSON in and out, over `host-core` and the plugins it is handed.
   Desktop and phone both ask it.
 - **`crates/aperio-db`** — the SQLite schema and its migrations.
-- **`crates/host-plugins`** — links the bundled plugins into a host.
 - **`crates/adapter-checks`** — what Aperio asks of every adapter, as tests each
   adapter runs itself.
+- **`crates/sample-plugins`** — adapters of nobody, which the core is tested against.
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
 - **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
   repeat rules.
 - **`crates/cal-core-wasm`** — the core's rules as WebAssembly: for the desktop's
   webview, and for the tests of everything written in TypeScript.
+
+**Each adapter** is a repository of its own under
+[aperio-cal](https://github.com/aperio-cal) (`google`, `caldav`,
+`microsoft-graph`, `ews`, `vikunja`, `todoist`, `ical`, and the sync targets
+`webdav`, `ftp`, `sftp`, `dropbox`, and `webex`), with two crates:
+`adapter-<name>` is a normal Rust library implementing the relevant traits of
+`cal-core`, `sync-core` or `vc-core`, and `-plugin` a thin wrapper that exposes
+it over the C ABI as a plugin (see below). It takes the core's crates from this
+repository by git. An app names each adapter it brings, with a tag, and points
+those crates at its own copy of the core (`[patch]`), so there is exactly one.
 
 Beside the crates: `shared/` is the TypeScript both apps use, `locales/` holds the
 texts, and `web/` this documentation and the landing page.
@@ -104,9 +107,8 @@ Each app is a repository of its own and has this one in it as the submodule
 workspace, npm packages and build tasks of its own, which reach the core by paths
 (`core/crates/…`, `core/shared`, `core/locales`). `src-tauri/` (crate `aperio`) is
 the app around the host — the window, the tray, notifications, sounds, files,
-plugins and the browser sign-in — and `src/` its React interface. The plugins are
-built by the core's workspace, into the core's `target/`, and staged beside the
-desktop's binary.
+plugins and the browser sign-in — and `src/` its React interface. Each adapter it
+brings is a loadable library from `plugins/<name>/`, staged beside its binary.
 
 **The phone's app** is
 [aperio-cal/mobile](https://github.com/aperio-cal/mobile) and reaches

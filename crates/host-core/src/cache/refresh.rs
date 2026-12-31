@@ -1902,7 +1902,7 @@ mod tests {
         db.with_conn(|c| {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-1', 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES ('acc-1', 'server', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 [],
             )
         })
@@ -2443,7 +2443,7 @@ mod tests {
             .with_conn(|c| {
                 c.execute(
                     "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                     VALUES ('acc-2', 'caldav', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                     VALUES ('acc-2', 'server', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                     [],
                 )
             })
@@ -2792,7 +2792,7 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-2', 'caldav', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES ('acc-2', 'server', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 [],
             )
             .unwrap();
@@ -2854,7 +2854,7 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-2', 'caldav', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES ('acc-2', 'server', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 [],
             )
             .unwrap();
@@ -3238,7 +3238,7 @@ mod tests {
         db.with_conn(|c| {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-1', 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                 VALUES ('acc-1', 'server', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                 [],
             )
         })

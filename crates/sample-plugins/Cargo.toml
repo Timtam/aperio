@@ -1,0 +1,41 @@
+[package]
+name = "sample-plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Aperio — adapters of nobody, for the core's own tests: each stands for one kind of provider and reaches none."
+
+[dependencies]
+plugin-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+adapter-checks.workspace = true
+tempfile = "3"
+tokio.workspace = true
+
+# Some of them as libraries somebody installs, one for each optional export: the core's test of
+# what an app loads (`tests/loads.rs`).
+[[example]]
+name = "loadable_feed"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_mailbox"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_suite"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_vault"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true

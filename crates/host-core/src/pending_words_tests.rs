@@ -198,7 +198,7 @@ fn change(kind: K) -> PendingChange {
     };
     PendingChange {
         id: "change-1".into(),
-        account_id: "google".into(),
+        account_id: "suite".into(),
         account_name: None,
         list_id: list.into(),
         item_id: Some(item.into()),
@@ -255,7 +255,7 @@ fn from(list_id: &str, of_series: bool) -> Option<PendingOrigin> {
 
 fn google() -> PendingAccount {
     PendingAccount {
-        account_id: "google".into(),
+        account_id: "suite".into(),
         paused: false,
         hold: None,
         next_at_ms: None,
@@ -2095,17 +2095,17 @@ fn the_entries_stand_under_their_accounts() {
         ..change(K::EditTask)
     };
     let changes = vec![
-        of("landed", "google", S::Landed),
-        of("old", "google", S::Waiting),
-        of("new", "google", S::Sending),
+        of("landed", "suite", S::Landed),
+        of("old", "suite", S::Waiting),
+        of("new", "suite", S::Sending),
         of("gone", "x", S::GivenUp),
-        of("refused", "google", S::Refused),
-        of("asks", "google", S::Question),
+        of("refused", "suite", S::Refused),
+        of("asks", "suite", S::Question),
         of("other", "nextcloud", S::Waiting),
     ];
     let accounts = [
         named("nextcloud", "Nextcloud"),
-        named("google", "Google"),
+        named("suite", "Google"),
         named("quiet", "Ohne"),
     ];
     let list = PendingChanges {
@@ -2264,12 +2264,12 @@ fn a_list_wants_names_only_where_a_change_needs_them() {
 fn an_account_that_is_removed_is_asked_about_with_what_has_not_arrived_there() {
     let asked = |changes| {
         de(&account_removal_question(
-            "google",
+            "suite",
             "Arbeit",
             Some(&list(changes)),
         ))
     };
-    let plain = de(&account_removal_question("google", "Arbeit", None));
+    let plain = de(&account_removal_question("suite", "Arbeit", None));
     assert!(plain.starts_with("Konto „Arbeit“ wirklich entfernen?"));
     let of = |state| PendingChange {
         state,
@@ -2302,7 +2302,7 @@ fn an_account_that_is_removed_is_asked_about_with_what_has_not_arrived_there() {
         }),
         ..split(K::CreateEvent, None)
     };
-    assert_eq!(asked(vec![split("google")]), one);
+    assert_eq!(asked(vec![split("suite")]), one);
     assert_eq!(asked(vec![split("third")]), plain);
 }
 
@@ -2312,7 +2312,7 @@ fn news(state: S, kind: K) -> PendingNews {
     PendingNews {
         id: "change-1".into(),
         item: "milk".into(),
-        account_id: "google".into(),
+        account_id: "suite".into(),
         account_name: None,
         kind,
         of_a_move: false,

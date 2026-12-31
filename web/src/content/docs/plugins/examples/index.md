@@ -16,7 +16,7 @@ Both follow the structure from [The Rust SDK](/plugins/rust-sdk/): a library cra
 with your trait impl, plus a `cdylib` plugin crate with the SDK macros and
 a `plugin.json`.
 
-> The bundled adapters under `adapters/` (and their
-> `-plugin` wrappers) are themselves excellent, real-world references —
+> The bundled adapters, each in a repository of its own under
+> [aperio-cal](https://github.com/aperio-cal), are themselves excellent, real-world references —
 > `adapter-todoist` is a compact tasks-only example;
 > `adapter-google` shows a full calendars+tasks+contacts provider.

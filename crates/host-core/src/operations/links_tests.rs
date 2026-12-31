@@ -47,7 +47,7 @@ impl Fixture {
             .set_event_color_label(id, blue.unwrap().id.as_str())
             .unwrap();
         MeetingsRepo::new(&shared)
-            .bind(id, "webex", "meeting-1", "https://example.org/1")
+            .bind(id, "rooms", "meeting-1", "https://example.org/1")
             .unwrap();
     }
 

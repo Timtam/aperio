@@ -27,9 +27,11 @@ npm ci
 ```
 
 The phone's app is [aperio-cal/mobile](https://github.com/aperio-cal/mobile); its readme
-says how to build it. Whoever works on the core alone (the engine, an adapter, the
-plugins, this documentation) clones <https://github.com/Timtam/aperio> and needs no
-app. The commands below are the desktop's, in its main folder.
+says how to build it. Whoever works on the core alone (the engine, the plugin SDK,
+this documentation) clones <https://github.com/Timtam/aperio> and needs no app. An
+adapter is a repository of its own as well, `aperio-cal/<name>`; its readme says how
+to build it, and how to try it with a changed core. The commands below are the
+desktop's, in its main folder.
 
 ## Run a development build
 
@@ -146,7 +148,7 @@ Pick the layer that matches your interest:
 | What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
 | The desktop app around it: window, tray, notifications, plugins | [aperio-cal/desktop](https://github.com/aperio-cal/desktop), `src-tauri/src` |
 | The UI | [aperio-cal/desktop](https://github.com/aperio-cal/desktop) (React), [aperio-cal/mobile](https://github.com/aperio-cal/mobile) (React Native), and `shared/` here |
-| A specific provider (Google, iCloud, …) | `adapters/<provider>` — see [Adapters](/developers/adapters/overview/) |
+| A specific provider (Google, iCloud, …) | [its own repository](/developers/#the-repositories), `aperio-cal/<name>` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
 | The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `crates/host-core/src/event_log` |

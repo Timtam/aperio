@@ -219,3 +219,7 @@ pub(crate) fn field_label(
     let label = field.label_key.as_deref();
     plugin_core::resolve_label(Some(strings), label, &field.label, lang).to_owned()
 }
+
+#[cfg(test)]
+#[path = "account_form_tests.rs"]
+mod tests;
