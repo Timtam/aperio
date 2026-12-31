@@ -1,6 +1,6 @@
 # Kern und Oberflächen
 
-**Stand:** 2026-12-29. Richtung von Toni am 2026-12-28; Stufe 0 und 1 sind fertig, Stufe 2 läuft.
+**Stand:** 2026-12-31. Richtung von Toni am 2026-12-28; die Stufen 0 bis 6 sind gebaut, mit dem reMarkable beginnt Stufe 7 (§4.4).
 
 ## 1. Ziel
 
@@ -476,7 +476,8 @@ Bei den Oberflächen bleibt, was sie zeichnet: Datum und Uhrzeit in der Sprache 
 | 3 | Schreiben: Löschen, Speichern und Teilen, Verschieben und Kopieren, Aufgaben, Gruppen-Übertrag, Import, Tagesstart |
 | 4 | Formulare: Aufgabe, Termin, Kontakt, Konto |
 | 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner |
-| 6 | Auszug: erst das Handy, dann der Desktop, je mit dem Kern als Submodul; dann das reMarkable |
+| 6 | Auszug: erst das Handy, dann der Desktop, je mit dem Kern als Submodul; dann Adapter, Website und dieses Repository |
+| 7 | Das reMarkable |
 
 Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
 
@@ -518,6 +519,21 @@ Jeder Adapter hat sein Repository, `aperio-cal/ews` und so weiter. Der Kern kenn
 - **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern (`crates/sample-plugins`): acht ganze Plugins von niemandem, jedes mit eigenem Manifest. Sie erreichen kein Netz und antworten nur, was ein Test braucht. Vier davon baut er als Bibliotheken, packt sie ein und lädt sie, denn ob sich ein Plugin laden lässt, muss der Kern selbst wissen.
 - **Ein Konto ohne Adapter** bleibt auf dem Gerät und sagt, dass kein Adapter es bedient. Das kommt vor, sobald nicht mehr jede App jeden Adapter hat.
 
+### 4.4 Das reMarkable (Stufe 7)
+
+Die dritte Oberfläche ist `aperio-cal/remarkable`, für das reMarkable Paper Pro Move im Entwicklermodus. Die Recherche dazu ist vom Juli 2026.
+
+Entschieden:
+
+- **Umfang** (Toni): Termine und Aufgaben ansehen, anlegen und bearbeiten, mit dem vollen Wiederholungs-Editor. Keine Erinnerungen zur Uhrzeit, weil dem Gerät dafür alles fehlt, und keine Vorgabe zur Barrierefreiheit, weil es keinen Screenreader hat.
+- **Konten kommen über den Abgleich** (Toni, 2026-12-31): Das Tablet tritt dem verschlüsselten Abgleich bei und bekommt die Konten samt Zugang von dort. Auf dem Tablet gibst du nur den Abgleichort und das Passwort der Verschlüsselung ein. Anmelden im Browser gibt es dort vorerst nicht.
+- **Aufbau:** ein eigenes Programm in Rust mit `aperio-host` darin und eine Oberfläche in QML, die im Fenster der Tablet-Software läuft. Dazwischen steht AppLoad, das beide startet und Nachrichten zwischen ihnen weiterreicht. Eine WebView gibt es auf dem Gerät nicht.
+- **Eigene Anbindung an AppLoad:** AppLoad steht unter der GPL, Aperio unter MIT oder Apache 2.0. Darum schreibt Aperio die Gegenstelle zu dessen Protokoll selbst und übernimmt keinen Code von dort.
+- **Adapter** sind fest eingebunden wie am Handy. Plugins lädt das Tablet keine.
+- **Passwörter** liegen in einer Datei neben der Datenbank, die nur ihr Besitzer liest. Einen Schlüsselspeicher hat das Tablet nicht; die Partition, auf der beide liegen, verschlüsselt es selbst.
+
+Grenze: AppLoad 0.6.0 läuft auf den Systemversionen 3.28 und 3.29. Mit jeder neuen muss es erst nachziehen, darum bleiben automatische Updates auf dem Tablet aus. Tonis Gerät hat 3.29.10.
+
 ## 5. Ein Verhalten statt zweier
 
 Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines. Tonis Entscheidungen (2026-12-29):
@@ -544,4 +560,4 @@ Und zum Auszug, ebenfalls am 2026-12-30:
 ## 6. Später zu entscheiden
 
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
-- Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
+- Fürs reMarkable: ob sich Konten später auch dort anlegen lassen.

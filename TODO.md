@@ -296,7 +296,7 @@ Siehe DESIGN §4.2.
     - [x] 4-8: Reste der Ansichten: wer man in einer Liste ist, die
       Reihenfolge eines Tages, die Überschriften der Aufgabenliste, wann
       etwas Neues beginnt, ob ein Abschnitt noch da ist.
-  - [ ] Stufe 5: Grenzen im Repository.
+  - [x] Stufe 5: Grenzen im Repository.
     - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
       diese Tests bei jeder Änderung am Handy laufen.
     - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
@@ -311,7 +311,7 @@ Siehe DESIGN §4.2.
       2026-12-30): `linkify-it`, `date-fns`, die JavaScript-Seite des
       Benachrichtigungs-Plugins, `jest-dom` am Handy.
     - [x] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
-  - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
+  - [ ] Stufe 6: Handy, Desktop, Adapter und Website ziehen aus.
     - [x] `aperio-cal/mobile` und `aperio-cal/desktop` bestehen und bauen sich
       selbst; hier liegt keine App mehr (2026-12-31).
     - [x] Jeder Adapter hat sein eigenes Repository (`aperio-cal/ews` und so
@@ -335,6 +335,17 @@ Siehe DESIGN §4.2.
       (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
       sie später mit einer eigenen App neu an (2026-12-30), bis dahin bleiben
       die Mac-Bauten unsigniert.
+  - [ ] Stufe 7: Das reMarkable (`aperio-cal/remarkable`,
+    `DESIGN-core-frontends.md` §4.4).
+    - [ ] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
+      Datenbank, Neustart, Netz.
+    - [ ] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
+      miteinander, ein erster Bildschirm steht.
+    - [ ] 7-3: Dem Abgleich beitreten, danach Tag und Woche ansehen.
+    - [ ] 7-4: Aufgaben ansehen und abhaken.
+    - [ ] 7-5: Termine und Aufgaben anlegen, bearbeiten und löschen, mit dem
+      vollen Wiederholungs-Editor.
+    - [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
