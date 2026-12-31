@@ -77,7 +77,7 @@ use crate::error::{PluginError, PluginResult};
 ///   `aperio_plugin_strings`) never move this number: the host looks them
 ///   up by symbol and asks a plugin that lacks one to do less.
 ///
-/// `web/src/content/docs/plugins/abi-versions.md` is the plugin-facing page
+/// <https://aperiocal.app/plugins/abi-versions/> is the plugin-facing page
 /// for the current revision. THIS list is the authoritative copy; if the two
 /// disagree, the page is the bug.
 pub const ABI_VERSION: u32 = 7;

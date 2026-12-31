@@ -911,7 +911,7 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 
 Jeder Adapter ist ein **eigenständiges Crate** in einem eigenen Repository (`aperio-cal/<Name>`), mit eigenen Tests und eigenen Versionen. Der Kern kennt keinen davon (`DESIGN-core-frontends.md` §4.3).
 
-Die Crates im Überblick (jedes einzeln beschrieben in `web/src/content/docs/developers/architecture.md`):
+Die Crates im Überblick (jedes einzeln beschrieben unter <https://aperiocal.app/developers/architecture/>):
 
 - **Adapter, je in ihrem Repository:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehört `…-plugin` (die Hülle für das Plugin-ABI). Als ladbare Bibliothek baut ihn der Desktop, in seinem Repository. `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
 - **Was jeder Adapter einhalten muss:** `adapter-checks` (als Tests, die er selbst laufen lässt); `sample-plugins` sind Adapter von niemandem, gegen die der Kern sich prüft
@@ -5657,10 +5657,6 @@ funktioniert, hält den Bau an.
 
 ### 22.1 GitHub Actions CI/CD
 
-#### Dokumentations-Workflow (bei Änderungen unter `web/`)
-
-Separater Workflow – siehe Abschnitt 24.5 für vollständige Konfiguration. Baut die Astro-Starlight-Site (`web/`) und deployt sie auf GitHub Pages.
-
 #### Continuous Integration (bei jedem Push/PR)
 
 Dieses Repository prüft in `ci.yml` den Kern: Format, clippy und Tests in Rust
@@ -5808,7 +5804,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner. Nennt eines der Design-Dokumente einen Pfad unter `adapters/<Name>/`, meint es denselben Ordner im Repository dieses Adapters, `aperio-cal/<Name>`.
+Welche Ordner und Crates es gibt und was darin steht, beschreibt <https://aperiocal.app/developers/architecture/>. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen). Landing Page und Dokumentation liegen in `aperio-cal/website`; nennt eines der Design-Dokumente oder TODO.md einen Pfad unter `web/`, meint es dort denselben ohne diesen Ordner. Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner. Nennt eines der Design-Dokumente einen Pfad unter `adapters/<Name>/`, meint es denselben Ordner im Repository dieses Adapters, `aperio-cal/<Name>`.
 
 > **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene Adapter** – sie liegen unter `aperio-cal/<Name>`, und jede App liefert die mit, die sie nennt.
 
@@ -5820,10 +5816,10 @@ Die App erfordert drei eigenständige Dokumentations-Bereiche, die von Anfang an
 
 ### 24.1 Übersicht & Ablageort
 
-Alle Dokumentationen liegen im Repository unter `web/` – eine Astro-Starlight-Site (Landing + Docs), siehe Abschnitt 24.5:
+Alle Dokumentationen liegen im Repository `aperio-cal/website` – eine Astro-Starlight-Site (Landing + Docs), siehe Abschnitt 24.5:
 
 ```
-web/src/content/docs/
+src/content/docs/
 ├── index.mdx                   # Splash-Landing (Englisch); de/index.mdx (Deutsch)
 ├── privacy.md / terms.md / impressum.md   # Rechtsseiten (Englisch; de/ darunter)
 ├── guides/                     # Benutzerhandbuch (Englisch, Root-Locale)
@@ -5841,18 +5837,18 @@ web/src/content/docs/
 └── de/guides/                  # Benutzerhandbuch (Deutsch, gespiegelte Struktur)
 ```
 
-> **Hinweis:** Inhalte sind Markdown/MDX mit `title`-Frontmatter; Navigation (Sidebar, Reihenfolge, Gruppen) steuert `web/astro.config.mjs`. Zweisprachigkeit, Volltextsuche und Theming liefert Starlight (Abschnitt 24.5).
+> **Hinweis:** Inhalte sind Markdown/MDX mit `title`-Frontmatter; Navigation (Sidebar, Reihenfolge, Gruppen) steuert dort `astro.config.mjs`. Zweisprachigkeit, Volltextsuche und Theming liefert Starlight (Abschnitt 24.5).
 
 ### 24.5 Hosting: GitHub Pages mit Astro Starlight
 
-Landing Page **und** Dokumentation liegen als **eine** Astro-Starlight-Site im Verzeichnis `web/` und werden über GitHub Pages ausgeliefert. Das ersetzt die früheren vier separaten mdBooks.
+Landing Page **und** Dokumentation liegen als **eine** Astro-Starlight-Site in `aperio-cal/website` und werden über GitHub Pages ausgeliefert. Das ersetzt die früheren vier separaten mdBooks.
 
 **Warum Starlight:** barrierefreies, tastatur- und screenreaderfreundliches Standard-Theme; native Zweisprachigkeit (i18n) mit Sprachumschalter und Fallback; eingebaute Volltextsuche (Pagefind, läuft im Browser); Markdown/MDX-Inhalte; zusätzlich freie Landing-/Rechtsseiten im selben Projekt. Ein Build und ein Deploy decken so Marketing-Landing (für die OAuth-Verifizierung nötig), Rechtsseiten und alle Docs ab.
 
-**Struktur (`web/src/content/docs/`):**
+**Struktur:**
 
 ```
-web/
+aperio-cal/website
 ├── astro.config.mjs            # Starlight-Konfiguration (i18n, Sidebar, Base)
 └── src/content/docs/
     ├── index.mdx               # Splash-Landing (en); de unter de/index.mdx
@@ -5865,7 +5861,7 @@ web/
 
 **i18n:** `en` ist die Root-Locale (Auslieferung ohne Präfix), `de` die zweite (`/de/…`). Nur das Benutzerhandbuch ist zweisprachig; Entwickler-/Plugin-Doku sind Englisch und fallen für `de`-Besucher automatisch auf Englisch zurück.
 
-**Deployment:** `.github/workflows/docs.yml` baut bei jedem Push auf `web/**` die Site (`npm ci && npm run build`) und deployt `web/dist` nach GitHub Pages, seit 2026-11-17 an die Wurzel der eigenen Domain `https://aperiocal.app/` (`base: '/'`; für die OAuth-Verifizierung nötig, `github.io` lehnt Google ab). Ein „Diese Seite bearbeiten"-Link je Seite zeigt direkt auf GitHub. Die Domain steht in den Pages-Einstellungen des Repositorys, HTTPS ist erzwungen; DNS und alte Links: `web/README.md`.
+**Deployment:** `site.yml` baut dort bei jedem Push auf `main` die Site (`npm ci && npm run build`), prüft ihre internen Links und veröffentlicht sie über GitHub Pages, seit 2026-11-17 an der Wurzel der eigenen Domain `https://aperiocal.app/` (`base: '/'`; für die OAuth-Verifizierung nötig, `github.io` lehnt Google ab). Ein „Diese Seite bearbeiten"-Link je Seite zeigt direkt auf GitHub. Die Domain steht in den Pages-Einstellungen dieses Repositorys, HTTPS ist erzwungen; DNS und alte Links: seine `README.md`.
 
 **Erreichbare URLs:**
 
@@ -5878,15 +5874,15 @@ https://aperiocal.app/plugins/      → Plugin-Entwicklung
 https://aperiocal.app/privacy/      → Datenschutz (Englisch; Deutsch unter /de/privacy/)
 ```
 
-Alte Links auf `timtam.github.io/aperio/…` leitet GitHub auf die Domain um; das verbliebene Präfix `/aperio` nimmt ein kleines Skript auf jeder Seite ab (`OLD_BASE_REDIRECT` in `web/astro.config.mjs`).
+Alte Links auf `timtam.github.io/aperio/…` (bis 2026-11-17) führen seit dem Umzug der Site ins Leere; das Präfix `/aperio` hinter der Domain nimmt weiter ein kleines Skript auf jeder Seite ab (`OLD_BASE_REDIRECT`).
 
 ### 24.6 Pflege & Aktualität
 
-- Dokumentation liegt im selben Repository wie der Code – kein separates Wiki
-- PRs, die neue Features einführen, müssen die zugehörige Dokumentation mitliefern (wird im PR-Template als Checkliste vermerkt)
+- Dokumentation liegt in einem Repository, `aperio-cal/website`, für den Kern, die Apps und die Adapter zusammen – kein separates Wiki
+- Ein Pull Request, der etwas Sichtbares ändert, nennt seinen für die Hilfe; beide kommen zusammen
 - Nutzer-Dokumentation wird bei jedem Release auf Aktualität geprüft
 - "Diese Seite bearbeiten"-Links auf jeder Doku-Seite senken die Hürde für Community-Beiträge
-- Versionierung: Dokumentation wird gemeinsam mit dem Code im selben Repository (`web/`) gepflegt und mitversioniert
+- Versionierung: Veröffentlicht ist immer der Stand von `main`; was erst eine kommende Version kann, wird mit ihr zusammengeführt
 
 ---
 

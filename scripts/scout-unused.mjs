@@ -128,7 +128,7 @@ const add = (search, item) => {
   const all = files.filter((f) => codeExt.test(f) && !f.endsWith('package-lock.json'));
   const counts = new Map(all.map((f) => [f, tokenCounts(read(f), tok)]));
   const ts = files.filter(
-    (f) => /\.tsx?$/.test(f) && !f.startsWith('web/') && !f.includes('/generated/') && !f.endsWith('.d.ts') && !isTest(f),
+    (f) => /\.tsx?$/.test(f) && !f.includes('/generated/') && !f.endsWith('.d.ts') && !isTest(f),
   );
   const declared = /^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class|type|interface|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm;
   const listed = /^export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)/gm;
@@ -382,12 +382,12 @@ function testModules(text) {
 
 // ── Dependencies nothing names ───────────────────────────────────────────────
 {
-  for (const pj of ['package.json', 'desktop/package.json', 'mobile/package.json', 'web/package.json']) {
+  for (const pj of ['package.json', 'desktop/package.json', 'mobile/package.json']) {
     if (!files.includes(pj)) continue;
     const base = dirname(pj) === '.' ? '' : dirname(pj);
     const scope = files.filter(
       (f) =>
-        (base ? f.startsWith(`${base}/`) : !/^(desktop|mobile|web)\//.test(f)) &&
+        (base ? f.startsWith(`${base}/`) : !/^(desktop|mobile)\//.test(f)) &&
         /\.(ts|tsx|js|mjs|cjs|json|astro|mdx|css)$/.test(f) &&
         !f.endsWith('package-lock.json') &&
         f !== pj,

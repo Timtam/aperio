@@ -503,7 +503,7 @@ Die Repositorys liegen unter `aperio-cal/`. Jede App hat ihre Geschichte mitgeno
 - **Der Desktop** ist `aperio-cal/desktop`: `src-tauri/`, `src/` und `xtask/` liegen in seinem Hauptordner, der Kern im Submodul `core/`. Sein Ablauf auf GitHub baut die Pakete zum Herunterladen, signiert den Mac-Bau und lässt ihn von Apple prüfen. Eine Version entsteht, wenn dort ein Tag gesetzt wird, der die Version aus `Cargo.toml` nennt.
 - **Ein neuer Kern** kommt in eine App, indem sie das Submodul weiterstellt und ihre Prüfungen laufen lässt. Welche Fassung sie benutzt, bestimmt also sie. Eine Änderung im Kern macht keine App kaputt, sie zeigt sich erst beim Weiterstellen: an der Typprüfung, an den Tests der Texte und an der Lockfile, die vollständig sein muss.
 - **Wer etwas ändert, das eine App benutzt**, probiert es dort mit dem Submodul auf dem eigenen Zweig, bevor es in den Kern kommt.
-- **Fehlerberichte, TODO.md und die Entwürfe** bleiben beim Kern. Die Website mit der Hilfe liegt in `web/`, bis sie nach den Adaptern nach `aperio-cal/website` zieht.
+- **Fehlerberichte, TODO.md und die Entwürfe** bleiben beim Kern. Die Website mit der Hilfe ist `aperio-cal/website`; ein Pull Request mit einer sichtbaren Änderung nennt seinen für die Hilfe.
 - **Zugangsdaten** für die Veröffentlichung liegen nur in dem Repository, das sie braucht.
 
 ### 4.3 Die Adapter in eigenen Repositorys (Stufe 6)

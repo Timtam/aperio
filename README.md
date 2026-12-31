@@ -51,7 +51,8 @@ Accessibility is the project's founding constraint, not an afterthought:
 
 The documentation is one Astro Starlight site (landing page, legal pages and
 all docs), published via GitHub Pages: **<https://aperiocal.app/>**
-The source lives in [`web/`](web/).
+The source lives in a repository of its own,
+[aperio-cal/website](https://github.com/aperio-cal/website).
 
 | Section | Audience |
 |---|---|
@@ -119,8 +120,7 @@ aperio/
 │   ├── adapter-checks/     # What every adapter is asked, as tests it runs itself
 │   └── sample-plugins/     # Adapters of nobody, for the core's own tests
 ├── shared/                 # TypeScript both apps use, some of it generated from the Rust
-├── locales/                # The words of the apps, in German and English
-└── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
+└── locales/                # The words of the apps, in German and English
 ```
 
 The issues of the apps are here as well.
