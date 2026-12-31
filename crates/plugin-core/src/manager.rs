@@ -2484,11 +2484,11 @@ mod tests {
     fn an_adopted_kind_resolves_to_the_adopting_plugin() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
 
-        for kind in ["google", "googledrive"] {
+        for kind in ["suite", "suitedrive"] {
             assert_eq!(
                 mgr.plugin_for_adapter_kind(kind)
                     .expect("the merged plugin serves it")
@@ -2498,7 +2498,7 @@ mod tests {
                 "{kind} did not reach the plugin that serves it",
             );
         }
-        assert!(mgr.plugin_for_adapter_kind("dropbox").is_none());
+        assert!(mgr.plugin_for_adapter_kind("rooms").is_none());
     }
 
     /// A manager holding both halves of a consolidation, registered in the
@@ -2508,10 +2508,10 @@ mod tests {
     fn merged_and_legacy(legacy_first: bool) -> PluginManager {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         let mut legacy = stub_manifest("test.legacy");
-        legacy.adapter_kind = Some("googledrive".into());
+        legacy.adapter_kind = Some("suitedrive".into());
         if legacy_first {
             mgr.insert_stub_for_tests("test.legacy", legacy);
             mgr.insert_stub_for_tests("test.merged", merged);
@@ -2530,7 +2530,7 @@ mod tests {
         for legacy_first in [true, false] {
             let mgr = merged_and_legacy(legacy_first);
             assert_eq!(
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .expect("still served")
                     .manifest
                     .id,
@@ -2543,7 +2543,7 @@ mod tests {
             // than leaving them as "plugin missing".
             mgr.set_enabled("test.legacy", false);
             assert_eq!(
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .expect("adopted")
                     .manifest
                     .id,
@@ -2566,7 +2566,7 @@ mod tests {
         for legacy_first in [true, false] {
             let mgr = merged_and_legacy(legacy_first);
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .expect("served")
                     .manifest
                     .id,
@@ -2574,9 +2574,9 @@ mod tests {
                 "legacy_first={legacy_first}",
             );
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .map(|p| p.manifest.id.clone()),
-                mgr.plugin_for_adapter_kind("googledrive")
+                mgr.plugin_for_adapter_kind("suitedrive")
                     .map(|p| p.manifest.id.clone()),
                 "the two resolvers named different plugins (legacy_first={legacy_first})",
             );
@@ -2585,7 +2585,7 @@ mod tests {
             // this second resolver exists.
             mgr.set_enabled("test.legacy", false);
             assert_eq!(
-                mgr.any_plugin_for_adapter_kind("googledrive")
+                mgr.any_plugin_for_adapter_kind("suitedrive")
                     .expect("still this kind's adapter")
                     .manifest
                     .id,
@@ -2607,8 +2607,8 @@ mod tests {
     fn an_adopted_kind_is_listed_but_not_offered() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
 
         let listed: Vec<(String, bool)> = mgr
@@ -2619,8 +2619,8 @@ mod tests {
         assert_eq!(
             listed,
             vec![
-                ("google".to_string(), true),
-                ("googledrive".to_string(), false),
+                ("suite".to_string(), true),
+                ("suitedrive".to_string(), false),
             ],
         );
         // The adopted entry describes the plugin that serves it, so a group
@@ -2628,7 +2628,7 @@ mod tests {
         let adopted = mgr
             .adapter_kinds("en")
             .into_iter()
-            .find(|k| k.kind == "googledrive")
+            .find(|k| k.kind == "suitedrive")
             .expect("listed");
         assert_eq!(adopted.name, "Stub");
     }
@@ -2642,17 +2642,15 @@ mod tests {
             let listed: Vec<_> = mgr
                 .adapter_kinds("en")
                 .into_iter()
-                .filter(|k| k.kind == "googledrive")
+                .filter(|k| k.kind == "suitedrive")
                 .collect();
             assert_eq!(listed.len(), 1, "legacy_first={legacy_first}");
             let entry = &listed[0];
             assert!(entry.offered, "the plugin that OWNS the kind describes it");
-            let resolved = mgr
-                .plugin_for_adapter_kind("googledrive")
-                .expect("resolves");
+            let resolved = mgr.plugin_for_adapter_kind("suitedrive").expect("resolves");
             assert_eq!(
                 resolved.manifest.adapter_kind.as_deref(),
-                Some("googledrive"),
+                Some("suitedrive"),
                 "the list and the resolver must pick the same plugin \
                  (legacy_first={legacy_first})",
             );
@@ -2666,13 +2664,13 @@ mod tests {
     fn disabling_a_plugin_takes_its_adopted_kinds_with_it() {
         let mgr = PluginManager::new("0.1.0");
         let mut merged = stub_manifest("test.merged");
-        merged.adapter_kind = Some("google".into());
-        merged.adopts_adapter_kinds = vec!["googledrive".into()];
+        merged.adapter_kind = Some("suite".into());
+        merged.adopts_adapter_kinds = vec!["suitedrive".into()];
         mgr.insert_stub_for_tests("test.merged", merged);
         mgr.set_enabled("test.merged", false);
 
-        assert!(mgr.plugin_for_adapter_kind("google").is_none());
-        assert!(mgr.plugin_for_adapter_kind("googledrive").is_none());
+        assert!(mgr.plugin_for_adapter_kind("suite").is_none());
+        assert!(mgr.plugin_for_adapter_kind("suitedrive").is_none());
     }
 
     #[test]

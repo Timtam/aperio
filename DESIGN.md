@@ -5805,7 +5805,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner.
+Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner. Nennt eines der Design-Dokumente einen Pfad unter `adapters/<Name>/`, meint es denselben Ordner im Repository dieses Adapters, `aperio-cal/<Name>`.
 
 > **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene Adapter** – sie liegen unter `aperio-cal/<Name>`, und jede App liefert die mit, die sie nennt.
 

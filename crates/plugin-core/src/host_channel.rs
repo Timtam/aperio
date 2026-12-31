@@ -306,7 +306,7 @@ mod tests {
             ..Default::default()
         });
         install_handler(recorder.clone());
-        let token = mint_scope("account-1", "com.aperio.vc-adapter-webex");
+        let token = mint_scope("account-1", "com.aperio.sample-rooms");
 
         let status = send(&format!(
             r#"{{"v":1,"scope":"{}","kind":"credential.rotated","payload":{{"slot":"refresh_token"}}}}"#,

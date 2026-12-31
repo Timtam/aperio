@@ -515,7 +515,7 @@ Jeder Adapter hat sein Repository, `aperio-cal/ews` und so weiter. Der Kern kenn
 - **Einen neuen Stand** eines Adapters holt eine App, indem sie den Tag ändert. Passt er nicht zu ihrem Kern, baut sie nicht.
 - **Die Liste der Adapter** steht in der App: je eine Zeile, die `linked()` des Plugins an den `PluginManager` gibt. `adapter_checks::together` prüft dort, dass sich ihre Adapter vertragen.
 - **Die ladbaren Bibliotheken** gehören zum Desktop, denn nur er lädt zur Laufzeit. Je Adapter liegt dort eine kleine Hülle, und `stage-plugins` und `pack-plugins` gibt es nur dort.
-- **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern (`crates/sample-plugins`): acht ganze Plugins von niemandem, jedes mit eigenem Manifest. Sie erreichen kein Netz und antworten nur, was ein Test braucht. Eines davon baut er als Bibliothek, packt es ein und lädt es, denn ob sich ein Plugin laden lässt, muss der Kern selbst wissen.
+- **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern (`crates/sample-plugins`): acht ganze Plugins von niemandem, jedes mit eigenem Manifest. Sie erreichen kein Netz und antworten nur, was ein Test braucht. Vier davon baut er als Bibliotheken, packt sie ein und lädt sie, denn ob sich ein Plugin laden lässt, muss der Kern selbst wissen.
 - **Ein Konto ohne Adapter** bleibt auf dem Gerät und sagt, dass kein Adapter es bedient. Das kommt vor, sobald nicht mehr jede App jeden Adapter hat.
 
 ## 5. Ein Verhalten statt zweier

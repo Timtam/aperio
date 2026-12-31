@@ -56,8 +56,8 @@ async fn are_whole(plugins: &PluginManager) {
         let loaded = plugins
             .get(id)
             .unwrap_or_else(|| panic!("{id} is not loaded"));
+        adapter_checks::is_what_it_says(&loaded);
         adapter_checks::exports_what_it_says(&loaded);
-        assert_eq!(loaded.descriptor_names().0, id);
     }
 
     let page = r#"{ "phase": "authorize", "client_id": "c", "redirect_uri": "app://back" }"#;
