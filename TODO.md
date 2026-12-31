@@ -1803,7 +1803,9 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   Schnappschuss, und bei einem verschlüsselten Datensatz entsteht eine
   `meta.json`, die ihn unverschlüsselt nennt. Es müsste sein, als wähle man
   den Ort auf der Seite des Abgleichs neu, mit derselben Frage, ob
-  zusammengeführt werden soll.
+  zusammengeführt werden soll. Zwei Fälle ziehen sogar in der laufenden
+  Sitzung um: Wer sich am Konto als eine andere Person anmeldet (Google,
+  Dropbox), und wer nach dem Eintragen die Verschlüsselung ausschaltet.
 - [x] Sync-Konto wechseln, verschlüsselter Datensatz: Aperio fragte
   „Zusammenführen?“ und lehnte nach dem Ja ab, wenn der Schlüssel fehlte
   (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
