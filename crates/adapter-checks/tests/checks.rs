@@ -42,7 +42,9 @@ fn changed(changes: &[(&str, &str, &str)]) -> (tempfile::TempDir, PluginManifest
     let there = tempfile::tempdir().unwrap();
     for name in [ADAPTER, CARGO, PLUGIN, SAYS] {
         let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-        let mut text = std::fs::read_to_string(ours.join(name)).unwrap();
+        let text = std::fs::read_to_string(ours.join(name)).unwrap();
+        // As git writes it on Windows, a line ends otherwise there.
+        let mut text = text.replace("\r\n", "\n");
         for (_, from, to) in changes.iter().filter(|(file, ..)| *file == name) {
             assert_eq!(text.matches(from).count(), 1, "{from}");
             text = text.replace(from, to);
