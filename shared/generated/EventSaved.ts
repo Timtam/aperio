@@ -14,7 +14,8 @@ export type EventSaved = {
  */
 notice: boolean, 
 /**
- * It failed, and may stand all the same.
+ * It failed, and may stand all the same. Where saving again would make another one,
+ * it counts as done in part, so that the editor closes.
  */
 may_stand: boolean, 
 /**

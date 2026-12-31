@@ -509,6 +509,40 @@ async fn a_save_that_failed_says_whether_it_may_stand() {
     let (_, saved) = Office::holding(&[], refuses).saved(&new(), &[]).await;
     assert_eq!(saved.outcome.stands, Stands::Nothing);
     assert!(!saved.may_stand && !saved.notice);
+
+    // One whose answer got lost, and that cannot wait until its calendar was read.
+    let loses = || Provider {
+        lost: &["create"],
+        ..Provider::default()
+    };
+    let by_file = |edited: &mut EditedEvent| {
+        edited.attendees = vec!["ada@example.com".into()];
+        edited.by_file = true;
+    };
+    let mut created = new();
+    by_file(&mut created.edited);
+    let stored = Event {
+        title: "Chor".into(),
+        ..event("ev-1", "cal-a")
+    };
+    let moved = of(&stored, |edited| {
+        by_file(edited);
+        into_b(edited);
+    });
+    for (save, stored) in [(created, vec![]), (moved, vec![stored])] {
+        let office = Office::holding(&stored, loses());
+        office.list(["cal-a", "cal-b"].map(|id| Calendar {
+            invites_by_file: true,
+            ..calendar(id)
+        }));
+        let (words, saved) = office.saved(&save, &[]).await;
+        assert!(
+            words.starts_with("Ob „Chor“ im Kalender angekommen ist, ist unklar, denn die Verb"),
+            "{words}"
+        );
+        assert_eq!(saved.outcome.stands, Stands::Partly);
+        assert!(saved.may_stand && saved.notice);
+    }
 }
 
 /// Cut from the 17th on at a provider that fails so, invited by file: nothing of it can wait
@@ -551,17 +585,14 @@ async fn a_new_part_that_may_stand_beside_the_old_series_is_said() {
         lost: &["create"],
         ..Provider::default()
     };
-    let twice = "ab 17. August 2026 möglicherweise doppelt";
-    let lost = "die Verbindung zum Anbieter ist gescheitert";
-    for (provider, why, stands) in [
-        (made_twice, twice, Stands::Partly),
-        (nobody_knows, lost, Stands::Nothing),
-    ] {
+    let not_deleted = "die neue ließ sich nicht wieder löschen";
+    let unclear = "Ob die neue Serie angelegt wurde, ist unklar";
+    for (provider, why) in [(made_twice, not_deleted), (nobody_knows, unclear)] {
         let (words, saved) = cuts(provider).await;
-        assert!(words.contains(why), "{words}");
-        assert_eq!(saved.outcome.stands, stands);
-        assert!(saved.may_stand);
-        assert_eq!(saved.notice, stands == Stands::Partly);
+        let twice = "ab 17. August 2026 möglicherweise doppelt";
+        assert!(words.contains(twice) && words.contains(why), "{words}");
+        assert_eq!(saved.outcome.stands, Stands::Partly);
+        assert!(saved.may_stand && saved.notice);
         assert_eq!(saved.written, None);
     }
 }

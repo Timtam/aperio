@@ -1964,6 +1964,8 @@
       "seriesShiftRefused": "„{{title}}\" lässt sich als ganze Serie nicht auf das neue Datum oder die neue Uhrzeit verschieben: {{reason}}. Wähle die Wiederholung selbst neu.",
       "thisAndFutureMaybeTwice": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die alte Serie ließ sich nicht kürzen, denn {{detail}}, und die neue ließ sich nicht wieder löschen. Bitte prüfe den Kalender.",
       "thisAndFutureNewMayStand": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die neue Serie ließ sich weder fertigstellen noch wieder löschen, und die alte läuft weiter. Bitte prüfe den Kalender.",
+      "thisAndFutureNewUnclear": "„{{title}}“ steht ab {{date}} möglicherweise doppelt: Ob die neue Serie angelegt wurde, ist unklar, denn {{detail}}. Die alte läuft weiter. Bitte prüfe den Kalender.",
+      "arrivalUnclear": "Ob „{{title}}“ im Kalender angekommen ist, ist unklar, denn {{detail}}. Sieh dort nach, bevor du es noch einmal versuchst.",
       "thisAndFutureUpdatedMaybeTwice": "„{{title}}\" wurde ab diesem Termin geändert. Ob die alte Serie jetzt davor endet, ist aber unklar, denn {{detail}}. Ab {{date}} steht sie möglicherweise doppelt. Bitte prüfen.",
       "seriesLoadFailed": "Die Serie „{{title}}\" konnte nicht geladen werden; es wurde nichts geändert.",
       "seriesLoadFailedOpen": "Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.",

@@ -283,7 +283,7 @@ Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (
 
 - Vor dem Schreiben gibt es höchstens eine Frage. Sie nennt alle Gründe zusammen: was eine Datei betrifft, was beim Kalenderwechsel oder Teilen verloren geht, eine Zeitzone, die der Kalender nicht speichern kann, Erinnerungen, die er nicht kennt (`cal_core::save_question`). Die Frage, ob der Anbieter Termine der Serie verlieren darf, kommt wie beim Ziehen erst nach seiner Absage.
 - Ein fremder oder nur lesbarer Termin wird nicht geprüft. Geschrieben werden seine Erinnerungen und seine Farbe, sonst nichts.
-- Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Dann lässt sich der Editor nur schließen: Noch einmal speichern ergäbe einen zweiten Termin.
+- Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Entstünde beim zweiten Speichern ein zweiter Termin, nennt der Kern das Ergebnis einen Teilerfolg (`Stands::Partly`) mit einem Hinweis zum Nachsehen, und der Editor schließt nach diesem Hinweis.
 - Die Antwort nennt auch, was wo geschrieben wurde, und welche Mails an die Gäste jetzt anstehen (3.43). Steht der Termin auch in anderen Kalendern, gibt die Antwort mit, was dorthin mitgehen kann (3.32).
 - In den Oberflächen bleiben bis Stufe 4 die Prüfungen der Felder und die Fragen zur Zeitzone. Sie laufen vor dem Aufruf.
 
