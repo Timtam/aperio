@@ -129,6 +129,12 @@ pub fn scopes(registration: ClientRegistration) -> String {
     scopes.join(" ")
 }
 
+/// Whether `granted`, the `scope` Google names beside a token, is Drive's alone. That is what the
+/// retired Drive adapter asked for, whose accounts this one adopts.
+pub(crate) fn is_drive_alone(granted: &str) -> bool {
+    granted.trim() == SCOPE_DRIVE_FILE
+}
+
 /// Bundle of tokens we get back from Google's `/token` endpoint plus
 /// the moment we expect the access token to expire. Everything except
 /// `access_token` is optional because Google only returns
@@ -141,6 +147,19 @@ pub struct TokenSet {
     pub refresh_token: Option<String>,
     pub expires_at: DateTime<Utc>,
     pub scope: Option<String>,
+}
+
+impl TokenSet {
+    /// What an account is opened with: the refresh token alone. An access token lasts an hour
+    /// and stays on the device it was given to, so the first request gets one.
+    pub fn from_refresh(refresh_token: String) -> Self {
+        Self {
+            access_token: String::new(),
+            refresh_token: Some(refresh_token),
+            expires_at: DateTime::UNIX_EPOCH,
+            scope: None,
+        }
+    }
 }
 
 /// The host-drivable **authorize** phase: build the consent URL + the PKCE

@@ -16,15 +16,15 @@ fn register() -> PluginManager {
     manager
 }
 
-fn open_one(manager: &PluginManager, access: &str) -> Arc<plugin_sdk::plugin_core::LoadedInstance> {
+fn open_one(
+    manager: &PluginManager,
+    refresh: &str,
+) -> Arc<plugin_sdk::plugin_core::LoadedInstance> {
     let loaded = manager.get("com.aperio.cal-adapter-google").unwrap();
     let cfg = serde_json::json!({
         "client_id": "test-client",
         "client_secret": "test-secret",
-        "access_token": access,
-        "refresh_token": "1//test-refresh",
-        "expires_at": "2099-01-01T00:00:00Z",
-        "scope": null,
+        "refresh_token": refresh,
     });
     manager
         .open_instance(loaded, &cfg.to_string())
@@ -34,7 +34,7 @@ fn open_one(manager: &PluginManager, access: &str) -> Arc<plugin_sdk::plugin_cor
 #[test]
 fn google_plugin_exposes_all_three_surfaces() {
     let manager = register();
-    let inst = open_one(&manager, "ya29.first");
+    let inst = open_one(&manager, "1//first");
     let calendars = FfiCalendarAdapter::new(inst.clone()).expect("calendar slot present");
     let tasks = FfiTasksAdapter::new(inst.clone()).expect("tasks slot present");
     // What it leaves empty is not asked (stage 4-4).
@@ -49,7 +49,7 @@ fn google_plugin_exposes_all_three_surfaces() {
 #[test]
 fn multiple_google_accounts_get_distinct_handles() {
     let manager = register();
-    let work = open_one(&manager, "ya29.work");
-    let private = open_one(&manager, "ya29.private");
+    let work = open_one(&manager, "1//work");
+    let private = open_one(&manager, "1//private");
     assert_ne!(work.handle() as usize, private.handle() as usize);
 }

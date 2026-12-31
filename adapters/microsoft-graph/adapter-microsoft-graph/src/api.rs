@@ -2,7 +2,8 @@
 //! — `ApiState` carries the access token, the token endpoint URL,
 //! the API base URL, and the client_id. `send_with_refresh` wraps
 //! every request with a 401 → refresh-token-grant → retry-once
-//! dance so callers don't have to think about expiry.
+//! dance so callers don't have to think about expiry. The first
+//! request of all gets its access token the same way.
 
 use std::sync::Arc;
 
@@ -183,12 +184,11 @@ impl ApiState {
                 None => request,
             }
         };
-        let access = self.tokens.lock().await.access_token.clone();
+        let access = self.access().await?;
         let mut response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.refresh_access_token().await?;
-            let fresh = self.tokens.lock().await.access_token.clone();
-            response = build(&fresh).send().await?;
+            response = build(&self.access().await?).send().await?;
         }
         let status = response.status().as_u16();
         // A header that names no wait still ahead is none: the run then backs
@@ -272,14 +272,22 @@ impl ApiState {
     where
         F: Fn(&str) -> reqwest::RequestBuilder,
     {
-        let access = self.tokens.lock().await.access_token.clone();
+        let access = self.access().await?;
         let response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.refresh_access_token().await?;
-            let new_access = self.tokens.lock().await.access_token.clone();
-            return Ok(build(&new_access).send().await?);
+            return Ok(build(&self.access().await?).send().await?);
         }
         Ok(response)
+    }
+
+    /// The access token a request is sent with. An account is opened without one
+    /// ([`TokenSet::from_refresh`]), so the first request gets it.
+    async fn access(&self) -> GraphResult<String> {
+        if self.tokens.lock().await.access_token.is_empty() {
+            self.refresh_access_token().await?;
+        }
+        Ok(self.tokens.lock().await.access_token.clone())
     }
 
     async fn refresh_access_token(&self) -> GraphResult<()> {
@@ -310,7 +318,8 @@ impl ApiState {
 }
 
 /// Why the sign-in was not renewed, as the answer of the request that needed
-/// it: Graph had answered that request 401, so it was not carried out.
+/// it: Graph had answered that request 401 or was never sent it, so it was not
+/// carried out.
 ///
 /// A token endpoint that answered 400 or 401 — a revoked or expired grant
 /// (`invalid_grant`), a client it does not know — or 403 refused the sign-in:
@@ -943,6 +952,34 @@ mod tests {
             token_url: format!("{server_url}/token"),
             api_base: server_url.to_string(),
         }
+    }
+
+    /// An account that came from another device brings its refresh token alone, and is opened no
+    /// differently on the first.
+    #[tokio::test]
+    async fn an_account_with_its_refresh_token_alone_gets_an_access_token_first() {
+        let mut server = mockito::Server::new_async().await;
+        let refresh = server
+            .mock("POST", "/token")
+            .match_body(mockito::Matcher::Regex("refresh_token=lasts".into()))
+            .with_body(r#"{"access_token":"first-token","expires_in":3600}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let list = server
+            .mock("GET", mockito::Matcher::Regex("^/me/calendars".into()))
+            .match_header("authorization", "Bearer first-token")
+            .with_body(r#"{"value":[]}"#)
+            .expect(2)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        *state.tokens.lock().await = TokenSet::from_refresh("lasts".into());
+        for _ in 0..2 {
+            assert!(list_calendars(&state).await.unwrap().is_empty());
+        }
+        refresh.assert_async().await;
+        list.assert_async().await;
     }
 
     #[tokio::test]

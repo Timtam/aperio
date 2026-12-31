@@ -365,6 +365,12 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
+    /// Todoist deletes the tasks of a section with it, and the question before says so.
+    #[test]
+    fn a_section_takes_its_tasks_along() {
+        assert!(manifest().tasks.deletes_tasks_with_section);
+    }
+
     #[test]
     fn the_token_is_routed_away_from_the_account_row() {
         use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};

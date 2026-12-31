@@ -35,14 +35,15 @@ fn refused(check: impl FnOnce()) -> String {
     }
 }
 
-/// `check` on the tiny adapter, once `from` in one of its files reads `to`.
+/// A copy of the tiny adapter in which each `(file, from, to)` is done, with its manifest and the
+/// folder of its plugin. The copy goes with what is returned first.
 #[track_caller]
-fn caught(check: fn(&PluginManifest, &str), file: &str, (from, to): (&str, &str), expected: &str) {
+fn changed(changes: &[(&str, &str, &str)]) -> (tempfile::TempDir, PluginManifest, String) {
     let there = tempfile::tempdir().unwrap();
     for name in [ADAPTER, CARGO, PLUGIN, SAYS] {
         let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
         let mut text = std::fs::read_to_string(ours.join(name)).unwrap();
-        if name == file {
+        for (_, from, to) in changes.iter().filter(|(file, ..)| *file == name) {
             assert_eq!(text.matches(from).count(), 1, "{from}");
             text = text.replace(from, to);
         }
@@ -53,7 +54,15 @@ fn caught(check: fn(&PluginManifest, &str), file: &str, (from, to): (&str, &str)
     let folder = there.path().join("tiny-plugin");
     let manifest = std::fs::read(folder.join("plugin.json")).unwrap();
     let manifest = PluginManifest::from_bytes(&manifest).unwrap();
-    let said = refused(|| check(&manifest, folder.to_str().unwrap()));
+    let folder = folder.to_str().unwrap().to_string();
+    (there, manifest, folder)
+}
+
+/// `check` on the tiny adapter, once `from` in one of its files reads `to`.
+#[track_caller]
+fn caught(check: fn(&PluginManifest, &str), file: &str, (from, to): (&str, &str), expected: &str) {
+    let (_there, manifest, folder) = changed(&[(file, from, to)]);
+    let said = refused(|| check(&manifest, &folder));
     assert!(said.contains(expected), "{said}");
 }
 
@@ -82,6 +91,20 @@ fn a_form_that_asks_for_something_else_is_caught() {
     caught(PLUGIN, unasked, "cannot do without [\"team\"]");
 }
 
+/// An account opens on the user's other devices too, with what goes there.
+#[test]
+fn what_stays_on_one_device_cannot_be_what_an_account_needs() {
+    let caught = |change, expected| caught(asks_for_what_it_reads, SAYS, change, expected);
+    let field = "\"label_key\": \"account.server\",";
+    let here = format!("{field} \"device_local\": true,");
+    caught((field, &here), "cannot do without [\"server\"]");
+
+    let account = "\"account\": {";
+    let oauth = "{ \"client_id_field\": \"server\", \"access_token_field\": \"token\" }";
+    let signs_in = format!("{account} \"oauth\": {oauth},");
+    caught((account, &signs_in), "cannot do without [\"token\"]");
+}
+
 /// A key this cannot read is no key that is fine.
 #[test]
 fn what_serde_is_told_otherwise_is_caught() {
@@ -103,6 +126,34 @@ fn what_serde_is_told_otherwise_is_caught() {
         ("struct InitConfig", "struct Config"),
         "no `struct InitConfig`",
     );
+}
+
+/// A key of Rust's own words is read as serde reads it, and an account that asks for nothing
+/// needs no `InitConfig`.
+#[test]
+fn what_is_right_in_another_way_passes() {
+    let raw = [
+        (PLUGIN, "    server: String,", "    r#type: String,"),
+        (SAYS, "\"key\": \"server\"", "\"key\": \"type\""),
+        (
+            SAYS,
+            "{ \"server\": \"server\" },",
+            "{ \"server\": \"type\" },",
+        ),
+        (
+            SAYS,
+            "{ \"server\": \"server\" }\n",
+            "{ \"type\": \"server\" }\n",
+        ),
+    ];
+    let (_there, manifest, folder) = changed(&raw);
+    asks_for_what_it_reads(&manifest, &folder);
+
+    let (_there, mut manifest, folder) =
+        changed(&[(PLUGIN, "struct InitConfig", "struct Another")]);
+    let nothing = serde_json::from_value(json!({ "fields": [] })).unwrap();
+    manifest.account = Some(nothing);
+    asks_for_what_it_reads(&manifest, &folder);
 }
 
 #[test]
@@ -153,6 +204,16 @@ fn a_text_somebody_would_miss_is_caught() {
         ADAPTER,
         (list, "named()"),
         "write each `name_key` out",
+    );
+
+    // Nor one that is given later on.
+    let made = "        Ok(vec![ContactList {";
+    let later = format!("        list.name_key = Some(\"list.none\".into());\n{made}");
+    caught(
+        names_what_it_lists,
+        ADAPTER,
+        (made, &later),
+        "list.none in de",
     );
 
     // Nor is one that stands where nobody can read it.

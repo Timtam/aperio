@@ -7,27 +7,24 @@
 //! {
 //!   "client_id": "…",
 //!   "client_secret": "…",
-//!   "access_token": "ya29.…",
 //!   "refresh_token": "1//…",
-//!   "expires_at": "2030-01-01T00:00:00Z",
-//!   "scope": null
+//!   "folder_name": "Aperio"
 //! }
 //! ```
 //!
 //! Google's OAuth dance happens host-side via
-//! `GoogleAdapter::authenticate_interactive` — the resulting
-//! [`TokenSet`] (plus the Cloud Console client id / secret) is
-//! threaded into the plugin via `config_json`. ABI v2 supports
-//! N independent Google accounts per loaded library.
+//! `GoogleAdapter::authenticate_interactive` — its refresh token (plus the
+//! Cloud Console client id / secret) is threaded into the plugin via
+//! `config_json`. ABI v2 supports N independent Google accounts per loaded
+//! library.
 //!
-//! Of those keys the user types exactly two — `client_id` and `client_secret`,
-//! the only ones `plugin.json` declares as form fields. The three token keys
-//! are filled in by the host after the sign-in: `client_secret` comes back from
-//! the keychain (declared in the `oauth_client_secret` slot, so it never
-//! reaches the account row, which syncs unencrypted whenever end-to-end
-//! encryption is off), and `access_token` / `refresh_token` come from the slots
-//! the manifest's `oauth` block names. `expires_at` and `scope` are optional —
-//! see `assume_expired`.
+//! The user types `client_id`, `client_secret` and, for an account that holds
+//! the dataset, `folder_name`. `client_secret` comes back from the keychain
+//! (declared in the `oauth_client_secret` slot, so it never reaches the account
+//! row, which syncs unencrypted whenever end-to-end encryption is off), and
+//! `refresh_token` from the slot the manifest's `oauth` block names. Access
+//! tokens are not asked for: one lasts an hour and never leaves the device it
+//! was given to, so the adapter gets its own with the first request.
 
 /// This plugin's manifest, embedded from the crate's own directory.
 ///
@@ -65,50 +62,12 @@ use serde::Deserialize;
 /// families of vtable whose adapters are separate structs. So the instance is
 /// the pair, and each FFI shim projects into the half it belongs to.
 ///
-/// Both halves are optional, and which one is present is decided by what the
-/// host handed over rather than by a flag:
-///
-/// - `cal` needs an access token. An account created as a Drive SYNC TARGET
-///   never had one — the old `googledrive` schema had no such field — so its
-///   calendar side cannot be built, and saying so is better than building an
-///   adapter that 403s on every call.
-/// - `drive` needs a refresh token, which is what mints Drive's own access
-///   tokens. An account whose grant has lapsed has none, and then there is
-///   nothing to sync through either.
-///
-/// Neither absence is an error at open time. A calendars-only Google account is
-/// perfectly usable, and so is a Drive-only one; the refusal comes when
-/// something actually asks the missing half to do work, and it names the repair.
+/// Both work from the account's refresh token, each with access tokens of its
+/// own. An account the retired Drive adapter signed in for Drive alone has the
+/// calendar half too, which then says that it wants to be reconnected.
 pub struct GoogleAccount {
-    cal: Option<GoogleAdapter>,
-    drive: Option<DriveSyncAdapter>,
-}
-
-/// The calendar/tasks/contacts half, or the refusal that says how to get it.
-///
-/// A `googledrive` row adopted by this plugin reaches here: it is a real Google
-/// account, it just signed in for Drive alone. Re-connecting it runs the
-/// current consent, which asks for both, so the repair is the ordinary one the
-/// accounts screen already offers for an OAuth account.
-fn cal_half(account: &GoogleAccount) -> Result<&GoogleAdapter, plugin_sdk::cal_core::error::Error> {
-    account.cal.as_ref().ok_or_else(|| {
-        plugin_sdk::cal_core::error::Error::authentication(
-            "this account was connected for Drive storage only; reconnect it to use its \
-             calendars, tasks and contacts",
-        )
-    })
-}
-
-/// The Drive half, or the refusal that says why it is missing.
-fn drive_half(
-    account: &GoogleAccount,
-) -> Result<&DriveSyncAdapter, plugin_sdk::sync_core::SyncError> {
-    account.drive.as_ref().ok_or_else(|| {
-        plugin_sdk::sync_core::SyncError::Auth(
-            "this Google account holds no refresh token, so it cannot reach Drive; reconnect it"
-                .to_string(),
-        )
-    })
+    cal: GoogleAdapter,
+    drive: DriveSyncAdapter,
 }
 
 // The dispatch helpers, by hand rather than through `cal_dispatch_helpers!` /
@@ -130,7 +89,7 @@ where
     Fut: std::future::Future<Output = plugin_sdk::cal_core::error::Result<T>>,
 {
     plugin_sdk::cal_dispatch::<GoogleAccount, T, _, _>(handle, move |acct| async move {
-        call(cal_half(acct)?).await
+        call(&acct.cal).await
     })
 }
 
@@ -140,7 +99,7 @@ where
     Fut: std::future::Future<Output = plugin_sdk::cal_core::error::Result<()>>,
 {
     plugin_sdk::cal_dispatch_unit::<GoogleAccount, _, _>(handle, move |acct| async move {
-        call(cal_half(acct)?).await
+        call(&acct.cal).await
     })
 }
 
@@ -151,7 +110,7 @@ where
     Fut: std::future::Future<Output = plugin_sdk::sync_core::SyncResult<T>>,
 {
     plugin_sdk::sync_dispatch::<GoogleAccount, T, _, _>(handle, move |acct| async move {
-        call(drive_half(acct)?).await
+        call(&acct.drive).await
     })
 }
 
@@ -161,7 +120,7 @@ where
     Fut: std::future::Future<Output = plugin_sdk::sync_core::SyncResult<()>>,
 {
     plugin_sdk::sync_dispatch_unit::<GoogleAccount, _, _>(handle, move |acct| async move {
-        call(drive_half(acct)?).await
+        call(&acct.drive).await
     })
 }
 
@@ -169,28 +128,13 @@ where
 struct InitConfig {
     client_id: String,
     client_secret: String,
-    access_token: String,
-    #[serde(default)]
-    refresh_token: Option<String>,
-    /// Absent means "assume stale". The schema-driven host merges the two
-    /// tokens by keychain slot and has nowhere to say when one expires, so
-    /// demanding this key would make a correctly declared account fail to open.
-    /// The API client refreshes lazily on a 401 either way, so the persisted
-    /// access token never has to be fresh across a restart.
-    #[serde(default = "assume_expired")]
-    expires_at: DateTime<Utc>,
-    #[serde(default)]
-    scope: Option<String>,
+    refresh_token: String,
     /// The folder under My Drive that holds the dataset when this account is
     /// used as the sync target. Absent or blank means `Aperio`, which is also
     /// what a row written by the retired `googledrive` adapter carries when the
     /// user never changed it.
     #[serde(default)]
     folder_name: String,
-}
-
-fn assume_expired() -> DateTime<Utc> {
-    DateTime::UNIX_EPOCH
 }
 
 /// # Safety
@@ -202,48 +146,21 @@ pub unsafe extern "C" fn plugin_open_instance(config_json: *const c_char) -> Ope
         if cfg.client_id.trim().is_empty() || cfg.client_secret.trim().is_empty() {
             return Err("client_id and client_secret must not be empty".to_string());
         }
-        // Neither token is demanded here. Which halves this account can serve
-        // is READ OFF what arrived, because the answer differs per account and
-        // refusing to open at all would take a working half down with the
-        // missing one. See [`GoogleAccount`].
-        if cfg.access_token.trim().is_empty()
-            && cfg
-                .refresh_token
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty()
-        {
-            return Err(
-                "this account carries neither an access token nor a refresh token".to_string(),
-            );
+        let refresh = cfg.refresh_token.trim();
+        if refresh.is_empty() {
+            return Err("this account carries no refresh token".to_string());
         }
-        let drive = match cfg.refresh_token.as_deref().map(str::trim) {
-            Some(refresh) if !refresh.is_empty() => Some(
-                DriveSyncAdapter::new(
-                    GoogleDriveAccountConfig {
-                        client_id: cfg.client_id.clone(),
-                        client_secret: cfg.client_secret.clone(),
-                        folder_name: cfg.folder_name.clone(),
-                    },
-                    refresh,
-                )
-                .map_err(|e| format!("Drive adapter ctor failed: {e:?}"))?,
-            ),
-            _ => None,
-        };
-        let cal = (!cfg.access_token.trim().is_empty()).then(|| {
-            GoogleAdapter::new(
-                cfg.client_id,
-                cfg.client_secret,
-                TokenSet {
-                    access_token: cfg.access_token,
-                    refresh_token: cfg.refresh_token,
-                    expires_at: cfg.expires_at,
-                    scope: cfg.scope,
-                },
-            )
-        });
+        let drive = DriveSyncAdapter::new(
+            GoogleDriveAccountConfig {
+                client_id: cfg.client_id.clone(),
+                client_secret: cfg.client_secret.clone(),
+                folder_name: cfg.folder_name,
+            },
+            refresh,
+        )
+        .map_err(|e| format!("Drive adapter ctor failed: {e:?}"))?;
+        let tokens = TokenSet::from_refresh(refresh.to_string());
+        let cal = GoogleAdapter::new(cfg.client_id, cfg.client_secret, tokens);
         Ok(GoogleAccount { cal, drive })
     })
 }
@@ -954,7 +871,8 @@ unsafe extern "C" fn ffi_fetch_sound_asset(
         let account: &'static GoogleAccount =
             unsafe { std::mem::transmute::<&GoogleAccount, &'static GoogleAccount>(inst.plugin()) };
         let outcome = inst.runtime().block_on(async move {
-            drive_half(account)?
+            account
+                .drive
                 .fetch_sound_asset(&args.hash, &args.extension)
                 .await
         });
@@ -1293,8 +1211,8 @@ mod tests {
 
     #[test]
     fn only_what_the_user_can_type_is_asked_for() {
-        // The four token keys `InitConfig` also reads are filled by the host
-        // after the sign-in dance. Declaring one as a form field would put an
+        // The refresh token `InitConfig` also reads is filled in by the host
+        // after the sign-in dance. Declaring it as a form field would put an
         // empty box on the connect form for something nobody can type.
         //
         // `folder_name` IS typeable and therefore does appear — it is optional
@@ -1344,13 +1262,33 @@ mod tests {
     }
 
     #[test]
-    fn an_access_token_is_requested_because_the_adapter_is_handed_one() {
-        // Unlike Webex, this adapter does not mint a token on first use — its
-        // `TokenSet` is built at open time and `access_token` must be there.
+    fn no_access_token_is_requested() {
+        // It never leaves the device it was given to. An account that needed one
+        // to open would not open on any other.
         let oauth = manifest().account.unwrap().oauth.unwrap();
-        assert_eq!(oauth.access_token_field.as_deref(), Some("access_token"));
+        assert_eq!(oauth.access_token_field, None);
         assert_eq!(oauth.refresh_token_field.as_deref(), Some("refresh_token"));
         assert_eq!(oauth.builtin_provider.as_deref(), Some("google"));
+    }
+
+    /// Google Tasks keeps one date, without a time: the app asks before a time is dropped, and
+    /// shows a deadline that waits as Google will give it back.
+    #[test]
+    fn a_task_has_one_date_and_no_time() {
+        let tasks = manifest().tasks;
+        assert!(tasks.one_task_date);
+        assert!(!tasks.task_time_of_day);
+    }
+
+    /// The folder in Drive says where the dataset lies, not whose account it is: with another
+    /// one it is the same account. And who gets the contacts is named, with a link.
+    #[test]
+    fn the_folder_is_not_the_account_and_google_is_named_with_its_policy() {
+        let schema = manifest().account.unwrap();
+        assert!(schema.field("folder_name").unwrap().sync_only);
+        let policy = schema.privacy_policy.expect("a policy");
+        assert_eq!(policy.provider, "Google");
+        assert_eq!(policy.url, "https://policies.google.com/privacy");
     }
 
     #[test]
@@ -1358,19 +1296,5 @@ mod tests {
         // This plugin exports nothing onto the host channel — it never reports
         // a rotated credential back — so it has no use for the authority.
         assert!(!manifest().account.unwrap().host_channel);
-    }
-
-    #[test]
-    fn an_init_config_without_an_expiry_still_opens() {
-        // What the schema-driven host sends: the two client values plus the
-        // tokens it merges by keychain slot, and nothing to say when the access
-        // token dies. Requiring `expires_at` would reject exactly that.
-        let cfg: super::InitConfig = serde_json::from_str(
-            r#"{"client_id":"id","client_secret":"s","access_token":"ya29.x",
-                "refresh_token":"1//r"}"#,
-        )
-        .expect("the host's declared merge is a valid init config");
-        assert_eq!(cfg.expires_at, super::assume_expired());
-        assert!(cfg.scope.is_none());
     }
 }

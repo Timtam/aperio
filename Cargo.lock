@@ -333,7 +333,6 @@ version = "0.3.0"
 dependencies = [
  "adapter-checks",
  "adapter-microsoft-graph",
- "chrono",
  "plugin-sdk",
  "serde",
  "serde_json",

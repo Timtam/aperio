@@ -6,18 +6,15 @@
 //! {
 //!   "client_id": "…",
 //!   "authority": "common",
-//!   "access_token": "eyJ…",
-//!   "refresh_token": "M.C5…",
-//!   "expires_at": "2030-01-01T00:00:00Z",
-//!   "scope": null
+//!   "refresh_token": "M.C5…"
 //! }
 //! ```
 //!
 //! `client_id` and `authority` are the two things the user is asked for; they
-//! come from the account row. The tokens come from the keychain, merged in at
-//! open time under the keys `plugin.json`'s `account.oauth` block names.
-//! `expires_at` and `scope` are neither — no host path has anything to say
-//! about them, so both are optional here.
+//! come from the account row. The refresh token comes from the keychain, merged
+//! in at open time under the key `plugin.json`'s `account.oauth` block names.
+//! Access tokens are not asked for: one lasts an hour and never leaves the
+//! device it was given to, so the adapter gets its own with the first request.
 
 /// This plugin's manifest, embedded from the crate's own directory.
 ///
@@ -30,7 +27,6 @@ pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "
 use std::os::raw::{c_char, c_void};
 
 use adapter_microsoft_graph::{MicrosoftGraphAdapter, TokenSet, DEFAULT_AUTHORITY};
-use chrono::{DateTime, Utc};
 use plugin_sdk::cal_core::types::{AttendeeStatus, ContactPhoto, DateRange, NewContact, NewEvent};
 use plugin_sdk::cal_core::{CalendarFeature, ContactsFeature, ItemRef};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
@@ -45,30 +41,12 @@ fn default_authority() -> String {
     DEFAULT_AUTHORITY.to_string()
 }
 
-/// When the host hands over no expiry.
-///
-/// The schema-driven open path merges the token slots the `account.oauth`
-/// block names — a refresh token and an access token — and there is no slot to
-/// name an expiry with, so the value has to come from here. The epoch is
-/// harmless: the API client refreshes on a 401 rather than on a
-/// clock, so an expiry in the past costs one extra round trip on the first call
-/// after a restart and nothing else.
-fn already_expired() -> DateTime<Utc> {
-    DateTime::UNIX_EPOCH
-}
-
 #[derive(Debug, Deserialize)]
 struct InitConfig {
     client_id: String,
     #[serde(default = "default_authority")]
     authority: String,
-    access_token: String,
-    #[serde(default)]
-    refresh_token: Option<String>,
-    #[serde(default = "already_expired")]
-    expires_at: DateTime<Utc>,
-    #[serde(default)]
-    scope: Option<String>,
+    refresh_token: String,
 }
 
 /// # Safety
@@ -77,15 +55,11 @@ pub unsafe extern "C" fn plugin_open_instance(config_json: *const c_char) -> Ope
     open_instance_with(config_json, |json| {
         let cfg: InitConfig =
             serde_json::from_str(json).map_err(|e| format!("malformed init config: {e}"))?;
-        if cfg.client_id.trim().is_empty() || cfg.access_token.trim().is_empty() {
-            return Err("client_id and access_token must not be empty".to_string());
+        let refresh = cfg.refresh_token.trim();
+        if cfg.client_id.trim().is_empty() || refresh.is_empty() {
+            return Err("client_id and refresh_token must not be empty".to_string());
         }
-        let tokens = TokenSet {
-            access_token: cfg.access_token,
-            refresh_token: cfg.refresh_token,
-            expires_at: cfg.expires_at,
-            scope: cfg.scope,
-        };
+        let tokens = TokenSet::from_refresh(refresh.to_string());
         Ok(MicrosoftGraphAdapter::new(
             cfg.client_id,
             cfg.authority,
@@ -740,15 +714,13 @@ mod tests {
     #[test]
     fn the_config_the_host_merges_is_one_the_plugin_can_open() {
         // What `account_setup::init_config` produces: the row's non-secret
-        // fields under their own keys, plus the two tokens under the keys the
-        // OAuth block named. Nothing supplies an expiry or a scope, which is
-        // the whole reason both are optional.
+        // fields under their own keys, plus the refresh token under the key the
+        // OAuth block named.
         let schema = manifest().account.unwrap();
         let merged = serde_json::json!({
             "client_id": "12345678-1234-1234-1234-123456789abc",
             "authority": "organizations",
             "refresh_token": "M.C5.test",
-            "access_token": "eyJ.test",
         });
         for field in &schema.fields {
             assert!(
@@ -761,8 +733,9 @@ mod tests {
             serde_json::from_str(&merged.to_string()).expect("the merged config deserialises");
         assert_eq!(cfg.client_id, "12345678-1234-1234-1234-123456789abc");
         assert_eq!(cfg.authority, "organizations");
-        assert_eq!(cfg.refresh_token.as_deref(), Some("M.C5.test"));
-        assert_eq!(cfg.expires_at, DateTime::UNIX_EPOCH);
-        assert_eq!(cfg.scope, None);
+        assert_eq!(cfg.refresh_token, "M.C5.test");
+        // An access token never leaves the device it was given to: an account that
+        // needed one to open would not open on any other.
+        assert_eq!(schema.oauth.unwrap().access_token_field, None);
     }
 }

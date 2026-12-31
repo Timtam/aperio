@@ -272,7 +272,8 @@ async fn an_account_that_cannot_be_kept_leaves_nothing() {
 }
 
 /// Every credential that lasts goes to the other devices, the client secret as well: without
-/// it their refresh token is worth nothing. The access token does not.
+/// it their refresh token is worth nothing. An access token is not even kept where the plugin
+/// asks for none.
 #[tokio::test]
 async fn a_sign_in_offers_every_credential_that_lasts() {
     let device = Device::new();
@@ -280,7 +281,7 @@ async fn a_sign_in_offers_every_credential_that_lasts() {
     let account = device.signs_in("google", tokens).unwrap();
     assert!(device.opened(&account));
     let access = device.holds(&account, SecretSlot::AccessToken);
-    assert_eq!(access.as_deref(), Some("short"));
+    assert_eq!(access, None);
 
     let told = device.told().await;
     let offered: BTreeSet<_> = told

@@ -73,8 +73,7 @@
       "builtin_provider": "google",
       "client_id_field": "client_id",
       "client_secret_field": "client_secret",
-      "refresh_token_field": "refresh_token",
-      "access_token_field": "access_token"
+      "refresh_token_field": "refresh_token"
     }
   },
   "strings": {

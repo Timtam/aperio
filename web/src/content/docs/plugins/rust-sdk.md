@@ -19,7 +19,7 @@ use plugin_sdk::cal_core::{TasksFeature /*, CalendarFeature, … */};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, TasksVtable};
-use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
+use plugin_sdk::{decode_args, guarded_void, open_instance_with, PluginInstance};
 
 use my_adapter::MyAdapter; // your trait impl from the library crate
 
@@ -46,7 +46,9 @@ pub unsafe extern "C" fn plugin_open_instance(
 
 /// # Safety: `handle` must be from `plugin_open_instance`.
 pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
-    PluginInstance::<MyAdapter>::drop_handle(handle);
+    guarded_void("close_instance", || {
+        PluginInstance::<MyAdapter>::drop_handle(handle);
+    })
 }
 ```
 
@@ -83,7 +85,7 @@ unsafe extern "C" fn ffi_create_task(
 ```
 
 `decode_args` does the JSON decode; `dispatch`/`dispatch_unit` run your
-async method on the host's runtime and encode the result (or error).
+async method on your plugin's own runtime and encode the result (or error).
 
 ### 3. Assemble the vtables
 
@@ -155,7 +157,9 @@ There is a test for each of these:
 - Its form asks for what the plugin is opened with: every key is a field of
   the `struct InitConfig` in `src/lib.rs`, and what that cannot do without is
   required. So are the keys Aperio adds itself (`state_dir_field`,
-  `host_channel`), which the plugin has to do without. Of serde's words only
+  `host_channel`), which the plugin has to do without. So does what stays on
+  one device, a `device_local` field or an access token: the account opens on
+  the user's other devices too. Of serde's words only
   `default` and `rename = "…"` at a field can be read; any other is refused.
 - It does what its capabilities promise, and whatever the adapter does beyond
   the defaults has its slot in the vtable.

@@ -57,6 +57,19 @@ pub struct TokenSet {
     pub scope: Option<String>,
 }
 
+impl TokenSet {
+    /// What an account is opened with: the refresh token alone. An access token lasts an hour
+    /// and stays on the device it was given to, so the first request gets one.
+    pub fn from_refresh(refresh_token: String) -> Self {
+        Self {
+            access_token: String::new(),
+            refresh_token: Some(refresh_token),
+            expires_at: DateTime::UNIX_EPOCH,
+            scope: None,
+        }
+    }
+}
+
 pub fn authorize_url(authority: &str) -> String {
     format!("https://login.microsoftonline.com/{authority}/oauth2/v2.0/authorize")
 }

@@ -15,17 +15,17 @@ fn register() -> PluginManager {
     manager
 }
 
-fn open_one(manager: &PluginManager, access: &str) -> Arc<plugin_sdk::plugin_core::LoadedInstance> {
+fn open_one(
+    manager: &PluginManager,
+    refresh: &str,
+) -> Arc<plugin_sdk::plugin_core::LoadedInstance> {
     let loaded = manager
         .get("com.aperio.cal-adapter-microsoft-graph")
         .unwrap();
     let cfg = serde_json::json!({
         "client_id": "test-client",
         "authority": "common",
-        "access_token": access,
-        "refresh_token": "M.C5.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-        "scope": null,
+        "refresh_token": refresh,
     });
     manager
         .open_instance(loaded, &cfg.to_string())
@@ -35,7 +35,7 @@ fn open_one(manager: &PluginManager, access: &str) -> Arc<plugin_sdk::plugin_cor
 #[test]
 fn graph_plugin_exposes_calendars_and_contacts_only() {
     let manager = register();
-    let inst = open_one(&manager, "eyJ.first");
+    let inst = open_one(&manager, "M.C5.first");
     let _cal: Arc<FfiCalendarAdapter> =
         Arc::new(FfiCalendarAdapter::new(inst.clone()).expect("calendar slot present"));
     let _contacts: Arc<FfiContactsAdapter> =
@@ -47,7 +47,7 @@ fn graph_plugin_exposes_calendars_and_contacts_only() {
 #[test]
 fn multiple_outlook_accounts_get_distinct_handles() {
     let manager = register();
-    let work = open_one(&manager, "eyJ.work");
-    let personal = open_one(&manager, "eyJ.personal");
+    let work = open_one(&manager, "M.C5.work");
+    let personal = open_one(&manager, "M.C5.personal");
     assert_ne!(work.handle() as usize, personal.handle() as usize);
 }

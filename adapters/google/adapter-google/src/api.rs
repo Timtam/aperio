@@ -2,9 +2,10 @@
 //!
 //! Wraps the v3 endpoints we need for read access plus the
 //! transparent token-refresh dance: every request runs with the
-//! current access token; on a 401 we use the stored refresh token
-//! to mint a new access token (`grant_type=refresh_token`) and
-//! retry the request once. Refresh failures bubble out as
+//! current access token; before the first request of all, and on a
+//! 401, we use the stored refresh token to mint a new access token
+//! (`grant_type=refresh_token`), and after a 401 the request is
+//! retried once. Refresh failures bubble out as
 //! `GoogleError::Http { status: 401, .. }` so the trait-impl
 //! mapping marks them as `Authentication` — the user is asked to
 //! reconnect the account.
@@ -211,12 +212,11 @@ impl ApiState {
                 None => request,
             }
         };
-        let access = self.tokens.lock().await.access_token.clone();
+        let access = self.access().await?;
         let mut response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.refresh_access_token().await?;
-            let fresh = self.tokens.lock().await.access_token.clone();
-            response = build(&fresh).send().await?;
+            response = build(&self.access().await?).send().await?;
         }
         let status = response.status().as_u16();
         let retry_after = retry_after_of(response.headers());
@@ -251,14 +251,33 @@ impl ApiState {
     where
         F: Fn(&str) -> reqwest::RequestBuilder,
     {
-        let access = self.tokens.lock().await.access_token.clone();
+        let access = self.access().await?;
         let response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.refresh_access_token().await?;
-            let new_access = self.tokens.lock().await.access_token.clone();
-            return Ok(build(&new_access).send().await?);
+            return Ok(build(&self.access().await?).send().await?);
         }
         Ok(response)
+    }
+
+    /// The access token a request is sent with. An account is opened without one
+    /// ([`TokenSet::from_refresh`]), so the first request gets it.
+    async fn access(&self) -> GoogleResult<String> {
+        if self.tokens.lock().await.access_token.is_empty() {
+            self.refresh_access_token().await?;
+        }
+        let tokens = self.tokens.lock().await;
+        if tokens.scope.as_deref().is_some_and(auth::is_drive_alone) {
+            // An account of the retired Drive adapter. Google would answer every request 403,
+            // which says nothing of the way out: signing in again asks for all of it.
+            return Err(GoogleError::Http {
+                status: 401,
+                message: "this account was connected for Drive storage only; reconnect it to use \
+                          its calendars, tasks and contacts"
+                    .into(),
+            });
+        }
+        Ok(tokens.access_token.clone())
     }
 
     /// Run the refresh-token grant and replace the in-memory token
@@ -296,6 +315,7 @@ impl ApiState {
             guard.refresh_token = Some(rt);
         }
         guard.expires_at = fresh.expires_at;
+        guard.scope = fresh.scope.or(guard.scope.take());
         Ok(())
     }
 }
@@ -374,7 +394,8 @@ pub(crate) fn throttled(
 }
 
 /// Why the sign-in was not renewed, as the answer of the request that needed
-/// it: Google had answered that request 401, so it was not carried out.
+/// it: Google had answered that request 401 or was never sent it, so it was not
+/// carried out.
 ///
 /// A token endpoint that answered 400 or 401 — a revoked or expired grant
 /// (`invalid_grant`), a client it does not know — or 403 refused the sign-in:
@@ -2466,6 +2487,69 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GoogleError::Http { status: 410, .. }));
+    }
+
+    /// An account that came from another device brings its refresh token alone, and is opened no
+    /// differently on the first.
+    #[tokio::test]
+    async fn an_account_with_its_refresh_token_alone_gets_an_access_token_first() {
+        let mut server = mockito::Server::new_async().await;
+        let refresh = server
+            .mock("POST", "/token")
+            .match_body(mockito::Matcher::Regex(
+                "refresh_token=lasts.*client_secret=test-secret".into(),
+            ))
+            .with_body(r#"{"access_token":"first-token","expires_in":3600}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let list = server
+            .mock("GET", "/users/me/calendarList")
+            .match_header("authorization", "Bearer first-token")
+            .with_body(r#"{"items":[]}"#)
+            .expect(2)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        *state.tokens.lock().await = TokenSet::from_refresh("lasts".into());
+        for _ in 0..2 {
+            assert!(list_calendars(&state).await.unwrap().is_empty());
+        }
+        refresh.assert_async().await;
+        list.assert_async().await;
+    }
+
+    /// What the retired Drive adapter signed in for opens no calendar, and the account says what
+    /// helps. It asks Google once, not with every request.
+    #[tokio::test]
+    async fn an_account_connected_for_drive_alone_says_so() {
+        let mut server = mockito::Server::new_async().await;
+        let refresh = server
+            .mock("POST", "/token")
+            .with_body(format!(
+                r#"{{"access_token":"t","expires_in":3600,"scope":"{}"}}"#,
+                auth::SCOPE_DRIVE_FILE
+            ))
+            .expect(1)
+            .create_async()
+            .await;
+        let list = server
+            .mock("GET", "/users/me/calendarList")
+            .expect(0)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        *state.tokens.lock().await = TokenSet::from_refresh("lasts".into());
+        for _ in 0..2 {
+            let err = crate::to_core_error(list_calendars(&state).await.unwrap_err());
+            assert!(matches!(err, cal_core::Error::Authentication(_)), "{err:?}");
+            assert!(err.message().contains("Drive storage only"), "{err:?}");
+        }
+        refresh.assert_async().await;
+        list.assert_async().await;
+        assert!(!auth::is_drive_alone(&auth::scopes(
+            auth::ClientRegistration::Builtin
+        )));
     }
 
     #[tokio::test]
