@@ -127,7 +127,9 @@ pub enum RepeatFieldShown {
         text: Message,
     },
     Fields {
-        /// All of the rule, where the fields cannot hold it.
+        /// All of it in words, for a frontend that has the fields elsewhere.
+        text: Message,
+        /// The same with a name, where the fields cannot hold it: they show another rule.
         beyond: Option<LabelledNote>,
         /// Why it does not move with its start.
         note: Option<Sentence>,
@@ -490,8 +492,10 @@ impl Form<'_> {
             }));
         }
         let shown = self.shown_repeat();
+        let text = self.repeat_in_words(&shown);
         RepeatFieldShown::Fields {
-            beyond: self.beyond_fields(&shown),
+            beyond: self.beyond_fields(&shown, text.as_ref()),
+            text: text.unwrap_or_else(|| event_text("recurrence.none").into()),
             note: shown.refused.map(|why| {
                 let said = match self.given.slot().is_some() {
                     true => event_text("recurrence.cannotMove"),
@@ -517,8 +521,8 @@ impl Form<'_> {
         (!is_override(row)).then(none)
     }
 
-    fn beyond_fields(&self, shown: &ShownRepeat) -> Option<LabelledNote> {
-        let text = self.repeat_beyond_fields(shown)?;
+    fn beyond_fields(&self, shown: &ShownRepeat, text: Option<&Message>) -> Option<LabelledNote> {
+        let text = text.filter(|_| !shown.repeat.is_whole())?;
         let is_moved = shown.repeat.rrule != self.held.repeat.rrule || self.held.answered.is_some();
         let label = match self.repeating_row() {
             None => "recurrence.exactLabel",
@@ -527,7 +531,7 @@ impl Form<'_> {
         };
         Some(LabelledNote {
             label: event_text(label),
-            text,
+            text: text.clone(),
         })
     }
 

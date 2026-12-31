@@ -339,12 +339,12 @@ Siehe DESIGN §4.2.
     `DESIGN-core-frontends.md` §4.4).
     - [x] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
       Datenbank, Neustart, Netz.
-    - [ ] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
+    - [x] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
       miteinander, ein erster Bildschirm steht.
-    - [ ] 7-3: Dem Abgleich beitreten, danach Tag und Woche ansehen.
-    - [ ] 7-4: Aufgaben ansehen und abhaken.
+    - [x] 7-3: Dem Abgleich beitreten, danach Tag und Woche ansehen.
+    - [x] 7-4: Aufgaben ansehen und abhaken.
     - [ ] 7-5: Termine und Aufgaben anlegen, bearbeiten und löschen, mit dem
-      vollen Wiederholungs-Editor.
+      vollen Wiederholungs-Editor. Die Aufgaben sind fertig.
     - [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,

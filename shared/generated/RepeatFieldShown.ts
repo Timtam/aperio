@@ -10,7 +10,11 @@ import type { Sentence } from "./Sentence";
  */
 export type RepeatFieldShown = { "is": "unsaid" } | { "is": "to_read", text: Message, } | { "is": "fields", 
 /**
- * All of the rule, where the fields cannot hold it.
+ * All of it in words, for a frontend that has the fields elsewhere.
+ */
+text: Message, 
+/**
+ * The same with a name, where the fields cannot hold it: they show another rule.
  */
 beyond: LabelledNote | null, 
 /**
