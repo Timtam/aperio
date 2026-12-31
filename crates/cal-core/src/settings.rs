@@ -317,6 +317,12 @@ const SPELLED: [(&str, Spelled); 26] = [
     ("locale", |s| word(&s.language)),
 ];
 
+/// The key of every setting.
+#[cfg(any(test, feature = "test-support"))]
+pub fn setting_keys() -> impl Iterator<Item = &'static str> {
+    SPELLED.iter().map(|(key, _)| *key)
+}
+
 /// The one word an enumeration's value is on the wire.
 fn word(value: &impl Serialize) -> String {
     match serde_json::to_value(value) {

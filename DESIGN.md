@@ -4205,6 +4205,7 @@ Nicht alle Einstellungen sind geräteübergreifend sinnvoll. Sie werden in drei 
 | Benutzerdefinierte Sound-Dateien (Audiodaten) | ✅ Sync | ✅ Ja |
 | Standard-Erinnerungszeiten (Termine & Aufgaben getrennt) | ✅ Sync | ✅ Ja |
 | Erledigte Aufgaben anzeigen | ✅ Sync | ✅ Ja |
+| Zeitschritte; ausgeblendete Kalender und Listen als Ziele | ✅ Sync | ✅ Ja |
 | **Nie synchronisiert (immer gerätespezifisch)** | | |
 | Fenstergröße & -position | ❌ Lokal | ❌ Nein |
 | Systemintegration (.ics, webcal://) | ❌ Lokal | ❌ Nein |
@@ -4216,6 +4217,8 @@ Nicht alle Einstellungen sind geräteübergreifend sinnvoll. Sie werden in drei 
 | Sync-Adapter-Auswahl (welcher Adapter aktiv) | Standard: ✅ Sync | ✅ Ja |
 | Tastaturkürzel-Belegung | Standard: ✅ Sync (via `shortcut.*`-Ereignisse) | ✅ Ja |
 | Snooze-Optionen | Standard: ✅ Sync | ✅ Ja |
+
+Was `cal_core::settings` als Einstellung führt, ist auf allen Geräten gleich. Ein Test in `host-core` hält fest, dass jeder dieser Schlüssel in der Whitelist steht.
 
 Bevorzugte Ansicht und Snooze-Optionen gibt es als Einstellung noch nicht. Ihre Schlüssel (`view.preferred`, `snooze.options`) kommen erst in die Whitelist (`crates/sync-engine/src/whitelist.rs`), wenn es die Einstellung gibt. Die Darstellung Hell / Dunkel / System gibt es, sie bleibt aber bewusst auf dem Gerät (ein helles Büro und ein OLED-Laptop wollen Verschiedenes), also kommt `appearance.*` nicht in die Whitelist. Die Aufräumrunde 2026-12 hat die vorab eingetragenen Schlüssel entfernt.
 
