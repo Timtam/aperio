@@ -535,6 +535,10 @@ Entschieden:
 - **Das Programm beschreibt jeden Bildschirm ganz**, die Oberfläche zeichnet ihn nur und schickt zurück, was getippt wurde. So lässt sich dieselbe App am Rechner in einem Terminal bedienen, auch mit Screenreader, und jeder Bildschirm ohne Tablet prüfen.
 - **Zeitzone:** Das Tablet läuft auf UTC und kennt keine andere. Aperio fragt beim ersten Start danach, merkt sich die Antwort und läuft auf dieser Uhr (`TZ`). `ical_mapping::zone_definitions::device_zone` ist die eine Stelle im Kern, die nach der Zone des Geräts fragt, und richtet sich danach.
 - **Geblättert wird in Seiten**, weil Rollen auf dieser Anzeige schmiert. Keine Zeile steht auf zwei Seiten.
+- **Formulare:** Termin und Aufgabe haben je eine Seite mit allen Feldern. Was nicht getippt wird (Tag, Uhrzeit, Zeitzone, Gäste, Wiederholung, Farbe), hat dort eine Zeile und dahinter eine eigene Seite. Ein neuer Termin lässt sich zur Aufgabe machen und zurück. Die Regeln dazu kommen aus `cal_core::event_form` und `cal_core::task_form`.
+- **Fragen** des Kerns stehen auf einer eigenen Seite. Solange eine offen ist, zählt nur ein Tipp, der sie beantwortet: Die Anzeige ist langsam, und wer davor noch einmal tippt, meint die Seite von vorher.
+- **Mails an die Gäste** kann das Tablet nicht anbieten. Wo der Kern eine nennt, sagt es, dass du ihnen selbst Bescheid geben musst.
+- **Installiert** wird eine tar-Datei, die jede Veröffentlichung in `aperio-cal/remarkable` mitbringt. Zwei Befehle bringen sie auf das Tablet.
 
 Grenze: AppLoad 0.6.0 läuft auf den Systemversionen 3.28 und 3.29. Mit jeder neuen muss es erst nachziehen, darum bleiben automatische Updates auf dem Tablet aus. Tonis Gerät hat 3.29.1.
 
