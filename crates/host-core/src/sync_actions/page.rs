@@ -3,18 +3,18 @@
 
 use cal_core::message::{words, Message, Sentence};
 use chrono::{DateTime, Utc};
+use plugin_core::PluginManager;
 use serde::Serialize;
 
 use super::{moment, refusal_said, said, short_id, SyncActions};
 use crate::account_actions::AccountActions;
 use crate::account_host::{AccountError, AccountRow};
-use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::all_adapter_kinds;
 use crate::device_names::local_device_name;
 use crate::event_log::DeviceSummary;
 use crate::sync_log::{SyncLogEntry, SyncLogRepo, SyncLogResult, SyncTrigger, MAX_LOG_ROWS};
 use crate::sync_standing::SyncStanding;
-use crate::sync_target::{self, Refusal};
+use crate::sync_target::{LoadedPlugins, Refusal, SyncPlugins};
 
 /// Where this device syncs, and where it could.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -69,6 +69,48 @@ pub struct SyncPlaceButton {
     pub busy_label: Message,
 }
 
+/// Where a device that starts can put the dataset, or take over the one that is there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct NewSyncPlaces {
+    /// The kinds a form is enough for, in the order of the accounts one can add.
+    pub kinds: Vec<NewSyncPlace>,
+    /// How the others are reached, which need an account signed in to first.
+    pub others: Option<Message>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct NewSyncPlace {
+    pub adapter_kind: String,
+    /// As its adapter calls it.
+    pub name: String,
+}
+
+/// The places of [`NewSyncPlaces`], named in `lang`.
+pub fn new_sync_places(plugins: &PluginManager, lang: &str) -> NewSyncPlaces {
+    let all = all_adapter_kinds(plugins, lang).into_iter();
+    // The folder of this device is offered to nobody who adds an account: it has one.
+    let can = all.filter(|kind| kind.can_sync && (kind.offered || kind.implicit));
+    let (kinds, others): (Vec<_>, Vec<_>) = can.partition(|kind| {
+        let manifest = LoadedPlugins(plugins).manifest(&kind.kind);
+        manifest.is_some_and(|it| it.takes_new_place(&kind.kind))
+    });
+    let names: Vec<String> = others.into_iter().map(|kind| kind.name).collect();
+    let others =
+        (!names.is_empty()).then(|| said("placesByAccount").with("names", names.join(", ")));
+    NewSyncPlaces {
+        kinds: kinds
+            .into_iter()
+            .map(|kind| NewSyncPlace {
+                adapter_kind: kind.kind,
+                name: kind.name,
+            })
+            .collect(),
+        others: others.map(Into::into),
+    }
+}
+
 /// The devices that take part.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -114,7 +156,7 @@ impl SyncActions<'_> {
         accounts: &AccountActions<'_>,
         standing: &SyncStanding,
     ) -> Result<SyncPage, AccountError> {
-        let current = sync_target::summary(&self.prefs(), &AccountsRepo::new(self.sync.db));
+        let current = self.current();
         let is_configured = standing.status.configured;
         // Behind a changed host key nothing syncs either, and trying again leads to the
         // question about it.

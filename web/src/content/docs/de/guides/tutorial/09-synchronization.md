@@ -53,7 +53,10 @@ dieses Gerät ihn übernehmen soll, und nennt dazu seinen Stand und die Geräte,
 die ihn schon nutzen; an einem leeren Ziel legt es einen neuen an. Im Feld
 **Passphrase des Datensatzes** gibst du die Passphrase eines verschlüsselten
 Datensatzes ein. Liegt dort noch keiner, wird der neue mit ihr verschlüsselt;
-bleibt das Feld leer, wird er es nicht.
+bleibt das Feld leer, wird er es nicht. Speicher, bei denen du dich im Browser
+anmeldest, etwa Dropbox oder Google Drive, brauchen erst ein Konto: Überspringe
+den Schritt, füge das Konto in den Einstellungen unter **Konten** hinzu und wähle
+es danach dort unter **Synchronisation** aus.
 
 Kann Aperio nach einem Neustart über das gewählte Konto nicht
 synchronisieren – gesperrter Schlüsselbund, fehlende Zugangsdaten, ein auf

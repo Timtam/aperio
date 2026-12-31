@@ -50,13 +50,33 @@ const HOST_KEYS: [&str; 2] = [CLIENT_SOURCE_KEY, CLIENT_FINGERPRINT_KEY];
 /// setting that says its default: a row that has nothing of it means the same,
 /// and one from before the adapter asked for it is no other account.
 pub(crate) fn settings_digest(schema: Option<&AccountSchema>, config_json: &str) -> String {
+    digest_of(schema, config_json, |field| {
+        !field.device_local && !field.sync_only
+    })
+}
+
+/// As [`settings_digest`], to tell whether an account names the same dataset where it is what
+/// a device syncs through: what only that use asks for counts, and so does a folder of this
+/// device. `config_json` has the device's own settings as well.
+pub(crate) fn place_digest(schema: Option<&AccountSchema>, config_json: &str) -> String {
+    digest_of(schema, config_json, |field| {
+        !field.device_local || field.kind == AccountFieldKind::Directory
+    })
+}
+
+/// `counts` says so of a field that has nothing to do with how the account signs in.
+fn digest_of(
+    schema: Option<&AccountSchema>,
+    config_json: &str,
+    counts: impl Fn(&AccountField) -> bool,
+) -> String {
     let settings = match serde_json::from_str(config_json) {
         Ok(Value::Object(mut config)) => {
             config.retain(|key, _| !HOST_KEYS.contains(&key.as_str()));
             for field in schema.iter().flat_map(|schema| &schema.fields) {
                 let oauth = schema.and_then(|schema| schema.oauth.as_ref());
                 let client = oauth.is_some_and(|oauth| oauth.is_client_field(&field.key));
-                let no_name = client || field.is_secret() || field.device_local || field.sync_only;
+                let no_name = client || field.is_secret() || !counts(field);
                 let says_nothing = |value: &Value| {
                     let blank =
                         value.is_null() || value.as_str().is_some_and(|v| v.trim().is_empty());
@@ -462,14 +482,13 @@ pub fn required_slots(schema: &AccountSchema) -> Vec<SecretSlot> {
 }
 
 /// The account schema of the adapter that owns this kind, of a plugin that is
-/// switched off too: what an account's settings mean does not change with that.
+/// switched off or did not load too: what an account's settings mean does not
+/// change with that.
 pub(crate) fn declared_schema(
     manager: &plugin_core::PluginManager,
     kind: &str,
 ) -> Option<AccountSchema> {
-    manager
-        .any_plugin_for_adapter_kind(kind)
-        .and_then(|plugin| plugin.manifest.account.clone())
+    crate::builtin_adapters::plugin_manifest(manager, kind).and_then(|it| it.account)
 }
 
 /// Whether connecting this adapter means a provider sign-in rather than a
@@ -1125,6 +1144,51 @@ mod tests {
             settings_digest(None, r#"{"folder_name":"Aperio"}"#),
             settings_digest(None, "{}")
         );
+    }
+
+    /// The dataset is another where the server or the folder is, wherever that is kept, and
+    /// the same however the account signs in.
+    #[test]
+    fn settings_say_which_dataset_it_is() {
+        let schema = AccountSchema {
+            fields: vec![
+                field("server_url", AccountFieldKind::Url, None, true),
+                AccountField {
+                    default: Some(AccountFieldDefault::Text("Aperio".into())),
+                    sync_only: true,
+                    ..field("folder_name", AccountFieldKind::Text, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("folder", AccountFieldKind::Directory, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("signs_in_by", AccountFieldKind::Choice, None, false)
+                },
+                AccountField {
+                    device_local: true,
+                    ..field("key_path", AccountFieldKind::File, None, false)
+                },
+            ],
+            ..AccountSchema::default()
+        };
+        let digest = |config: &str| place_digest(Some(&schema), config);
+        let one = digest(r#"{"server_url":"one"}"#);
+        for same in [
+            r#"{"server_url":"one","folder_name":"Aperio"}"#,
+            r#"{"server_url":"one","signs_in_by":"key","key_path":"/home/anna/key"}"#,
+            r#"{"server_url":"one","client_source":"builtin","client_fingerprint":"F"}"#,
+        ] {
+            assert_eq!(digest(same), one, "{same}");
+        }
+        for other in [
+            r#"{"server_url":"two"}"#,
+            r#"{"server_url":"one","folder_name":"Work"}"#,
+            r#"{"server_url":"one","folder":"/tmp"}"#,
+        ] {
+            assert_ne!(digest(other), one, "{other}");
+        }
     }
 
     /// Webex's shape: the only secret it declares IS the OAuth client secret,
@@ -1960,6 +2024,45 @@ mod tests {
         assert_eq!(parsed["use_personal_room"], true);
     }
 
+    /// What a manifest's author is told stays on the device does, and nothing else.
+    #[test]
+    fn a_credential_travels_as_the_manifest_is_told() {
+        for slot in SecretSlot::ALL {
+            let name = Value::String(slot.wire_name().into());
+            // The key of the encryption itself is none a manifest can name.
+            let Ok(named) = serde_json::from_value::<AccountSecretSlot>(name) else {
+                assert_eq!(*slot, SecretSlot::SyncEncryptionKey);
+                continue;
+            };
+            assert_eq!(host_slot(named), *slot);
+            let goes = SecretSlot::syncable_from_wire(slot.wire_name()).is_some();
+            assert_eq!(named.travels(), goes, "{slot:?}");
+        }
+    }
+
+    /// One that does is handed the one this device has, and opens without it on the others.
+    #[test]
+    fn an_access_token_is_handed_over_where_it_is() {
+        let mut schema = oauth_schema();
+        schema.oauth.as_mut().unwrap().access_token_field = Some("access_token".into());
+        let mut kept = vec![
+            (SecretSlot::RefreshToken, "r3fresh"),
+            (SecretSlot::OauthClientSecret, "s3cr3t"),
+            (SecretSlot::AccessToken, "sh0rt"),
+        ];
+        let opened = |kept: &[_]| {
+            let config = init_config(
+                &schema,
+                r#"{"client_id":"C"}"#,
+                Keychain::new(kept).reader(),
+            );
+            serde_json::from_str::<Value>(&config.unwrap()).unwrap()
+        };
+        assert_eq!(opened(&kept)["access_token"], "sh0rt");
+        kept.pop();
+        assert_eq!(opened(&kept).get("access_token"), None);
+    }
+
     #[test]
     fn a_plugin_that_wants_no_access_token_is_not_handed_one() {
         let schema = oauth_schema();
@@ -2132,6 +2235,19 @@ mod tests {
         // expires. Offering to paste it as a repair would write the wrong thing
         // into the wrong slot and leave the expired grant untouched.
         assert_eq!(repair_slot(&schema), None);
+    }
+
+    /// An account counts as signed out where one of these is missing. What the form lets
+    /// people leave out is none of them, and neither is the registration of the app.
+    #[test]
+    fn an_account_needs_what_it_cannot_work_without() {
+        let mut open = basic_schema();
+        assert_eq!(required_slots(&open), [SecretSlot::Password]);
+        for field in &mut open.fields {
+            field.required = false;
+        }
+        assert_eq!(required_slots(&open), []);
+        assert_eq!(required_slots(&oauth_schema()), [SecretSlot::RefreshToken]);
     }
 
     #[test]

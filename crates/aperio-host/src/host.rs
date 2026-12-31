@@ -171,7 +171,7 @@ impl Host {
             cache_refresher.trigger_background();
         }
 
-        Ok(Arc::new(Self {
+        let host = Arc::new(Self {
             db,
             adapter,
             registry,
@@ -194,7 +194,9 @@ impl Host {
             device_provider: RwLock::new(None),
             sounds_dir: host_core::sound_assets::sounds_dir_under(&data_dir),
             logs,
-        }))
+        });
+        host.place_opened();
+        Ok(host)
     }
 
     /// Do from now on, for as long as the app runs, what nobody asks for: send the
@@ -459,10 +461,11 @@ impl Host {
     /// calendars, or with calendars that still show and reminders that still
     /// ring.
     ///
-    /// Only accounts that have no adapter are opened. Opening one anew would
-    /// throw away what its adapter knows and have it read everything again. One
-    /// whose credentials are not on this device does not open; the screen to
-    /// sign in again covers it.
+    /// Only accounts that have no adapter are opened, and those that were
+    /// changed or signed in anew on another device: opening one throws away
+    /// what its adapter knows and has it read everything again. One whose
+    /// credentials are not on this device does not open; the screen to sign in
+    /// again covers it.
     ///
     /// Called after every round, whatever its report says: a round that joins
     /// or resumes a dataset takes accounts from a SNAPSHOT, which the report
@@ -478,16 +481,19 @@ impl Host {
         };
         // An account that never opened here may be gone too, and its changes with it.
         self.operations.accounts_synced();
-        if registered == 0 && removed == 0 {
+        if registered.is_empty() && removed == 0 {
             return;
+        }
+        for account_id in &registered {
+            self.synced_through_anew(account_id);
         }
         tracing::info!(
             target: "aperio::registry",
-            registered,
+            registered = registered.len(),
             removed,
             "opened and closed adapters for accounts that came or went through sync",
         );
-        if registered > 0 {
+        if !registered.is_empty() {
             // An automatic pass: a network that is not there yet, right after
             // the start, is not reported before a second attempt. Queued: the
             // pass of the start may already have looked which accounts there are.

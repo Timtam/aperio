@@ -19,7 +19,7 @@ use plugin_sdk::cal_core::{TasksFeature /*, CalendarFeature, … */};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, TasksVtable};
-use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
+use plugin_sdk::{decode_args, guarded_void, open_instance_with, PluginInstance};
 
 use my_adapter::MyAdapter; // your trait impl from the library crate
 
@@ -46,7 +46,9 @@ pub unsafe extern "C" fn plugin_open_instance(
 
 /// # Safety: `handle` must be from `plugin_open_instance`.
 pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
-    PluginInstance::<MyAdapter>::drop_handle(handle);
+    guarded_void("close_instance", || {
+        PluginInstance::<MyAdapter>::drop_handle(handle);
+    })
 }
 ```
 
@@ -83,7 +85,7 @@ unsafe extern "C" fn ffi_create_task(
 ```
 
 `decode_args` does the JSON decode; `dispatch`/`dispatch_unit` run your
-async method on the host's runtime and encode the result (or error).
+async method on your plugin's own runtime and encode the result (or error).
 
 ### 3. Assemble the vtables
 
@@ -119,7 +121,63 @@ plugin_sdk::declare_lifecycle! {
     open_instance: plugin_open_instance,
     close_instance: plugin_close_instance,
 }
+
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+}
 ```
+
+`declare_linked!` writes `linked()`: your plugin for an app that builds it in
+instead of loading it, as the phone does. `MANIFEST` is your `plugin.json`:
+`pub const MANIFEST: &[u8] = include_bytes!("../plugin.json");`. Name the
+optional exports your crate declares as well, in the same words as in
+`declare_cdylib_exports!`, such as `interactive_auth: yes`.
+
+### 5. Check it
+
+`adapter-checks` holds what Aperio asks of every adapter. Take it as a
+dev-dependency of the plugin crate, and write one line into its
+`tests/aperio.rs`:
+
+```rust
+adapter_checks::every_check!(my_adapter_plugin, kinds: ["my-service"], secrets: ["api_token"]);
+```
+
+The checks read the sources of your adapter too, and find them by name: the
+plugin crate lies in `<adapter>-plugin`, beside the adapter in `<adapter>`.
+
+There is a test for each of these:
+
+- Aperio takes the plugin in, and its capabilities are ones Aperio knows.
+- Its optional exports are the ones its manifest speaks of.
+- Its kinds have names, and everything it says is there in every language it
+  speaks.
+- Its form can be filled in, and it says how fast it may be asked. A path on
+  this device is marked `device_local`.
+- Its form asks for what the plugin is opened with: every key is a field of
+  the `struct InitConfig` in `src/lib.rs`, and what that cannot do without is
+  required. So are the keys Aperio adds itself (`state_dir_field`,
+  `host_channel`), which the plugin has to do without. So does what stays on
+  one device, a `device_local` field or an access token: the account opens on
+  the user's other devices too. Of serde's words only
+  `default` and `rename = "…"` at a field can be read; any other is refused.
+- It does what its capabilities promise, and whatever the adapter does beyond
+  the defaults has its slot in the vtable.
+- Every entry point catches its panics.
+- The plugin crate names no Aperio crate but the SDK.
+- Nothing writes the text of a refusal or a wait by hand. Aperio reads those as
+  data, so build them with the constructors of `cal_core::Error`.
+
+`kinds` are the names accounts are stored with, `secrets` the places their
+credentials are kept in (each `secret_slot` of the manifest, and
+`refresh_token` where people sign in). Once somebody uses your adapter neither
+ever changes, which is why they stand here a second time. Three more can
+follow, in this order: `assigns: Single` or `assigns: Multiple` where a task
+can be given to people, `slow_enough: "why"` where the adapter needs no gap
+between its calls, and `travels: "why"` where it is a place for the sync and
+offers a calendar, tasks, contacts or meetings as well. The accounts of such an
+adapter go to the user's other devices, so nothing in them may belong to one
+device.
 
 ### Reading files for an import
 
@@ -144,8 +202,8 @@ plugin_sdk::declare_import_file! {
 It is synchronous: no account, no network, only the file. The `Err` string
 goes to the log; the person hears the host's own sentence that the file could
 not be read. The companion `-cdylib` crate
-opts in with `import_file: yes` in `declare_cdylib_exports!`, and a statically
-linked build registers the hook with `register!(your_crate, import_file)`.
+opts in with `import_file: yes` in `declare_cdylib_exports!`, and
+`declare_linked!` takes the same line.
 
 ## What you get for free
 

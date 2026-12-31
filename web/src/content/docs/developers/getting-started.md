@@ -146,7 +146,7 @@ Pick the layer that matches your interest:
 | What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
 | The desktop app around it: window, tray, notifications, plugins | [aperio-cal/desktop](https://github.com/aperio-cal/desktop), `src-tauri/src` |
 | The UI | [aperio-cal/desktop](https://github.com/aperio-cal/desktop) (React), [aperio-cal/mobile](https://github.com/aperio-cal/mobile) (React Native), and `shared/` here |
-| A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
+| A specific provider (Google, iCloud, …) | `adapters/<provider>` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
 | The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `crates/host-core/src/event_log` |

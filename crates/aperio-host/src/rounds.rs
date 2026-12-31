@@ -10,6 +10,7 @@
 //! ([`Host::send_before_leaving`]), and away from the front only what is changed
 //! there goes out.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,8 @@ use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
 use host_core::sync_standing::{SyncStanding, SyncTone};
-use host_core::user_prefs;
+use host_core::sync_target::selected_account_id;
+use host_core::user_prefs::{self, UserPrefsRepo};
 use sync_core::{SyncError, SyncResult};
 use sync_engine::{SyncOrchestrator, SyncRoundReport, SyncStatus};
 use tokio::sync::Notify;
@@ -45,6 +47,11 @@ pub(crate) struct Rounds {
     changed: Arc<Notify>,
     /// The interval is another: the wait is measured again, without a round.
     retimed: Notify,
+    /// Which dataset the sync has open ([`host_core::sync_target::SyncHost::place`]).
+    place: Mutex<Option<String>>,
+    /// The account this device syncs through has other credentials than it was opened with:
+    /// the next round opens it anew.
+    pub outdated: AtomicBool,
     /// How the sync stood between the rounds, as was told last.
     settled: Mutex<Option<SyncTone>>,
 }
@@ -56,6 +63,8 @@ impl Rounds {
             streak: FailureStreak::default(),
             changed,
             retimed: Notify::new(),
+            place: Mutex::default(),
+            outdated: AtomicBool::default(),
             settled: Mutex::default(),
         }
     }
@@ -70,8 +79,8 @@ impl Rounds {
         settled.replace(tone) != Some(tone)
     }
 
-    /// This device syncs through another place from now on: a round at once, and
-    /// what the last ones met says nothing of it.
+    /// This device syncs through another place from now on, or with other credentials: a
+    /// round at once, and what the last ones met says nothing of it.
     pub fn another_target(&self) {
         self.streak.starts_anew();
         self.changed.notify_one();
@@ -144,6 +153,53 @@ impl Host {
         self.send_what_is_new(SyncTrigger::AppExit).await;
     }
 
+    /// The place this device syncs through was opened just now.
+    pub(crate) fn place_opened(&self) {
+        let place = self.sync_target(&self.db.shared()).place();
+        *self.rounds.place.lock().expect("place poisoned") = place;
+    }
+
+    /// An account was changed or signed in anew. If this device syncs through it, a round
+    /// goes at once and opens it again: the sync would go on with the old password until the
+    /// next start.
+    pub(crate) fn synced_through_anew(&self, account_id: &str) {
+        let shared = self.db.shared();
+        let chosen = selected_account_id(&UserPrefsRepo::new(&shared));
+        if chosen.as_deref() == Some(account_id) {
+            self.rounds.outdated.store(true, Ordering::SeqCst);
+            self.rounds.another_target();
+            self.tell_sync();
+        }
+    }
+
+    /// For other credentials alone. Settings that name another folder or server name another
+    /// dataset, and wait for the next start: the other devices hear of the move where the
+    /// sync is now, and would never follow it from there.
+    fn open_anew_if_outdated(&self) {
+        let rounds = &self.rounds;
+        if !rounds.outdated.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let shared = self.db.shared();
+        let sync = self.sync_target(&shared);
+        let is_open = rounds.orchestrator.adapter_handle().is_some();
+        let now = sync.place();
+        let mut place = rounds.place.lock().expect("place poisoned");
+        if now.is_none() || is_open && *place != now {
+            return;
+        }
+        match sync.open_anew() {
+            Ok(()) => *place = now,
+            Err(err) => {
+                // What was open goes on, and the next round tries again.
+                rounds.outdated.store(true, Ordering::SeqCst);
+                if err.code != SyncError::AlreadyRunning.code() {
+                    tracing::warn!(%err, "the sync goes on with the credentials it had");
+                }
+            }
+        }
+    }
+
     async fn send_what_is_new(&self, trigger: SyncTrigger) {
         let orchestrator = &self.rounds.orchestrator;
         // Asked first as well: where nothing is new, no round that hangs is waited for.
@@ -177,6 +233,8 @@ impl Host {
     }
 
     async fn round_by_itself(&self, trigger: SyncTrigger) {
+        // First: an account that did not open is no place, and may be one now.
+        self.open_anew_if_outdated();
         if !self.may_begin(trigger).await {
             return;
         }
@@ -199,6 +257,7 @@ impl Host {
         let is_asked_for = trigger == SyncTrigger::Manual;
         let front = self.front.watch();
         self.tell_begin(is_asked_for);
+        self.open_anew_if_outdated();
         let result = self.rounds.orchestrator.sync_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             if is_asked_for {
@@ -231,6 +290,7 @@ impl Host {
     async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
         let started = Instant::now();
         let front = self.front.watch();
+        self.open_anew_if_outdated();
         let result = self.rounds.orchestrator.push_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             return Ok(result?);

@@ -39,7 +39,7 @@
 //! HOST it is (DESIGN.md §20.6): the desktop app `dlopen`s staged
 //! cdylibs through [`PluginManager::scan_dir`], while the mobile
 //! host links the adapter `-plugin` rlibs — iOS forbids dlopen —
-//! and hands each one to [`PluginManager::register_static`].
+//! and hands each one to [`PluginManager::register_linked`].
 //!
 //! The mobile host picks its adapters through `host-plugins`'
 //! per-adapter cargo features, one `dep:` each, and that list is
@@ -143,6 +143,46 @@ pub struct StaticHooks {
     pub probe_host_key_fn: Option<ProbeHostKeyFn>,
     pub strings_fn: Option<StringsFn>,
     pub import_file_fn: Option<ImportFileFn>,
+}
+
+/// A plugin an app has built in, as its crate hands it over: `<plugin>::linked()`,
+/// written by `plugin_sdk::declare_linked!`. The plugin itself says which optional
+/// exports it has, so an app names the plugin and nothing else.
+pub struct LinkedPlugin {
+    manifest: &'static [u8],
+    create: unsafe fn() -> *mut AperioPlugin,
+    destroy: AperioPluginDestroyFn,
+    hooks: StaticHooks,
+}
+
+impl LinkedPlugin {
+    /// # Safety
+    ///
+    /// `create` answers a descriptor that lives until `destroy` is called with it, and the
+    /// hooks belong to the same plugin.
+    pub unsafe fn new(
+        manifest: &'static [u8],
+        create: unsafe fn() -> *mut AperioPlugin,
+        destroy: AperioPluginDestroyFn,
+        hooks: StaticHooks,
+    ) -> Self {
+        Self {
+            manifest,
+            create,
+            destroy,
+            hooks,
+        }
+    }
+
+    /// The plugin's own `plugin.json`.
+    pub fn manifest(&self) -> &'static [u8] {
+        self.manifest
+    }
+
+    /// The same plugin saying something else of itself: for tests of what a manifest decides.
+    pub fn saying(self, manifest: &'static [u8]) -> Self {
+        Self { manifest, ..self }
+    }
 }
 
 /// Function-pointer type for the optional
@@ -314,6 +354,26 @@ impl LoadedPlugin {
         unsafe { &*self.plugin_ptr }
     }
 
+    /// The id, name and version the plugin's code gives, beside those of its manifest.
+    pub fn descriptor_names(&self) -> (String, String, String) {
+        let descriptor = self.descriptor();
+        let said = |text: *const c_char| {
+            if text.is_null() {
+                return String::new();
+            }
+            // SAFETY: a descriptor's texts live until the plugin is destroyed, and this
+            // `LoadedPlugin` does that when it is dropped.
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        (
+            said(descriptor.id),
+            said(descriptor.name),
+            said(descriptor.version),
+        )
+    }
+
     /// Read the descriptor's `vtable` pointer for downstream
     /// casting in the shim wrappers (e.g.
     /// `as *const CalendarVtable`).
@@ -339,6 +399,11 @@ impl LoadedPlugin {
     /// `aperio_plugin_probe_host_key` symbol.
     pub fn has_probe_host_key(&self) -> bool {
         self.probe_host_key_fn.is_some()
+    }
+
+    /// Whether the plugin exports `aperio_plugin_import_file`.
+    pub fn has_import_file(&self) -> bool {
+        self.import_file_fn.is_some()
     }
 
     /// The file formats this plugin reads for an import: its manifest's
@@ -950,6 +1015,17 @@ impl PluginManager {
         self.insert(id, Arc::new(loaded))
     }
 
+    /// Take in a plugin that is built into the app (`<plugin>::linked()`).
+    pub fn register_linked(&self, plugin: LinkedPlugin) -> PluginResult<()> {
+        let manifest = PluginManifest::from_bytes(plugin.manifest)?;
+        // Before there is a descriptor somebody would have to destroy.
+        manifest.compatible_with(&self.app_version)?;
+        // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for. The
+        // `LoadedPlugin` made of it calls `destroy` once, when it is dropped.
+        let descriptor = unsafe { (plugin.create)() };
+        self.register_static_with_hooks(manifest, descriptor, plugin.destroy, plugin.hooks)
+    }
+
     /// Register a statically-linked plugin (DESIGN.md §20.6 /
     /// the mobile build path). The descriptor + destroy fn
     /// come straight from the plugin crate that's part of the
@@ -1019,6 +1095,12 @@ impl PluginManager {
         // goes through the type that owns the invariant.
         crate::vtables::check_declared_surfaces(&loaded.manifest, loaded.vtable_ptr())?;
         let id = loaded.manifest.id.clone();
+        let (said, ..) = loaded.descriptor_names();
+        if said != id {
+            return Err(PluginError::Manifest(format!(
+                "manifest id {id:?} doesn't match plugin descriptor id {said:?}"
+            )));
+        }
         info!(plugin_id = %id, "static plugin registered");
         self.insert(id, Arc::new(loaded))
     }

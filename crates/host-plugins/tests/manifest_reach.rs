@@ -30,26 +30,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod tree;
+
 /// The sanctioned form, spelled out so there is exactly one of it.
 ///
 /// `CARGO_MANIFEST_DIR` rather than a path relative to the source file: the
 /// crate root is where `plugin.json` lives by definition, so the const does not
 /// have to be kept in step with where in the crate it happens to be written.
 const MANIFEST_CONST: &str = r#"pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.json"));"#;
-
-fn crates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("host-plugins lives under crates/")
-        .to_path_buf()
-}
-
-fn repo_root() -> PathBuf {
-    crates_dir()
-        .parent()
-        .expect("crates/ lives under the repository root")
-        .to_path_buf()
-}
 
 /// Every `.rs` file under `dir`, recursively. `target/` is skipped: it holds
 /// generated sources that no one edits.
@@ -115,9 +103,8 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// and it is here because the first does not.
 ///
 /// That gap was found by moving the vikunja triple out of `crates/` for an
-/// afternoon. `one_door.rs` failed by name — "the walk missed
-/// adapter-vikunja-plugin" — and `panic_boundary.rs` would have, since both
-/// anchor on an adapter. This file passed, while no longer scanning the adapter
+/// afternoon. Another scan of the tree failed by name — "the walk missed
+/// adapter-vikunja-plugin" — since it anchored on an adapter. This file passed, while no longer scanning the adapter
 /// that had moved: its root was still there, so nothing was wrong as far
 /// as it could tell. A guard whose whole subject is passing by scanning nothing
 /// had exactly that shape.
@@ -128,7 +115,7 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// I6). The anchor stays on the adapter, which is what it proves.
 const WALK_ANCHORS: [&str; 2] = [
     "crates/host-plugins/src/lib.rs",
-    "crates/adapter-caldav/src/events.rs",
+    "adapters/caldav/adapter-caldav/src/events.rs",
 ];
 
 /// Does this include reach outside the crate that contains the source file?
@@ -246,9 +233,11 @@ fn crate_root_of(source: &Path) -> Option<PathBuf> {
 
 #[test]
 fn no_crate_embeds_a_file_from_outside_itself() {
-    let root = repo_root();
+    let root = tree::root();
     let mut sources = Vec::new();
-    rust_sources(&crates_dir(), &mut sources);
+    for dir in tree::crates() {
+        rust_sources(&dir, &mut sources);
+    }
 
     // `rust_sources` returns quietly when a directory cannot be read, so a
     // mistyped root would otherwise make this test pass by scanning nothing.
@@ -354,18 +343,8 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 ///
 /// All of them read `shared/contracts/`, the directory holding the contracts
 /// that BOTH languages check themselves against.
-/// All but the last are the app reading a file in its own checkout and are
-/// correct as they stand.
-///
-/// The last is not, and is recorded here rather than fixed because fixing it
-/// costs different things depending on a decision that has not been made. If
-/// `ical-mapping` — which the CalDAV, iCal and Exchange adapters share — reaches
-/// its own repository as a git SUBMODULE it keeps this
-/// relative path and nothing breaks; as a cargo GIT DEPENDENCY the crate is
-/// copied into cargo's checkout directory and this line stops compiling. The
-/// fix — a crate that owns the contracts and hands out their bytes — is the
-/// same move every `plugin.json` already made, and it is worth making once the
-/// mechanism is chosen rather than twice.
+/// The crates that read them stay in this repository, and cargo hands an
+/// adapter that names one of them the whole checkout.
 const KNOWN_REACHES: [(&str, &str); 6] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
@@ -403,9 +382,9 @@ const KNOWN_REACHES: [(&str, &str); 6] = [
         "crates/aperio-host/src/tests/device.rs",
         "shared/contracts/deviceEventZones.json",
     ),
-    // THE ONE THAT IS DEBT. The far end of the chain — a reminder becoming a
-    // VALARM a CalDAV server stores — asserted from the app's own numbers, by
-    // the iCalendar mapping the adapters meant to leave this repository share.
+    // The far end of the chain: a reminder becoming a VALARM a CalDAV server
+    // stores, asserted from the app's own numbers by the iCalendar mapping the
+    // CalDAV, iCal and Exchange adapters share.
     (
         "crates/ical-mapping/src/mapping.rs",
         "shared/contracts/calendarDefaultReminders.json",
@@ -414,12 +393,10 @@ const KNOWN_REACHES: [(&str, &str); 6] = [
 
 #[test]
 fn every_manifest_owning_crate_exports_its_manifest() {
-    let crates = crates_dir();
     let mut checked = Vec::new();
     let mut missing = Vec::new();
 
-    for entry in fs::read_dir(&crates).expect("read crates/") {
-        let dir = entry.expect("dir entry").path();
+    for dir in tree::crates() {
         if !dir.join("plugin.json").is_file() {
             continue;
         }
@@ -455,7 +432,7 @@ fn every_manifest_owning_crate_exports_its_manifest() {
             checked.iter().any(|c| c == built_in),
             "{built_in} was not among the manifest-owning crates found under {} — \
              the walk is probably wrong (found: {})",
-            crates.display(),
+            tree::root().display(),
             checked.join(", "),
         );
     }

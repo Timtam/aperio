@@ -11,11 +11,11 @@
 //! collide).
 //!
 //! [`register_all_static`] is the static counterpart to `scan_dir`:
-//! for each bundled plugin it parses the crate's own `plugin.json`
-//! — read from that crate's `MANIFEST` const, so it is the SAME
-//! manifest the desktop ships and the two paths can't drift — and
-//! hands the crate-mangled `build_descriptor()` + `DESTROY_FN` to
-//! [`plugin_core::manager::PluginManager::register_static`].
+//! it hands each bundled plugin to
+//! [`plugin_core::manager::PluginManager::register_linked`], as the
+//! plugin's own `linked()` gives it: with the crate's own
+//! `plugin.json`, so it is the SAME manifest the desktop ships and
+//! the two paths can't drift, and with its optional exports.
 //!
 //! The manifest arrives through the plugin crate's own public const
 //! rather than an `include_bytes!` path into its source directory.
@@ -29,7 +29,7 @@
 //! error objects included, as a loaded library does on the desktop.
 
 #[cfg(feature = "registry")]
-use plugin_core::{manager::PluginManager, manifest::PluginManifest, PluginResult};
+use plugin_core::{manager::PluginManager, PluginResult};
 
 /// Register every bundled adapter plugin into `manager` via static
 /// linkage instead of `dlopen`.
@@ -47,107 +47,32 @@ use plugin_core::{manager::PluginManager, manifest::PluginManifest, PluginResult
 /// links exactly the adapters it ships.
 #[cfg(feature = "registry")]
 pub fn register_all_static(manager: &PluginManager) -> PluginResult<()> {
-    /// Parse one crate's embedded `plugin.json` + register its
-    /// statically-linked descriptor. The optional second token wires the
-    /// crate's auth hook (the crate-mangled typed twin `__aperio_*_impl`,
-    /// which P0 left `pub` in each auth-capable `-plugin` crate) through
-    /// `register_static_with_hooks`, so OAuth / Autodiscover / TOFU adapters
-    /// expose their handler when statically embedded:
-    ///   `register!(crate)`                    — no auth hook
-    ///   `register!(crate, interactive_auth)`  — OAuth (Google/MS/…)
-    ///   `register!(crate, discover)`          — Autodiscover (EWS)
-    ///   `register!(crate, probe_host_key)`    — TOFU (SFTP)
-    ///   `register!(crate, import_file)`       — reads files for an import
-    macro_rules! register {
-        ($plugin_crate:ident) => {{
-            let manifest = PluginManifest::from_bytes($plugin_crate::MANIFEST)?;
-            // SAFETY: `build_descriptor` returns a freshly heap-
-            // allocated descriptor; `register_static` takes ownership
-            // and pairs it with `DESTROY_FN` for teardown on drop.
-            let descriptor = unsafe { $plugin_crate::build_descriptor() };
-            manager.register_static(manifest, descriptor, $plugin_crate::DESTROY_FN)?;
-        }};
-        ($plugin_crate:ident, interactive_auth) => {{
-            let manifest = PluginManifest::from_bytes($plugin_crate::MANIFEST)?;
-            let descriptor = unsafe { $plugin_crate::build_descriptor() };
-            manager.register_static_with_hooks(
-                manifest,
-                descriptor,
-                $plugin_crate::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    interactive_auth_fn: Some($plugin_crate::__aperio_interactive_auth_impl),
-                    ..Default::default()
-                },
-            )?;
-        }};
-        ($plugin_crate:ident, discover) => {{
-            let manifest = PluginManifest::from_bytes($plugin_crate::MANIFEST)?;
-            let descriptor = unsafe { $plugin_crate::build_descriptor() };
-            manager.register_static_with_hooks(
-                manifest,
-                descriptor,
-                $plugin_crate::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    discover_fn: Some($plugin_crate::__aperio_discover_impl),
-                    ..Default::default()
-                },
-            )?;
-        }};
-        ($plugin_crate:ident, import_file) => {{
-            let manifest = PluginManifest::from_bytes($plugin_crate::MANIFEST)?;
-            let descriptor = unsafe { $plugin_crate::build_descriptor() };
-            manager.register_static_with_hooks(
-                manifest,
-                descriptor,
-                $plugin_crate::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    import_file_fn: Some($plugin_crate::__aperio_import_file_impl),
-                    ..Default::default()
-                },
-            )?;
-        }};
-        ($plugin_crate:ident, probe_host_key) => {{
-            let manifest = PluginManifest::from_bytes($plugin_crate::MANIFEST)?;
-            let descriptor = unsafe { $plugin_crate::build_descriptor() };
-            manager.register_static_with_hooks(
-                manifest,
-                descriptor,
-                $plugin_crate::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    probe_host_key_fn: Some($plugin_crate::__aperio_probe_host_key_impl),
-                    ..Default::default()
-                },
-            )?;
-        }};
-    }
-
-    // Calendar / task adapters.
     #[cfg(feature = "caldav")]
-    register!(adapter_caldav_plugin);
+    manager.register_linked(adapter_caldav_plugin::linked())?;
     #[cfg(feature = "ical")]
-    register!(adapter_ical_plugin, import_file);
+    manager.register_linked(adapter_ical_plugin::linked())?;
     #[cfg(feature = "google")]
-    register!(adapter_google_plugin, interactive_auth);
+    manager.register_linked(adapter_google_plugin::linked())?;
     #[cfg(feature = "microsoft-graph")]
-    register!(adapter_microsoft_graph_plugin, interactive_auth);
+    manager.register_linked(adapter_microsoft_graph_plugin::linked())?;
     #[cfg(feature = "ews")]
-    register!(adapter_ews_plugin, discover);
+    manager.register_linked(adapter_ews_plugin::linked())?;
     #[cfg(feature = "vikunja")]
-    register!(adapter_vikunja_plugin);
+    manager.register_linked(adapter_vikunja_plugin::linked())?;
     #[cfg(feature = "todoist")]
-    register!(adapter_todoist_plugin);
+    manager.register_linked(adapter_todoist_plugin::linked())?;
 
     // Sync adapters. The folder mirror is not among them: it folded into the
     // built-in store, is linked in like the store, and reaches the orchestrator
     // without a manifest or a vtable — see `host_core::builtin_adapters`.
     #[cfg(feature = "webdav")]
-    register!(adapter_webdav_plugin);
+    manager.register_linked(adapter_webdav_plugin::linked())?;
     #[cfg(feature = "ftp")]
-    register!(adapter_ftp_plugin);
+    manager.register_linked(adapter_ftp_plugin::linked())?;
     #[cfg(feature = "sftp")]
-    register!(adapter_sftp_plugin, probe_host_key);
+    manager.register_linked(adapter_sftp_plugin::linked())?;
     #[cfg(feature = "dropbox")]
-    register!(adapter_dropbox_plugin, interactive_auth);
+    manager.register_linked(adapter_dropbox_plugin::linked())?;
 
     // Video-conferencing adapters.
     //
@@ -156,7 +81,7 @@ pub fn register_all_static(manager: &PluginManager) -> PluginResult<()> {
     // statically-embedded build too — without it a mobile sign-in has nothing
     // to call.
     #[cfg(feature = "webex")]
-    register!(adapter_webex_plugin, interactive_auth);
+    manager.register_linked(adapter_webex_plugin::linked())?;
 
     Ok(())
 }

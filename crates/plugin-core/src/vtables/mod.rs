@@ -54,6 +54,17 @@ pub mod sync;
 pub mod tasks;
 pub mod vc;
 
+/// The vtables as they are written, for `adapter-checks`: it reads the names of the slots and
+/// compares them with what an adapter does.
+#[doc(hidden)]
+pub mod sources {
+    pub const CALENDAR: &str = include_str!("calendar.rs");
+    pub const TASKS: &str = include_str!("tasks.rs");
+    pub const CONTACTS: &str = include_str!("contacts.rs");
+    pub const SYNC: &str = include_str!("sync.rs");
+    pub const VIDEOCONFERENCE: &str = include_str!("vc.rs");
+}
+
 pub use calendar::CalendarVtable;
 pub use contacts::ContactsVtable;
 pub use sync::SyncVtable;

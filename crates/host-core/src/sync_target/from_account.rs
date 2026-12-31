@@ -29,6 +29,7 @@
 
 use std::sync::Arc;
 
+use plugin_core::manifest::PluginManifest;
 use sync_core::SyncAdapter;
 use sync_engine::{SecretSlot, SecretStore};
 
@@ -59,6 +60,12 @@ pub trait SyncPlugins {
         &self,
         adapter_kind: &str,
     ) -> Option<(String, plugin_core::account_schema::AccountSchema)>;
+
+    /// What the adapter of `adapter_kind` says of itself, also while it is switched off: that
+    /// changes nothing about its accounts. `None` where it is not installed.
+    fn manifest(&self, _adapter_kind: &str) -> Option<PluginManifest> {
+        None
+    }
 
     /// Open an instance of `plugin_id` against `config_json`.
     fn open(&self, plugin_id: &str, config_json: String) -> Result<Arc<dyn SyncAdapter>, String>;
@@ -340,7 +347,7 @@ pub fn build_selected(
         })?;
 
     let plain = from_account(&account, prefs, secrets, pins, plugins)?;
-    if !super::build::e2e_enabled(prefs) {
+    if !super::build::e2e_enabled(prefs)? {
         return Ok(plain);
     }
     let key = super::build::e2e_key(secrets).ok_or(Unbuildable::MissingCredential {

@@ -4362,7 +4362,8 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 **Account-Zugangsdaten (nur bei E2E).** Adapter-Zugangsdaten (CalDAV-/WebDAV-Passwörter, OAuth-Refresh-Tokens, API-Tokens) liegen normalerweise ausschließlich lokal im OS-Keyring (§6.6). **Ist E2E aktiv, werden sie zusätzlich Ende-zu-Ende-verschlüsselt synchronisiert** — als `credential.set`-Ereignisse im (dann verschlüsselten) Event-Log und im `credentials`-Block des (verschlüsselten) Snapshots —, damit Accounts auf allen Geräten ohne erneute Eingabe funktionieren. (Ein Gegenstück `credential.cleared` für einen einzeln entfernten Slot war vorgesehen, wurde aber nie gesendet; die Aufräumrunde 2026-12 hat es entfernt.) Die Kopplung ist **fest**: kein E2E → kein Credential-Sync; bei E2E-aus bleiben Zugangsdaten strikt lokal.
 
 - **Single Chokepoint:** Genau eine Stelle (`credential_sync.rs`) verwandelt ein Secret in ein Ereignis, doppelt gegated (E2E muss an sein **und** der Slot muss syncbar sein).
-- **Syncbare Slots:** nur `password`, `refresh_token`, `api_token`. Kurzlebige Access-Tokens (pro Gerät aus dem Refresh-Token neu ableitbar) und der E2E-Schlüssel selbst werden **nie** synchronisiert — sowohl beim Senden als auch beim Anwenden per Allowlist erzwungen.
+- **Syncbare Slots:** nur `password`, `refresh_token`, `api_token` und `oauth_client_secret`. Kurzlebige Access-Tokens (pro Gerät aus dem Refresh-Token neu ableitbar), die Passphrase eines Schlüssels (`key_passphrase`, die Schlüsseldatei liegt nur hier) und der E2E-Schlüssel selbst werden **nie** synchronisiert — sowohl beim Senden als auch beim Anwenden per Allowlist erzwungen.
+- **Neu angemeldet:** Kommt für ein Konto ein anderer Zugang an als der, der hier liegt, wird es nach der Runde neu geöffnet. Sonst würde es bis zum nächsten Start mit dem alten abgewiesen. Dasselbe gilt für das Konto, über das dieses Gerät abgleicht, auch wenn es hier neu angemeldet wird: Es läuft gleich eine Runde, und sie öffnet es neu. Nennen seine Einstellungen dagegen einen anderen Ordner oder Server, gilt das erst ab dem nächsten Start: Dort liegt ein anderer Datensatz, und die übrigen Geräte müssen vom Umzug noch am alten Ort erfahren.
 - **Übergänge:** E2E nachträglich aktivieren → alle bestehenden lokalen Zugangsdaten werden in den jetzt verschlüsselten Log gepusht. E2E deaktivieren → der lokale E2E-Pref wird **zuerst** gelöscht (das stoppt weitere Credential-Emits, gated die Kompaktierung, und der für den Downgrade gebaute Adapter ist dadurch echt unverschlüsselt), dann werden die Credential-Ereignisse aus den Logs **und** der `credentials`-Block aus dem Snapshot entfernt (Strip/Purge); lokal bleiben die Zugangsdaten im Keyring erhalten. Die lokalen, noch ausstehenden Dateien (`pending/`) tragen ihre Credential-Ereignisse weiter: Der Push lässt sie weg, solange E2E aus ist (`outgoing_log`, der eine Weg nach draußen), und der Compactor misst gegen dieselbe ausgehende Form (DESIGN-sync-snapshot-coverage.md, Prüfrunde 2).
 
 **Robustheit der Übergänge.** Der Deaktivieren-Vorgang ist **idempotent**: Wird er unterbrochen (z. B. Netzwerkabbruch, nachdem ein Teil der Logs bereits als Klartext neu geschrieben wurde), kann er gefahrlos erneut ausgeführt werden — bereits als Klartext vorliegende Logs werden beim erneuten Lauf toleriert (AES-GCM authentifiziert; ein Klartext-Blob scheitert an der Entschlüsselung und wird unverändert übernommen) statt einen Entschlüsselungsfehler auszulösen, der den Datensatz halb-konvertiert blockieren würde. Gleichzeitige, **gegenläufige** Übergänge auf zwei Geräten (eines aktiviert, eines deaktiviert) werden nur über `meta.json` koordiniert (Last-Write-Wins); da der Sync-Speicher keine atomare Vergleichs-und-Setze-Operation bietet, ist dieser seltene Fall nicht vollständig ausschließbar — das unterlegene Gerät erkennt die Diskrepanz beim nächsten Abgleich und richtet sich neu ein (kein Datenverlust und kein Klartext-Leak von Credentials, da deren Emit fest an den lokalen E2E-Pref gekoppelt ist).
@@ -4608,7 +4609,7 @@ Die App ermittelt alle Sound-Hashes, die in der synchronisierten Konfiguration r
 
 #### Schritt 8 – Konten verbinden
 
-Zugangsdaten (OAuth2-Tokens, API-Tokens, Basic-Auth) sind nicht im Sync-Speicher enthalten und müssen pro Gerät neu eingerichtet werden. Die App zeigt eine Liste aller bekannten Konten (Name, Typ und Capabilities kommen aus dem Snapshot) und fordert für jedes zur Anmeldung auf:
+Ohne Ende-zu-Ende-Verschlüsselung sind Zugangsdaten (OAuth2-Tokens, API-Tokens, Basic-Auth) nicht im Sync-Speicher enthalten und müssen pro Gerät neu eingerichtet werden; mit ihr kommen sie mit (§19.7). Die App zeigt eine Liste aller bekannten Konten (Name, Typ und Capabilities kommen aus dem Snapshot) und fordert für jedes zur Anmeldung auf:
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -4943,7 +4944,7 @@ Dispatch-Helfer, Slots, die ihr Ergebnis selbst verpacken (etwa
 `open_instance`, `close_instance`, `discover`, `interactive_auth`,
 `probe_host_key`, `strings` und die vier Makro-Exporte. Aus einer Panik wird
 `PLUGIN_CALL_ERR_INTERNAL` mit ihrer eigenen Meldung, die Instanz bleibt
-benutzbar. `crates/host-plugins/tests/panic_boundary.rs` lässt keinen neuen
+benutzbar. `adapter_checks::catches_its_panics` lässt keinen neuen
 Eintrittspunkt durch, der das nicht tut — die erste Fassung dieser Absicherung
 umschloss sechs Helfer, während Header und Doku „jeden Slot“ versprachen, und
 17 handgeschriebene Slots brachen weiterhin ab.
@@ -5081,8 +5082,8 @@ Plugin zu verbinden.
     { "key": "client_secret", "kind": "secret",
       "secret_slot": "oauth_client_secret", "label": "Client secret",
       "required": true },
-    { "key": "use_personal_room", "kind": "bool",
-      "label": "Persönlichen Raum verwenden", "default": false }
+    { "key": "site_url", "kind": "text", "label": "Webex site",
+      "required": false }
   ],
   "oauth": {
     "builtin_provider": "webex",
@@ -5174,7 +5175,9 @@ Anbieter; Endpunkte, Scopes und Tausch gehören dem Plugin und laufen über dess
 `aperio_plugin_interactive_auth`. `client_id_field` und `client_secret_field`
 benennen die beiden Felder; `refresh_token_field` und `access_token_field`
 sagen, unter welchem Namen die Token beim Öffnen in die Init-Config gehören —
-fehlt eins, will das Plugin es nicht haben.
+fehlt eins, will das Plugin es nicht haben. Das Zugriffstoken verlässt das Gerät
+nie, auf das es kam; ein Konto muss sich deshalb ohne es öffnen lassen, und die
+mitgelieferten Adapter holen sich eines mit der ersten Anfrage.
 
 `builtin_provider` benennt den Satz Zugangsdaten, den ein Build für diesen
 Anbieter mitbringen kann (siehe `crates/builtin-oauth`). Trägt der Build ihn,
@@ -5267,7 +5270,7 @@ zufällig als Plugin verpackt wird. `adapter-local` und
 `adapter-device-calendar` sind Teil der App-Binary und werden nie als Plugin
 geladen; sie hätten für ein FFI-SDK erst recht keinen Grund.
 
-`crates/host-plugins/tests/one_door.rs` fragt die **Manifeste**, nicht die
+`adapter_checks::names_only_the_sdk` fragt die **Manifeste**, nicht die
 Quellen: ein `use` lässt sich umschreiben, eine Abhängigkeit muss deklariert
 werden — und genau die wird beim Umzug zum zusätzlichen Pin.
 
@@ -5275,16 +5278,10 @@ Zwei Tests halten das fest (`crates/host-plugins/tests/manifest_reach.rs`):
 keine Quelle bindet eine Datei **außerhalb ihrer eigenen Kiste** ein, und keine
 Kiste mit `plugin.json` vergisst, es zu exportieren.
 
-Die erste fragte lange nur nach Manifesten — ihre Regel war
-`arg.contains("plugin.json")`, sie konnte also bei genau einem Dateinamen
-anschlagen und bei keinem anderen. Der Zugriff, den sie deshalb nie sehen
-konnte, war real und lag die ganze Zeit da: `adapter-caldav` bindet die
-Wire-Contract-Fixture der App ein (`shared/contracts/`). Die Frage ist nicht,
-welche Datei gelesen wird, sondern ob eine cargo-Abhängigkeit sie erreichen
-könnte. Die drei bestehenden Zugriffe stehen namentlich in `KNOWN_REACHES`, mit
-Begründung — zwei davon liest die App ihre eigene Datei, der dritte ist Schuld
-und wartet auf die Entscheidung, wie ein ausgelagerter Adapter eingebunden wird
-(Submodul behält den Pfad, cargo-git-Abhängigkeit nicht).
+Die Frage ist nicht, welche Datei gelesen wird, sondern ob eine
+cargo-Abhängigkeit sie erreichen könnte. Die bestehenden Zugriffe stehen
+namentlich in `KNOWN_REACHES`, mit Begründung: Kisten des Kerns lesen die
+Vereinbarungen in `shared/contracts/`, die auch die Oberflächen prüfen.
 
 #### Wie ein Adapter heißt
 
@@ -5361,9 +5358,25 @@ trägt keine Adapternamen mehr.
 
 #### Wonach die Tests fragen
 
-Was ein Adapter *verspricht* — welche Kind-Zeichenkette er beansprucht, ob er
-ein Konten-Schema deklariert, wie viele Personen er einer Aufgabe zuweisen kann
-— wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
+Was für jeden Adapter gilt, prüft er selbst: `crates/adapter-checks` hält es
+fest, und jede Plugin-Kiste lässt es mit einer Zeile in `tests/aperio.rs`
+laufen (`every_check!`). Aperio nimmt ihn auf; seine freiwilligen Exporte sind
+die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
+Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen,
+was es abfragt, liest er auch, und worauf er nicht verzichten kann, ist
+Pflicht; er sagt, wie schnell er gefragt werden darf und wie viele Personen
+eine Aufgabe bekommen kann; hält er neben dem Datenbestand noch etwas, sagt er,
+warum seine Konten auf andere Geräte dürfen; jeder
+Eintrittspunkt fängt seine Panik; was er über die Vorgaben seiner Traits hinaus
+kann, steht in der Vtable; und keinen Text einer Ablehnung schreibt er von Hand
+(`crates/marker-text`). Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
+zweites Mal: Jedes Konto ist unter ihnen gespeichert, eine andere Schreibweise
+ließe es ohne Adapter oder ohne Anmeldung zurück.
+Ob sich die Adapter **miteinander** vertragen und die Sprachen der App sprechen,
+weiß erst, wer sie zusammen nimmt; das fragt `adapter_checks::together`.
+
+Was der Host von den gebündelten Adaptern wissen muss — welche einen
+Datenbestand halten — wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
 (`crates/host-plugins/tests/manifests_parse.rs`). Quelle ist ein
 `PluginManager`, den `register_all_static` gefüllt hat, plus
 `host_core::builtin_adapters::builtin_manifests()` für die beiden Adapter, die
@@ -5491,7 +5504,8 @@ Modus, den ein Host umschaltet, sondern *welcher Host es ist*:
 - **Mobile.** `cal-ffi` hängt von `host-plugins` ab und schaltet dessen
   Adapter-Features einzeln ein (`caldav`, `ical`, `google`, …, je ein
   `dep:adapter-X-plugin`); `register_all_static` übergibt jedes an
-  `PluginManager::register_static`. Ein Adapter ist dort **Quelltext, den die
+  `PluginManager::register_linked`. Welche freiwilligen Exporte ein Plugin hat,
+  sagt es dabei selbst (`linked()`, geschrieben von `declare_linked!`). Ein Adapter ist dort **Quelltext, den die
   App mitkompiliert**.
 
 Die Feature-Liste `static` in `crates/host-plugins/Cargo.toml` ist damit die
@@ -5736,7 +5750,7 @@ Dieser Ablauf stellt sicher, dass bei einem Update keine Nutzerdaten verloren ge
 
 | Plattform | Signing-Methode |
 |---|---|
-| macOS | Developer ID, von Apple beglaubigt (notarisiert) |
+| macOS | Developer ID, von Apple beglaubigt (notarisiert); vorerst unsigniert, bis die Secrets da sind |
 | Windows | Vorerst unsigniert |
 | Linux | GPG-Signatur der Binary (optional) |
 
@@ -5744,8 +5758,9 @@ Unterschrieben wird im Repository des Desktops, in seinem Paketbau
 (`packaging/macos/sign.sh`): erst die Plugins, dann das Programm, dann prüft
 Apple beide. An ein einzelnes Programm lässt sich Apples Beleg nicht anheften;
 macOS fragt ihn beim ersten Start ab und braucht dafür eine Verbindung. Ein Bau
-ohne Zertifikat (etwa ein PR aus einem fremden Fork) bleibt unsigniert und sagt
-es, eine Veröffentlichung ohne Zertifikat scheitert.
+ohne Zertifikat bleibt unsigniert und sagt es, auch eine Veröffentlichung, denn
+das Repository hat noch keines (Toni, 2026-12-30). Ein Zertifikat, das nicht
+funktioniert, hält den Bau an.
 
 ---
 

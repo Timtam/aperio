@@ -78,6 +78,15 @@ impl AccountSecretSlot {
             Self::KeyPassphrase => "key_passphrase",
         }
     }
+
+    /// Whether a credential here goes to the user's other devices, end-to-end encrypted. The
+    /// host decides that by its own list; a test there holds the two together.
+    pub fn travels(self) -> bool {
+        match self {
+            Self::RefreshToken | Self::Password | Self::ApiToken | Self::OauthClientSecret => true,
+            Self::AccessToken | Self::KeyPassphrase => false,
+        }
+    }
 }
 
 /// How a field is presented and validated. Drives the input type on both
@@ -421,6 +430,11 @@ pub struct AccountSchema {
     /// on the device. Absent where that is a matter of the server the user names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub privacy_policy: Option<PrivacyPolicy>,
+
+    /// The field that says best which place this is, by its key: an account nobody gave a name
+    /// is called after what stands there, and after its host where that is an address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_after: Option<String>,
 }
 
 /// Which plugin entry point an action drives.
@@ -558,6 +572,16 @@ impl AccountSchema {
     /// through creating an account.
     pub fn validate(&self) -> PluginResult<()> {
         self.validate_actions()?;
+        if let Some(key) = &self.named_after {
+            // The name is shown, and travels where the account holds data too: a secret does
+            // neither, and what is of this device alone does not travel.
+            let names = |field: &AccountField| !field.is_secret() && !field.device_local;
+            if !self.field(key).is_some_and(names) {
+                return Err(PluginError::Manifest(format!(
+                    "account.named_after names `{key}`, which is no field to be read"
+                )));
+            }
+        }
         if let Some(policy) = &self.privacy_policy {
             if policy.provider.trim().is_empty() || !policy.url.starts_with("https://") {
                 return Err(PluginError::Manifest(
@@ -806,6 +830,40 @@ mod tests {
         AccountSchema {
             fields,
             ..Default::default()
+        }
+    }
+
+    /// The name is shown and travels.
+    #[test]
+    fn an_account_is_named_after_a_field_to_be_read() {
+        let mut schema = schema_of(vec![
+            AccountField {
+                key: "url".into(),
+                label: "Address".into(),
+                ..Default::default()
+            },
+            AccountField {
+                key: "password".into(),
+                kind: AccountFieldKind::Secret,
+                label: "Password".into(),
+                secret_slot: Some(AccountSecretSlot::Password),
+                ..Default::default()
+            },
+            AccountField {
+                key: "folder".into(),
+                kind: AccountFieldKind::Directory,
+                label: "Folder".into(),
+                device_local: true,
+                ..Default::default()
+            },
+        ]);
+        let mut taken = |key: &str| {
+            schema.named_after = Some(key.into());
+            schema.validate().map_err(|err| err.to_string())
+        };
+        assert_eq!(taken("url"), Ok(()));
+        for key in ["password", "folder", "adress"] {
+            assert!(taken(key).unwrap_err().contains(key));
         }
     }
 

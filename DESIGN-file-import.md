@@ -188,7 +188,7 @@ Zielkalender über den Zeitraum der Termine.
   (`FileImportFormat`, beim Laden geprüft), der Einstieg
   `aperio_plugin_import_file` (`ImportFileFn`, `StaticHooks::import_file_fn`,
   `PluginManager::import_file`), im SDK `declare_import_file!` und
-  `import_file: yes`, statisch `register!(crate, import_file)`;
+  `import_file: yes`, auch in `declare_linked!`;
   `host_core::file_import` (`import_formats`, `format_for`, `import_file`,
   höchstens 25 MB) und die Aufrufe des Hosts (`file_import_formats`,
   `open_calendar_file`). Die Typen `ImportedEvent` und `ImportFormat` kommen
@@ -206,7 +206,7 @@ Zielkalender über den Zeitraum der Termine.
     (`STATUS:CANCELLED`, `METHOD:CANCEL`) und eine Antwort (`METHOD:REPLY`,
     `COUNTER`) fügen nichts hinzu und werden benannt, ebenso Aufgaben,
     Notizen, Frei/Belegt und Unlesbares. Proben in
-    `crates/adapter-ical/tests/fixtures/` (Outlook-Einladung, Teams-Serie,
+    `adapters/ical/adapter-ical/tests/fixtures/` (Outlook-Einladung, Teams-Serie,
     Google-Einladung, Apple-Export, Absage, Antwort).
 - **I3 Desktop** (gebaut). „Importieren …“ in der Werkzeugleiste und Strg+O
   öffnen den Dateidialog mit dem Filter der Registry (`useFileImport`); eine

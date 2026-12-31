@@ -475,6 +475,40 @@ pub fn adapter_text(
     })?
 }
 
+/// What the adapter behind `adapter_kind` says of itself, whether or not it can be used here:
+/// it may be switched off, and its library may not have opened.
+pub fn manifest_of(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+) -> Option<PluginManifest> {
+    let mut own = builtin_manifests().into_iter();
+    own.find(|manifest| manifest.serves_kind(adapter_kind))
+        .cloned()
+        .or_else(|| plugin_manifest(manager, adapter_kind))
+}
+
+/// The same of the plugins alone.
+///
+/// A plugin whose LIBRARY would not load still parsed its manifest — the manager keeps it on
+/// the failed-load list for the plugins panel to explain. This is the desktop's ordinary
+/// breakage: a quarantined DLL, an ABI refusal after an update, a bundled adapter missing from
+/// the staged directory. The account rows stay on screen saying "plugin missing", and they can
+/// say it about something with a name.
+pub(crate) fn plugin_manifest(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+) -> Option<PluginManifest> {
+    if let Some(plugin) = manager.any_plugin_for_adapter_kind(adapter_kind) {
+        return Some(plugin.manifest.clone());
+    }
+    let failed = manager.failed_loads().into_iter();
+    let failed: Vec<_> = failed.filter_map(|failed| failed.manifest).collect();
+    // The adapter whose kind it is, before one that adopted it.
+    let own = |it: &&PluginManifest| it.adapter_kind.as_deref() == Some(adapter_kind);
+    let adopted = || failed.iter().find(|it| it.adopts_kind(adapter_kind));
+    failed.iter().find(own).or_else(adopted).cloned()
+}
+
 /// `read` of the manifest behind `adapter_kind` and its texts.
 fn of_manifest<T>(
     manager: &plugin_core::PluginManager,
@@ -482,26 +516,15 @@ fn of_manifest<T>(
     lang: &str,
     read: impl Fn(&PluginManifest, &plugin_core::StringCatalogue) -> T,
 ) -> Option<T> {
-    for manifest in builtin_manifests() {
-        if manifest.serves_kind(adapter_kind) {
-            return Some(read(manifest, &manifest.strings));
-        }
-    }
-    if let Some(plugin) = manager.any_plugin_for_adapter_kind(adapter_kind) {
-        let strings = plugin_core::PluginManager::strings_for(&plugin, lang);
-        return Some(read(&plugin.manifest, &strings));
-    }
-    // A plugin whose LIBRARY would not load still parsed its manifest — the
-    // manager keeps it on the failed-load list for the plugins panel to explain
-    // — and a manifest is all a name needs. This is the desktop's ordinary
-    // breakage: a quarantined DLL, an ABI refusal after an update, a bundled
-    // adapter missing from the staged directory. The account rows stay on
-    // screen saying "plugin missing", and they can say it about something with
-    // a name.
-    let failed = manager.failed_loads().into_iter();
-    let mut manifests = failed.filter_map(|failed| failed.manifest);
-    let manifest = manifests.find(|manifest| manifest.serves_kind(adapter_kind))?;
-    Some(read(&manifest, &manifest.strings))
+    let manifest = manifest_of(manager, adapter_kind)?;
+    // A plugin that is there may have texts its manifest has not.
+    let plugin = manager.any_plugin_for_adapter_kind(adapter_kind);
+    let plugin = plugin.filter(|it| it.manifest.id == manifest.id);
+    let strings = plugin.map(|it| plugin_core::PluginManager::strings_for(&it, lang));
+    Some(read(
+        &manifest,
+        strings.as_deref().unwrap_or(&manifest.strings),
+    ))
 }
 
 /// The plugin kinds plus the built-in ones, sorted and deduplicated the same
@@ -528,6 +551,18 @@ pub fn all_adapter_kinds(manager: &plugin_core::PluginManager, lang: &str) -> Ve
 mod tests {
     use super::*;
     use crate::accounts::AdapterKind;
+
+    /// The host's own two keep to what every adapter does. Neither asks a provider.
+    #[test]
+    fn the_host_s_own_adapters_keep_to_the_rules_of_all() {
+        for manifest in builtin_manifests() {
+            adapter_checks::names_its_kinds(manifest);
+            adapter_checks::says_it_in_every_language(manifest);
+            adapter_checks::has_a_form(manifest);
+            adapter_checks::assigns(manifest, &[]);
+            adapter_checks::says_its_gap(manifest, &["it asks nobody"]);
+        }
+    }
 
     /// TODO B7 222: "after the start" is offered where it is kept. The local
     /// store keeps it; an account whose adapter declares nothing, or is not
@@ -655,6 +690,27 @@ mod tests {
         let (name, short) = kind_name_for(&manager, "caldav", "de");
         assert_ne!(name, "caldav", "a failed load still parsed its manifest");
         assert_eq!(short, "CalDAV");
+        assert!(manifest_of(&manager, "caldav").is_some());
+    }
+
+    /// What it is does not change because its library is gone: a place for the dataset still
+    /// goes with the sync, and still stays on this device.
+    #[test]
+    fn a_place_whose_library_would_not_open_is_still_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let plugin_dir = dir.path().join("com.aperio.sync-adapter-webdav");
+        std::fs::create_dir_all(&plugin_dir).expect("plugin dir");
+        let manifest = adapter_webdav_plugin::MANIFEST;
+        std::fs::write(plugin_dir.join("plugin.json"), manifest).expect("write manifest");
+        let manager = plugin_core::PluginManager::new("0.1.0");
+        assert_eq!(manager.scan_dir(dir.path()).len(), 1);
+
+        let plugins = crate::sync_target::LoadedPlugins(&manager);
+        let says = crate::sync_target::SyncPlugins::manifest(&plugins, "webdav");
+        assert!(says.is_some_and(|it| it.only_syncs()));
+        assert!(!crate::accounts::travels_between_devices(
+            &manager, "webdav"
+        ));
     }
 
     /// The two host-internal kinds are persisted in `accounts.adapter_kind` and

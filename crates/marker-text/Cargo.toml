@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Aperio — finds error texts written by hand that only the core may render. For tests, of this workspace and of the apps."
+description = "Aperio — finds error texts written by hand that only the core may render. For tests: of this workspace, the adapters and the apps."
 publish = false
 
 [dependencies]

@@ -21,15 +21,16 @@ use crate::device_names::set_local_device_name;
 use crate::event_log::{DeviceSummary, SyncPreview};
 use crate::sync_log::SyncLogRepo;
 use crate::sync_target::{
-    self, Described, HostKeyPreview, HostKeyPreviewStatus, Refusal, SyncHost,
+    self, Described, HostKeyPreview, HostKeyPreviewStatus, LoadedPlugins, Refusal, SyncHost,
+    SyncTargetSummary,
 };
 use crate::user_prefs::UserPrefsRepo;
 
 mod page;
 
 pub use page::{
-    SyncDeviceRow, SyncDevices, SyncLogLine, SyncPage, SyncPlaceButton, SyncPlaceGroup,
-    SyncPlaceRow,
+    new_sync_places, NewSyncPlace, NewSyncPlaces, SyncDeviceRow, SyncDevices, SyncLogLine,
+    SyncPage, SyncPlaceButton, SyncPlaceGroup, SyncPlaceRow,
 };
 
 /// Where the dataset is kept.
@@ -182,6 +183,12 @@ impl SyncActions<'_> {
         UserPrefsRepo::new(self.sync.db)
     }
 
+    /// What this device syncs through.
+    fn current(&self) -> Option<SyncTargetSummary> {
+        let accounts = AccountsRepo::new(self.sync.db);
+        sync_target::summary(&self.prefs(), &accounts, &LoadedPlugins(self.sync.plugins))
+    }
+
     // ── where the dataset is kept ──────────────────────────────────────────
 
     /// Sync through `place` from now on. `passphrase` is that of the dataset there, or of the
@@ -332,9 +339,8 @@ impl SyncActions<'_> {
 
     /// Stop syncing on this device.
     pub fn disconnect(&self, answers: &Said) -> Step<Outcome> {
-        let (prefs, accounts) = (self.prefs(), AccountsRepo::new(self.sync.db));
         // Unknown counts as gone: the stricter words mislead nobody.
-        let stays = sync_target::summary(&prefs, &accounts).is_some_and(|it| !it.removes_account);
+        let stays = self.current().is_some_and(|it| !it.removes_account);
         let text = said(match stays {
             true => "adapterDisconnectConfirmKeep",
             false => "adapterDisconnectConfirm",

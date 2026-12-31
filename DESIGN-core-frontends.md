@@ -377,6 +377,7 @@ Wo dieses Gerät synchronisiert, welche Konten dafür taugen, wer teilnimmt und 
 
 - `sync_page` gibt die Seite: ob dieses Gerät synchronisiert, über welches Konto, und die Konten, die einen Datensatz halten können, nach Art gruppiert. Jedes sagt, was es für die Synchronisation ist, wie der Knopf heißt, der es wählt, und welchen Fingerabdruck seines Servers du bestätigt hast.
 - Einen Ort zu wählen ist ein Aufruf für beide Wege (`choose_sync_place`): ein vorhandenes Konto in den Einstellungen, ein ausgefülltes Formular beim ersten Start. Der Kern fragt der Reihe nach, was er wissen muss: ob du dem Server traust, und ob dieses Gerät einem Datensatz beitreten soll, der dort schon liegt. Fehlt eine Passphrase oder passt sie nicht, sagt er das, bevor er nach dem Beitreten fragt (`asks_passphrase`), und nichts hat sich geändert.
+- Welche Orte der erste Start anbietet, sagt `new_sync_places`: die, zu denen ihr Formular alles sagt. Wo man sich im Browser anmeldet, braucht es erst ein Konto; ein Satz sagt, wie du dahin kommst. Der Kern kennt dafür keine Anbieter. Jeder Adapter sagt selbst, ob er nur Speicher ist, ob man sich anmeldet und wonach ein Konto heißt, dem niemand einen Namen gab (`named_after`).
 - Trennen, einen Fingerabdruck verwerfen, die Verschlüsselung ein- oder ausschalten, ein Gerät von der Liste nehmen und das Protokoll leeren fragen vorher, auf beiden Oberflächen mit denselben Worten.
 - Eine Änderung am Datensatz wartet auf einen laufenden Abgleich. Die Frage kommt trotzdem sofort, gewartet wird nach der Antwort.
 - Leerzeichen um eine Passphrase zählen nie.
@@ -485,8 +486,9 @@ Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern
 
 Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern. Was heute `..` heißt, ist nach dem Auszug das Submodul `core/`.
 
-- **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
+- **Der Kern** ist der Hauptordner: `crates/`, `adapters/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
 - **Der Desktop** ist `desktop/` (bis zu seinem Auszug, §4.2) mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
+- **Ein Adapter** ist ein Ordner, `adapters/ews/` und so weiter, mit drei Crates: dem Adapter, seinem Plugin (`-plugin`, auch für das Handy, das alles fest einbaut) und der ladbaren Bibliothek (`-cdylib`). Alle drei gehören zum Cargo-Workspace des Kerns, bis die Adapter ausziehen (§4.3). Was Aperio von jedem Adapter verlangt, prüft er selbst, mit einer Zeile in `tests/aperio.rs` (`crates/adapter-checks`). Die eigenen Kalender (`adapter-local`) und der Gerätekalender (`adapter-device-calendar`) sind keine Plugins und bleiben unter `crates/`.
 - **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
 - **Das Handy** ist `mobile/` (bis zu seinem Auszug, §4.2) mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
 - **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
@@ -504,6 +506,18 @@ Die Repositorys liegen unter `aperio-cal/`. Jede App hat ihre Geschichte mitgeno
 - **Wer etwas ändert, das eine App benutzt**, probiert es dort mit dem Submodul auf dem eigenen Zweig, bevor es in den Kern kommt.
 - **Fehlerberichte, Hilfe, TODO.md und die Entwürfe** bleiben beim Kern.
 - **Zugangsdaten** für die Veröffentlichung liegen nur in dem Repository, das sie braucht.
+
+### 4.3 Die Adapter in eigenen Repositorys (Stufe 6)
+
+Jeder Adapter bekommt sein Repository, `aperio-cal/ews` und so weiter. Der Kern kennt danach keinen mehr, und jede App holt sich die, die sie will.
+
+- **Ein Repository** hat zwei Crates, den Adapter und sein Plugin, mit eigenem Cargo-Workspace und eigener Lockfile. Es baut und testet für sich. Die Crates des Kerns (`cal-core`, `plugin-sdk` und die wenigen anderen) holt es aus dessen Repository.
+- **Eine App** nennt jeden Adapter mit einer Zeile in ihrer `Cargo.toml`, als Git-Abhängigkeit mit einem Tag. Dieselbe Datei lenkt mit `[patch]` alle Crates des Kerns auf ihr Submodul `core/` um. Adapter und App bauen so gegen denselben Kern, und es gibt jede seiner Crates genau einmal. Welchen Kern ein Adapter für seine eigenen Tests nimmt, spielt dabei keine Rolle.
+- **Einen neuen Stand** eines Adapters holt eine App, indem sie den Tag ändert. Passt er nicht zu ihrem Kern, baut sie nicht.
+- **Die Liste der Adapter** steht in der App: je eine Zeile, die `linked()` des Plugins an den `PluginManager` gibt. `adapter_checks::together` prüft dort, dass sich ihre Adapter vertragen.
+- **Die ladbaren Bibliotheken** gehören zum Desktop, denn nur er lädt zur Laufzeit. Je Adapter liegt dort eine kleine Hülle, und `stage-plugins` und `pack-plugins` ziehen mit um.
+- **Der Kern** testet mit Muster-Plugins statt mit echten Adaptern.
+- **Ein Konto ohne Adapter** bleibt auf dem Gerät und sagt, dass kein Adapter es bedient. Das kommt vor, sobald nicht mehr jede App jeden Adapter hat.
 
 ## 5. Ein Verhalten statt zweier
 
@@ -524,6 +538,7 @@ Und am 2026-12-30:
 Und zum Auszug, ebenfalls am 2026-12-30:
 
 - **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
+- **Die Adapter** kommen nicht über den Kern in die Apps: Jede App holt sich ihre selbst und hat damit die Wahl (§4.3). Auch ihre zwölf Repositorys sind öffentlich, mit derselben Lizenz und ihrer Geschichte.
 - **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
 - **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche. Alle drei stehen im Hauptordner ihres Repositorys: die des Kerns und die des Desktops in `Cargo.toml`, die des Handys in `app.json`.
 

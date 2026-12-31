@@ -3160,7 +3160,7 @@ mod tests {
             // alarm that makes the iPhone and a voice assistant announce it.
             // The adapter half — that reminder becoming a VALARM on the wire —
             // is pinned by `a_calendar_default_reaches_the_wire_as_a_valarm`
-            // in adapter-caldav, off the same fixture.
+            // in ical-mapping, off the same fixture.
             let db = prefs_db();
             UserPrefsRepo::new(&db)
                 .set(

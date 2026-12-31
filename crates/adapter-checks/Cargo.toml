@@ -1,0 +1,31 @@
+[package]
+name = "adapter-checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio — what every adapter has to keep to, as tests an adapter's own repository runs, and what an app asks of the adapters it takes together."
+
+[dependencies]
+# A plugin is named by its own SDK's types; the checks only read them.
+plugin-core.workspace = true
+# Which app version a plugin is taken in by.
+cal-core.workspace = true
+# Finds the texts only the core may write.
+marker-text.workspace = true
+# The slots a plugin fills and the methods its adapter has are read from the sources.
+syn = { version = "2", features = ["full", "visit"] }
+# A manifest names its texts in many places, which are all `…_key` in its JSON.
+serde_json.workspace = true
+
+[dev-dependencies]
+# The adapter of nobody the checks are tried on (`tests/tiny`, `tests/tiny-plugin`).
+async-trait.workspace = true
+plugin-sdk.workspace = true
+serde.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

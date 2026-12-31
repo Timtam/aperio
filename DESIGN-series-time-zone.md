@@ -152,7 +152,7 @@ keinen, dort ist die Wahl Tonis Sache.
   Abschaltung von EWS in Exchange Online ab Oktober 2026 betrifft ihn nicht.
 - **40a — Lizenzhinweis bei den Daten.** Die CLDR-Datei liegt mit ihrer
   Unicode-Lizenz V3 und einer Herkunftsdatei in `crates/cal-core/cldr/` (bis
-  zum Datei-Import in `crates/adapter-ews/cldr/`), und der Kopf der erzeugten
+  zum Datei-Import in `adapters/ews/adapter-ews/cldr/`), und der Kopf der erzeugten
   Tabelle nennt sie. Eine Seite mit Open-Source-Hinweisen
   in beiden Apps ist eine eigene Aufgabe.
 - **41a — der Server wird gefragt.** Ein Exchange-Server lehnt einen

@@ -284,8 +284,10 @@ impl Host {
     /// Read an account that was added or changed at once: storing a password
     /// asks no provider, so what could not be read before would stay said until
     /// the next pass, and a password that is still wrong would look right. One
-    /// that has no calendars, lists or address books has nothing to read.
+    /// that has no calendars, lists or address books has nothing to read. The
+    /// one this device syncs through has a round as well.
     pub fn read_anew(&self, account: &Account) {
+        self.synced_through_anew(&account.id);
         let plugin = self
             .plugin_manager
             .plugin_for_adapter_kind(account.adapter_kind.as_str());

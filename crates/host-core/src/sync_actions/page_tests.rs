@@ -67,7 +67,7 @@ async fn the_chosen_account_says_whether_it_works() {
     let sftp = device.server();
     let sync = device.sync();
     sync.trust_host_key("nas:22", "SHA256:a").unwrap();
-    sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
+    crate::sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
 
     let works = page(&device, status(true, None));
     let words = "Dieses Gerät synchronisiert über das Konto Work.";

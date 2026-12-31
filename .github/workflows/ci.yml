@@ -37,6 +37,7 @@ jobs:
           filters: |
             rust:
               - 'crates/**'
+              - 'adapters/**'
               # What decides whether any adapter reaches a build
               # (`stage-plugins`), and what checks the generated files.
               - 'xtask/**'

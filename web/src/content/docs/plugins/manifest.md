@@ -345,7 +345,7 @@ out of the account row, and hands your plugin back the init config it asked for.
 | `hint` / `hint_key` | Optional explanatory line under the field. Same arrangement. |
 | `required` | Whether the form refuses to submit without it. |
 | `default` | Starting value — a boolean for `bool`, a string otherwise. A `number` default is a string too (`"22"`), and it must parse. |
-| `secret_slot` | Present exactly when the field is a secret. One of `access_token`, `refresh_token`, `password`, `api_token`, `oauth_client_secret`, `key_passphrase`. |
+| `secret_slot` | Present exactly when the field is a secret. One of `access_token`, `refresh_token`, `password`, `api_token`, `oauth_client_secret`, `key_passphrase`. With end-to-end encryption a credential goes to the user's other devices, except in `access_token` and `key_passphrase`: do not require a field in one of those, or the account opens on no other device. An account that only stores Aperio's own data stays on its device, and so do its credentials. |
 | `options` | The choices, for `kind: "choice"`. Each is `{ "value", "label" }` with an optional `label_key`. Rejected on any other kind. |
 | `min` / `max` | Accepted range, for `kind: "number"`. Rejected on any other kind. |
 | `device_local` | Whether this value stays on the machine that entered it. See below. |
@@ -397,8 +397,8 @@ looking, and guessing wrong is costly in both directions: too eager and the
 user retypes settings on every device they own, too shy and one machine's paths
 overwrite another's.
 
-Secrets are already device-local by a different route — they live in the
-platform keychain, never in the account row — so there is no need to mark them.
+A secret needs no such mark. It lives in the platform keychain, never in the
+account row, and its slot says whether it goes to the other devices.
 
 **A field is a secret only together with its slot, and a secret never reaches
 `config_json`.** That column is documented as non-secret and is appended to the
@@ -432,7 +432,7 @@ Endpoints, scopes and the token exchange are yours, behind your
 | `client_id_field` | Which declared field holds the client id. Must not be a secret — a client id travels in every authorization URL anyway, and the host needs it in the row to record which registration an account belongs to. |
 | `client_secret_field` | Which field holds the client secret, for providers that require one. Omit for a public PKCE client. Must be a secret in the `oauth_client_secret` slot. That field's `required` flag also decides what opening an account does when the keychain holds no client secret: a required one refuses, an optional one opens without it. A keychain that will not *answer* is refused either way. |
 | `refresh_token_field` | Init-config key the refresh token is merged under at open time. Omit if you do not want one kept. |
-| `access_token_field` | The same for the access token. Usually omitted: an adapter that re-mints on first use would rather not be handed one the host has to keep fresh. |
+| `access_token_field` | The same for the access token, on the device it was given to: it never goes to the user's other devices, so your adapter has to open without it. Usually omitted, as an adapter that gets one with its first request works the same everywhere. |
 | `builtin_provider` | Names a credential set the app build may carry for your provider. Optional. |
 | `app_redirect_uri` | The redirect the host hands you where it cannot run a loopback listener — mobile. Defaults to `aperio://oauth-callback`. |
 
@@ -471,6 +471,23 @@ itself, and offers a link to this page. `provider` is the provider's name as the
 user knows it, and `url` must begin with `https://`. Leave the block out where
 the server is the user's own: Aperio then says that the server's policy applies.
 
+### `named_after`
+
+```json
+"named_after": "url"
+```
+
+The key of the field that says best which place an account is, for an adapter
+with `sync`. When a device starts, its owner can describe such a place before
+there is an account for it, and nobody asks them for a name. Aperio then calls
+the account after what stands in this field, and after the host where the field is
+a `url`. The field must be one of `fields`, no `secret` and not `device_local`,
+as the name travels to the other devices where the account holds data too.
+
+Without `named_after` the account is called by the kind's short name.
+`adapter-checks` accepts that only where no field could name it, or where the
+adapter has an `oauth` block: signing in takes an account, which the user names.
+
 ### `host_channel`
 
 ```json
@@ -484,8 +501,8 @@ authority nobody requested is authority nobody audited.
 ## Where the host looks
 
 The bundled plugins keep their manifest at
-`crates/adapter-<provider>-plugin/plugin.json` — one crate per provider,
-whatever it serves, because an adapter is no longer a calendar thing or a
-storage thing but whichever of those its capabilities say. A distributed
+`adapters/<provider>/adapter-<provider>-plugin/plugin.json` — one folder per
+provider, whatever it serves, because an adapter is no longer a calendar thing
+or a storage thing but whichever of those its capabilities say. A distributed
 plugin ships the manifest inside its `.aperio` archive alongside the shared
 library.

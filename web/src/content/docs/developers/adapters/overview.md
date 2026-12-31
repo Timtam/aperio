@@ -3,9 +3,10 @@ title: "Adapters"
 ---
 
 An **adapter** turns one provider's API into Aperio's `cal-core` vocabulary.
-Each lives in `crates/adapter-<provider>` as a normal Rust library and
-implements the `cal-core` feature traits it can support; a matching
-`crates/adapter-<provider>-plugin` exposes it over the plugin ABI.
+Each has a folder of its own, `adapters/<provider>`. In it,
+`adapter-<provider>` is a normal Rust library that implements the `cal-core`
+feature traits it can support, and `adapter-<provider>-plugin` exposes it over
+the plugin ABI.
 
 ## The capability model
 
@@ -436,6 +437,8 @@ the text a log shows. A guard test
 (`crates/marker-text`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
 starts with a token or names a wait; text built from pieces it cannot see.
+The core asks it of its own crates, each adapter of itself (`every_check!`
+of `adapter-checks`), and each app of what it writes.
 
 - **A busy provider** is `cal_core::Error::provider_busy(BusyDetail, BusyReach)`:
   a `forbidden` refused as `provider-busy`. The reach says what

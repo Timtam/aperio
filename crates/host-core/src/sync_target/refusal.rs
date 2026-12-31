@@ -55,6 +55,7 @@ impl From<Unbuildable> for Refusal {
             Unbuildable::HostKeyNotTrusted { .. } => "host_key_not_trusted",
             Unbuildable::MissingCredential { .. } => "auth",
             Unbuildable::AccountMissing { .. } => "not_found",
+            Unbuildable::FlagUnread { .. } => "internal",
             Unbuildable::NotConfigured
             | Unbuildable::Incomplete { .. }
             | Unbuildable::PluginRefused { .. } => "invalid_input",
@@ -68,7 +69,7 @@ impl From<ConnectError> for Refusal {
     fn from(err: ConnectError) -> Self {
         let code = match &err {
             ConnectError::HostKeyNotTrusted { .. } => "host_key_not_trusted",
-            ConnectError::UnknownKind(_)
+            ConnectError::NoNewPlace(_)
             | ConnectError::NoPlugin(_)
             | ConnectError::Invalid(_)
             | ConnectError::PluginRefused(_) => "invalid_input",
