@@ -38,6 +38,11 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // Outlook consistency). Reminders for cancelled events are always
     // suppressed regardless of this toggle.
     "view.showCancelledEvents",
+    // Whether a hidden calendar or list can be chosen for something new, and by
+    // how much a time field moves.
+    "pickers.showHiddenCalendarTargets",
+    "pickers.showHiddenTaskListTargets",
+    "editor.timeStepMinutes",
     // Backlog column width in the week/month planner — a layout choice the
     // user wants kept consistent across devices.
     "backlog.width",

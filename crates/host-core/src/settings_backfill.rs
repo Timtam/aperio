@@ -40,12 +40,18 @@ use crate::user_prefs::UserPrefsRepo;
 const SETTINGS_BACKFILL_PREF: &str = "settingsSync.backfillVersion";
 
 /// The current generation. 1 = `signatures.list` joined the whitelist
-/// (2026-08); the bindings had been syncing without it.
-const SETTINGS_BACKFILL_VERSION: i64 = 1;
+/// (2026-08); the bindings had been syncing without it. 2 = three settings
+/// that were always said to sync, and did not (2026-12).
+const SETTINGS_BACKFILL_VERSION: i64 = 2;
 
 /// Keys that joined the whitelist, by the generation that added them. A key
 /// is re-emitted by every device whose recorded generation is older.
-const NEWLY_SYNCED_KEYS: &[(i64, &str)] = &[(1, "signatures.list")];
+const NEWLY_SYNCED_KEYS: &[(i64, &str)] = &[
+    (1, "signatures.list"),
+    (2, "pickers.showHiddenCalendarTargets"),
+    (2, "pickers.showHiddenTaskListTargets"),
+    (2, "editor.timeStepMinutes"),
+];
 
 /// Re-emit every local value of a newly whitelisted key, once per generation.
 /// Best-effort and silent: a failed read skips that key (the next launch
@@ -188,7 +194,7 @@ mod tests {
 
         backfill_newly_synced_settings(&writer, &shared);
         // The marker is advanced, so a second launch re-emits nothing.
-        assert_eq!(marker(&db).as_deref(), Some("1"));
+        assert_eq!(marker(&db), Some(SETTINGS_BACKFILL_VERSION.to_string()));
         backfill_newly_synced_settings(&writer, &shared);
 
         let text = flush_and_read(&tmp, writer).await;
@@ -210,7 +216,7 @@ mod tests {
 
         backfill_newly_synced_settings(&writer, &shared);
 
-        assert_eq!(marker(&db).as_deref(), Some("1"));
+        assert_eq!(marker(&db), Some(SETTINGS_BACKFILL_VERSION.to_string()));
         let text = flush_and_read(&tmp, writer).await;
         assert!(!text.contains("settings.updated"), "got: {text}");
     }
@@ -228,7 +234,7 @@ mod tests {
 
         backfill_newly_synced_settings(&writer, &shared);
 
-        assert_eq!(marker(&db).as_deref(), Some("1"));
+        assert_eq!(marker(&db), Some(SETTINGS_BACKFILL_VERSION.to_string()));
         let text = flush_and_read(&tmp, writer).await;
         assert!(!text.contains("settings.updated"), "got: {text}");
     }
@@ -258,6 +264,15 @@ mod tests {
         let text = flush_and_read(&tmp, writer).await;
         assert!(text.contains("window.closeToTray"), "got: {text}");
         assert!(!text.contains("signatures.list"), "got: {text}");
+    }
+
+    /// `cal_core::settings` promises it, and so does what the settings say.
+    #[test]
+    fn every_setting_is_the_same_on_all_devices() {
+        let stay: Vec<_> = cal_core::settings::setting_keys()
+            .filter(|key| !is_synced_key(key))
+            .collect();
+        assert!(stay.is_empty(), "these stay on their device: {stay:?}");
     }
 
     #[test]
