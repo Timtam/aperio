@@ -538,7 +538,7 @@ Und zum Auszug, ebenfalls am 2026-12-30:
 
 - **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
 - **Die Adapter** kommen nicht über den Kern in die Apps: Jede App holt sich ihre selbst und hat damit die Wahl (§4.3). Auch ihre zwölf Repositorys sind öffentlich, mit derselben Lizenz und ihrer Geschichte.
-- **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
+- **Dieses Repository** (Kern, Fehlerberichte, `TODO.md`, Entwürfe) ist seit dem 2026-12-31 `aperio-cal/aperio`, davor `Timtam/aperio`. GitHub leitet die alte Adresse weiter, solange unter `Timtam` kein neues `aperio` entsteht. Cargo unterscheidet Quellen nach dem Text ihrer Adresse: Adapter und Apps müssen den Kern gleich nennen, sonst greift das `[patch]` der App nicht, und der Kern ist zweimal da.
 - **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche. Alle drei stehen im Hauptordner ihres Repositorys: die des Kerns und die des Desktops in `Cargo.toml`, die des Handys in `app.json`.
 
 ## 6. Später zu entscheiden

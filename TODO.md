@@ -329,6 +329,7 @@ Siehe DESIGN §4.2.
       Pull Request mit einer sichtbaren Änderung nennt seinen für die Hilfe
       (§24.6). Punkte dieser Liste, die einen Pfad unter `web/` nennen, meinen
       dort denselben ohne diesen Ordner.
+    - [x] Dieses Repository ist `aperio-cal/aperio` (2026-12-31).
     - [ ] Der Mac-Bau des Desktops wird signiert (Developer ID Application) und
       von Apple geprüft (notarisiert). Der Ablauf dafür steht
       (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
