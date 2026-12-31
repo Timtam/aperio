@@ -10,7 +10,7 @@ use crate::conferencing::{detect_conference, ConferenceSources};
 use crate::message::Sentence;
 use crate::{Calendar, Event};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum EventOffer {
@@ -40,7 +40,7 @@ pub enum EventOffer {
 }
 
 /// The meeting an event can be joined in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct JoinOffer {
     pub url: String,
@@ -48,7 +48,7 @@ pub struct JoinOffer {
 }
 
 /// What the row of an event offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventOffers {
     /// Leads the menu: five minutes before a meeting, joining is what it is opened for.

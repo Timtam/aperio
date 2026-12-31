@@ -162,6 +162,13 @@ fn a_day_has_its_tasks_with_or_without_an_event() {
         .map(|it| (it.day, it.rows.len(), it.tasks.len()))
         .collect();
     assert_eq!(held, [(day(3), 0, 1), (day(4), 1, 1)]);
+    // A frontend written in Rust asks for it as the others do, and reads it back.
+    let window = window.with_offers([]);
+    let written = serde_json::to_string(&window).unwrap();
+    assert_eq!(
+        serde_json::from_str::<CalendarWindow>(&written).unwrap(),
+        window
+    );
 }
 
 /// The tasks of a day stand between its events, as the clock goes. One without a time has no
