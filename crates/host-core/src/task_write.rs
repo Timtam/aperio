@@ -22,7 +22,7 @@ use cal_core::{
 use chrono::{DateTime, Utc};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
-use crate::cache::{CacheStore, SyncScope};
+use crate::cache::{reread_tasks, CacheStore, SyncScope};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::moves::original_left;
@@ -1054,6 +1054,7 @@ async fn update_external(
         host.operations.failed(sent, &err);
         return Err(err);
     }
+    let made = task.clone();
     let task = match host.operations.brought_up(task, &mut sent) {
         Ok(task) => task,
         Err(Stopped::Done(shown)) => {
@@ -1065,7 +1066,20 @@ async fn update_external(
         Err(Stopped::Fails(err)) => return Err(err),
     };
     let (list, id) = (task.list_id.clone(), task.id.clone());
-    match ext.update_task(task).await {
+    let mut answer = ext.update_task(task).await;
+    let is_outdated = matches!(&answer, Err(err) if err.class() == ErrorClass::Conflict);
+    if is_outdated && host.operations.is_device_account(account) {
+        // The phone's own app changed it since. What waits goes over what stands there by
+        // then; nothing waits here, so this does at once.
+        if let Ok(Ok(Some(_))) = reread_tasks(host.cache, &*ext, account, &list).await {
+            answer = match host.operations.brought_up(made, &mut sent) {
+                Ok(task) => ext.update_task(task).await,
+                Err(Stopped::Done(shown)) => Ok(*shown),
+                Err(Stopped::Fails(err)) => Err(err),
+            };
+        }
+    }
+    match answer {
         Ok(updated) => {
             // The cache shows the edit at once (a check-off used to stay
             // open until the next refresh) and is marked stale, so a refresh

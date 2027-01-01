@@ -1474,6 +1474,21 @@ pub enum Weekday {
 }
 
 impl Weekday {
+    /// Its two letters in an RRULE.
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::Monday => "MO",
+            Self::Tuesday => "TU",
+            Self::Wednesday => "WE",
+            Self::Thursday => "TH",
+            Self::Friday => "FR",
+            Self::Saturday => "SA",
+            Self::Sunday => "SU",
+        }
+    }
+}
+
+impl Weekday {
     /// The word it crosses as, and its name stands under in the locale files.
     pub const fn word(self) -> &'static str {
         match self {

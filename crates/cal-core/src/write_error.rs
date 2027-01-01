@@ -1531,6 +1531,7 @@ mod tests {
             (WriteRefusal::SectionFull, "section-full"),
             (WriteRefusal::SeriesNotStorable, "series-not-storable"),
             (WriteRefusal::RuleNotStorable, "rule-not-storable"),
+            (WriteRefusal::RepeatNeedsDay, "repeat-needs-day"),
             (WriteRefusal::EarlierChangeWaits, "earlier-change-waits"),
             (WriteRefusal::SubtasksBelow, "subtasks-below"),
             (

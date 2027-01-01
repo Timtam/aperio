@@ -145,9 +145,14 @@ pub enum WriteRefusal {
     /// The calendar has no pattern for this repeat rule, so nothing was
     /// written: Exchange and Microsoft 365 keep one of six patterns, and a
     /// rule written as the nearest one repeats on other days than asked for
-    /// ("the fifth Sunday" as the last one). The detail is the part of the
-    /// rule that has none, for the log (`BYDAY=5SU`).
+    /// ("the fifth Sunday" as the last one). Or the list has no field for what
+    /// the repeat of a task asks for: the iPhone's reminders count from no
+    /// check-off. The detail is the part of the rule that has none, for the log
+    /// (`BYDAY=5SU`).
     RuleNotStorable,
+    /// The list keeps a repeat only beside a day, and the task has none, so nothing
+    /// was written: the iPhone's reminders. The detail is a word for the log.
+    RepeatNeedsDay,
     /// An earlier change of the item has not arrived at its provider yet, and this
     /// save cannot wait behind it, so it was not sent: it was made over what has not
     /// arrived (`DESIGN-write-operations.md` §9.4.10). Aperio's own word, no
@@ -294,7 +299,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -311,6 +316,7 @@ impl WriteRefusal {
         Self::SectionFull,
         Self::SeriesNotStorable,
         Self::RuleNotStorable,
+        Self::RepeatNeedsDay,
         Self::EarlierChangeWaits,
         Self::SubtasksBelow,
         Self::MeetingRuleNotStorable,
@@ -335,6 +341,7 @@ impl WriteRefusal {
             Self::SectionFull => "section-full",
             Self::SeriesNotStorable => "series-not-storable",
             Self::RuleNotStorable => "rule-not-storable",
+            Self::RepeatNeedsDay => "repeat-needs-day",
             Self::EarlierChangeWaits => "earlier-change-waits",
             Self::SubtasksBelow => "subtasks-below",
             Self::MeetingRuleNotStorable => "meeting-rule-not-storable",

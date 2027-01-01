@@ -605,9 +605,6 @@ Siehe DESIGN §4.2.
     Verankerung reparieren, dann die Weckerberechnung (nur für Termine:
     Aufgaben mit Enddatum brauchen den Ersatz).
   - 🚩 **Nebenfunde aus dem Entwurf zu 118** (unbearbeitet):
-    - iOS-Gerätekalender: jedes Schreiben und Löschen nutzt `span:
-      .thisEvent` (`IosDeviceEventStore.swift`), trifft bei einer Serie also nur
-      das erste Vorkommen. Ungemessen.
     - Exchange: `EndDate` ist inklusive (Live-Test 8a, 2026-10-10). Ein
       Kürzen mit Uhrzeit ließ den Schnitttag deshalb doppelt stehen; die
       Korrektur ist gebaut (254, unten „Schnitttag doppelt“). Graph:
@@ -1471,45 +1468,24 @@ Vorschläge sind nicht aufgenommen.
       Wiederholung auf Umwegen still verloren. Wer dort Serien will, braucht
       einen Schreiber auf beiden Plattformen (EventKit `EKRecurrenceRule`,
       Android `RRULE` mit `DURATION`), danach die Frequenzen im Manifest.
-      Erst sinnvoll, wenn das Bearbeiten eines einzelnen Vorkommens dort das
-      richtige Ziel trifft (eigener Punkt weiter unten). Bis dahin fragt die
+      Bis dahin fragt die
       Import-Liste am Handy noch nach Doppelten und Erinnerungen, bevor sie
       eine Serie für „Dieses Gerät“ ablehnt; Editor und Verschieben sagen es
       vor jeder Frage (`takesNoSeries`).
-- [ ] **iPhone-Erinnerungen: die Wiederholung einer Aufgabe geht verloren.**
-      `reminder_write_create`/`reminder_write_update`
-      (crates/adapter-device-calendar/src/lib.rs) schicken keine Regel,
-      obwohl der Adapter sie liest, und das Manifest sagt nichts anderes: Der
-      Aufgaben-Editor bietet für diese Listen eine Wiederholung an, und das
-      Speichern lässt sie ohne Hinweis weg. Klären, ob das Bearbeiten einer
-      Erinnerung mit Wiederholung die Regel in EventKit stehen lässt; dann
-      entweder schreiben (`EKRecurrenceRule`) oder im Manifest
-      `task_recurrence: false` und beim Verschieben fragen.
-- [ ] **Android: ganztägige Gerätetermine vielleicht einen Tag daneben.**
-      Aperio schickt Beginn und Ende eines ganztägigen Termins als
-      Mitternacht des Geräts (in Berlin 22:00 oder 23:00 UTC am Vortag).
-      CalendarProvider speichert ganztägige Termine auf UTC-Mitternacht und
-      rundet eine andere Uhrzeit vermutlich ab (`fixAllDayTime` in AOSP), also
-      östlich von Greenwich auf den Vortag. Gegen die AOSP-Quelle bestätigen,
-      dann in AndroidDeviceCalendar.kt den Tag als UTC-Mitternacht schreiben
-      und beim Lesen zurück auf die Mitternacht des Geräts legen.
-- [ ] **Gerätekalender: ein einzelnes Vorkommen bearbeiten oder löschen.** Im
-      Gerätekalender des Handys trifft das Bearbeiten oder Löschen eines
-      einzelnen Vorkommens vermutlich das falsche Ziel. iOS
-      (mobile/modules/cal-ffi/ios/IosDeviceEventStore.swift ~405-436) sucht
-      per event(withIdentifier:) und bekommt damit das erste Vorkommen.
-      Android (AndroidDeviceCalendar.kt ~243-263) ändert oder löscht die
-      Basiszeile, also die ganze Serie; es schreibt dabei DTEND auf eine
-      Zeile, die als Serie DURATION trägt, was der Kalenderdienst vermutlich
-      ablehnt (`Cannot have both DTEND and DURATION`); dann scheitert das
-      Speichern. Nimmt er es an, rückt die ganze Serie auf den Beginn des
-      Vorkommens, und die Antwort stimmt mit dem Gesendeten überein, also
-      meldet der Rust-Adapter nichts. Die Zone nimmt Android dabei seit 3e
-      nicht mehr weg. Gegen Apple- und Android-Doku bestätigen, dann reparieren: iOS das
-      Vorkommen
-      über seinen Beginn suchen, Android eine Ausnahmezeile über
-      CONTENT_EXCEPTION_URI mit ORIGINAL_INSTANCE_TIME bzw. STATUS_CANCELED.
-      Toni muss auf dem Gerät testen.
+- [ ] **Gerätekalender: mehr als einen Termin einer Serie ändern.** Ändern und
+      Löschen treffen seit 2027-01-01 genau den einen Termin. „Diesen und alle
+      folgenden“ und die ganze Serie gibt es dort nicht, und die Frage vor dem
+      Löschen sagt nicht, dass der Termin sich wiederholt: Die Brücke nennt
+      keine Serie. Beide Plattformen könnten es (EventKit `.futureEvents`,
+      Android eine Ausnahme mit `RRULE`); nötig sind ein Kennzeichen an der
+      Zeile und der Umfang im Auftrag.
+- [ ] **iPhone-Erinnerungen: nur anbieten, was Apple speichert.** „Ab dem
+      Abschluss“, „Im Backlog auftauchen“ und „Feste Termine“ lehnt Aperio dort
+      beim Speichern ab (`rule-not-storable`). Die Editoren sollten sie gar
+      nicht erst zeigen; dafür fehlt `RepeatTakes` (task_repeat.rs) und dem
+      Manifest eine Angabe. Und Google und Todoist verlieren eine einfache
+      Wiederholung beim Verschieben einer Aufgabe weiter still: Dort fehlt die
+      Frage, die es für Uhrzeiten gibt (`ask_times`).
 - [ ] **CalDAV-Ausnahmen beim Verschieben einer Serie mitziehen.** Verschiebt
       Aperio den Beginn, das Ende oder den Ganztags-Status eines
       CalDAV-Serienmasters, werden alle RECURRENCE-ID-Overrides mit ihrer

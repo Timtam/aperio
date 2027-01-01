@@ -350,8 +350,13 @@ fn plain(rule: &TaskRecurrence) -> TaskRecurrence {
     }
 }
 
+/// Whether two rules say the same.
+pub fn same_rule(a: &TaskRecurrence, b: &TaskRecurrence) -> bool {
+    plain(a) == plain(b)
+}
+
 /// Whether two rules come to the same days, however each of them ends.
-pub(crate) fn same_but_for_the_end(a: &TaskRecurrence, b: &TaskRecurrence) -> bool {
+pub fn same_but_for_the_end(a: &TaskRecurrence, b: &TaskRecurrence) -> bool {
     let endless = |rule| TaskRecurrence {
         end: None,
         ..plain(rule)

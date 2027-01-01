@@ -397,11 +397,12 @@ describe('a repeat rule the calendar has no pattern for', () => {
       expect(writeErrorOf(err)?.refusal).toBe('rule-not-storable');
       expect(writeNeverLanded(err)).toBe(true);
       expect(eventWriteErrorMessage(err, t)).toBe(
-        'Dieser Kalender kann diese Wiederholung nicht speichern. Es wurde nichts geändert. ' +
-          'Wähle eine andere Wiederholung oder einen anderen Kalender.',
+        'Diese Wiederholung lässt sich hier nicht speichern. Es wurde nichts geändert. ' +
+          'Wähle eine andere Wiederholung oder einen anderen Kalender, bei einer Aufgabe ' +
+          'eine andere Liste.',
       );
       expect(eventWriteFailureReason(err, t)).toBe(
-        'dieser Kalender kann diese Wiederholung nicht speichern',
+        'diese Wiederholung lässt sich dort nicht speichern',
       );
     }
   });

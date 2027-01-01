@@ -31,10 +31,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
+use cal_core::task_diff::{same_but_for_the_end, same_rule};
 use cal_core::{
-    rrule_to_task_recurrence, Calendar, CalendarFeature, CalendarZones, ContainerColor, DateRange,
-    Error, ErrorClass, Event, EventRecurrence, FreeBusy, ItemRef, NewEvent, NewTask, Result, Task,
-    TaskList, TaskPriority, TaskStatus, TasksFeature, WriteRefusal,
+    recurrence_needs_extras, rrule_to_task_recurrence, Calendar, CalendarFeature, CalendarZones,
+    ContainerColor, DateRange, Error, ErrorClass, Event, EventRecurrence, FreeBusy, ItemRef,
+    NewEvent, NewTask, RecurrenceEnd, RecurrenceFrequency, Result, Task, TaskList, TaskPriority,
+    TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -403,7 +405,8 @@ fn sent_name(zones: Option<&PlatformZones>, name: &str) -> String {
 /// One device event (an already-expanded occurrence within the queried window —
 /// EventKit's predicate fetch returns concrete occurrences, so the adapter
 /// treats each as standalone, `recurrence: None`). Each occurrence therefore
-/// reads its zones as a single does (decision F1 names this exception).
+/// reads its zones as a single does (decision F1 names this exception). The id
+/// names the occurrence, and a write reaches that one alone.
 #[derive(Debug, Clone, Deserialize)]
 struct DeviceEvent {
     id: String,
@@ -413,7 +416,7 @@ struct DeviceEvent {
     description: Option<String>,
     #[serde(default)]
     location: Option<String>,
-    /// RFC-3339 instants.
+    /// RFC-3339 instants; of an all-day event, midnights of this device.
     start: String,
     end: String,
     #[serde(default)]
@@ -473,8 +476,7 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         end_zone: d.end_zone,
         // Every device occurrence reads as a standalone single (F1, 3e) and
         // nothing here repeats (P1), so no zone of a changed occurrence is
-        // declared. Writing an occurrence hits the series on Android and the
-        // first occurrence on iOS (TODO).
+        // declared.
         occurrence_zone: false,
         // Nothing proves a device row's zone removed (A1, H3): an update that
         // sends none leaves the platform's.
@@ -594,6 +596,9 @@ struct DeviceReminder {
     created_at: Option<String>,
     #[serde(default)]
     updated_at: Option<String>,
+    /// Another one after every change, where the platform says so.
+    #[serde(default)]
+    version: Option<String>,
     /// The reminder's RFC-5545 RRULE body (no `RRULE:` prefix), when EventKit
     /// reports a recurrence rule. Parsed to a structured `TaskRecurrence` so
     /// Aperio can offer a scoped delete; `None` for a one-off reminder.
@@ -700,7 +705,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         created_at,
         updated_at,
         completed_at,
-        etag: None,
+        etag: d.version,
     })
 }
 
@@ -709,8 +714,9 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
 // The reverse of the read mapping: the adapter sends the native side only the
 // EventKit-settable fields, the native side applies them and returns the
 // resulting `DeviceEvent` / `DeviceReminder` (which maps back through the tested
-// read path). Recurrence, colour, attendees, reminders and sections are out of
-// P3 scope — they are not written (consistent with the reads dropping them).
+// read path). The repeat of a reminder is written ([`RuleChange`]), an event's is
+// refused ([`refuse_a_rule`]). Colour, attendees, reminders and sections are not
+// written (consistent with the reads dropping them).
 //
 // Both zones are written (DESIGN-event-time-zone.md, 3e). A null zone is one
 // Aperio does not know, and the platform leaves the zone it stores alone: the
@@ -760,6 +766,96 @@ struct DeviceReminderWrite {
     due_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     due_time: Option<String>,
+    /// Absent where the repeat stays as the platform holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeat: Option<RuleChange>,
+}
+
+/// What becomes of a reminder's repeat. A rule Apple's app made may say more than
+/// Aperio reads ("the second Monday"), so only what changed is sent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+enum RuleChange {
+    /// The reminder repeats no longer.
+    Clear,
+    /// The rule ends otherwise; what else it says stays.
+    End(RuleEnd),
+    Set {
+        frequency: RecurrenceFrequency,
+        interval: u32,
+        /// Two letters each, as in an RRULE; a weekly rule alone has them.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        weekdays: Vec<&'static str>,
+        /// A monthly rule alone has it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        day_of_month: Option<u8>,
+        #[serde(flatten)]
+        end: RuleEnd,
+    },
+}
+
+/// Neither: the rule has no end.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+struct RuleEnd {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count: Option<u32>,
+    /// The last day, `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    until: Option<String>,
+}
+
+impl RuleEnd {
+    fn of(rule: &TaskRecurrence) -> Self {
+        match rule.end {
+            Some(RecurrenceEnd::After { occurrences }) => Self {
+                // EventKit ends the app over a nought.
+                count: Some(occurrences.max(1)),
+                until: None,
+            },
+            Some(RecurrenceEnd::OnDate { date }) => Self {
+                count: None,
+                until: Some(date.format("%Y-%m-%d").to_string()),
+            },
+            Some(RecurrenceEnd::Never) | None => Self::default(),
+        }
+    }
+}
+
+/// What a save has to say about the repeat of a reminder: `stood` is the rule the
+/// platform holds, `rule` the one asked for. One the platform cannot hold is refused,
+/// and so is a repeat without a `day`.
+fn rule_change(
+    stood: Option<&TaskRecurrence>,
+    rule: Option<&TaskRecurrence>,
+    day: Option<NaiveDate>,
+) -> Result<Option<RuleChange>> {
+    let Some(rule) = rule else {
+        return Ok(stood.map(|_| RuleChange::Clear));
+    };
+    let refused = |refusal, why: &str| Err(Error::refused(ErrorClass::Unsupported, refusal, why));
+    if day.is_none() {
+        return refused(WriteRefusal::RepeatNeedsDay, "device-reminder");
+    }
+    if stood.is_some_and(|stood| same_rule(stood, rule)) {
+        return Ok(None);
+    }
+    if recurrence_needs_extras(rule) {
+        return refused(WriteRefusal::RuleNotStorable, "device-reminder");
+    }
+    let end = RuleEnd::of(rule);
+    if stood.is_some_and(|stood| same_but_for_the_end(stood, rule)) {
+        return Ok(Some(RuleChange::End(end)));
+    }
+    let weekly = rule.frequency == RecurrenceFrequency::Weekly;
+    let monthly = rule.frequency == RecurrenceFrequency::Monthly;
+    let weekdays = rule.day_of_week.iter().flatten().filter(|_| weekly);
+    Ok(Some(RuleChange::Set {
+        frequency: rule.frequency,
+        interval: rule.interval.max(1),
+        weekdays: weekdays.map(|day| day.token()).collect(),
+        day_of_month: rule.day_of_month.filter(|_| monthly),
+        end,
+    }))
 }
 
 fn priority_to_ek(priority: TaskPriority) -> u8 {
@@ -910,8 +1006,9 @@ fn report_unkept(
     }
 }
 
-fn reminder_write_create(list_id: &str, task: &NewTask) -> DeviceReminderWrite {
-    DeviceReminderWrite {
+fn reminder_write_create(list_id: &str, task: &NewTask) -> Result<DeviceReminderWrite> {
+    let repeat = rule_change(None, task.recurrence.as_ref(), task.scheduled_date)?;
+    Ok(DeviceReminderWrite {
         id: None,
         list_id: list_id.to_string(),
         title: task.title.clone(),
@@ -925,11 +1022,17 @@ fn reminder_write_create(list_id: &str, task: &NewTask) -> DeviceReminderWrite {
             .scheduled_date
             .and(task.scheduled_time)
             .map(|t| t.format("%H:%M:%S").to_string()),
-    }
+        repeat,
+    })
 }
 
-fn reminder_write_update(task: &Task) -> DeviceReminderWrite {
-    DeviceReminderWrite {
+/// `stood`: the rule the platform holds.
+fn reminder_write_update(
+    task: &Task,
+    stood: Option<&TaskRecurrence>,
+) -> Result<DeviceReminderWrite> {
+    let repeat = rule_change(stood, task.recurrence.as_ref(), task.scheduled_date)?;
+    Ok(DeviceReminderWrite {
         id: Some(task.id.clone()),
         list_id: task.list_id.clone(),
         title: task.title.clone(),
@@ -943,7 +1046,8 @@ fn reminder_write_update(task: &Task) -> DeviceReminderWrite {
             .scheduled_date
             .and(task.scheduled_time)
             .map(|t| t.format("%H:%M:%S").to_string()),
-    }
+        repeat,
+    })
 }
 
 /// Refuses a write that carries a repeat rule (decision 138). The bridge has
@@ -1040,14 +1144,23 @@ impl TasksFeature for DeviceAdapter {
 
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task> {
         self.require(Store::Reminders)?;
-        let write = reminder_write_create(list_id, &task);
+        let write = reminder_write_create(list_id, &task)?;
         let json = self.provider.create_reminder(list_id, &to_json(&write)?)?;
         map_reminder(parse(&json)?)
     }
 
     async fn update_task(&self, task: Task) -> Result<Task> {
         self.require(Store::Reminders)?;
-        let write = reminder_write_update(&task);
+        let stands = self.get_tasks(&task.list_id).await?;
+        let Some(stands) = stands.into_iter().find(|stored| stored.id == task.id) else {
+            return Err(Error::NotFound("the reminder is not in its list".into()));
+        };
+        // Taken for a change of the user's, an older row would take back what was done since, a
+        // repeat for one. The host reads the list again then, and lays the change over it.
+        if task.etag.is_some() && task.etag != stands.etag {
+            return Err(Error::Conflict("the reminder was changed since".into()));
+        }
+        let write = reminder_write_update(&task, stands.recurrence.as_ref())?;
         let json = self.provider.update_reminder(&to_json(&write)?)?;
         map_reminder(parse(&json)?)
     }
@@ -1482,6 +1595,7 @@ mod tests {
             completed_at: None,
             created_at: Some("2026-06-20T08:00:00Z".into()),
             updated_at: None,
+            version: None,
             recurrence: None,
         }
     }
@@ -1654,7 +1768,7 @@ mod tests {
         let mut task = new_task(TaskStatus::Completed, TaskPriority::High);
         task.scheduled_date = NaiveDate::from_ymd_opt(2026, 6, 25);
         task.scheduled_time = NaiveTime::from_hms_opt(14, 30, 0);
-        let w = reminder_write_create("l1", &task);
+        let w = reminder_write_create("l1", &task).unwrap();
         assert!(w.id.is_none());
         assert!(w.completed);
         assert_eq!(w.priority, 1);
@@ -1666,7 +1780,7 @@ mod tests {
     fn reminder_write_drops_time_without_date() {
         let mut task = new_task(TaskStatus::Open, TaskPriority::Low);
         task.scheduled_time = NaiveTime::from_hms_opt(9, 0, 0);
-        let w = reminder_write_create("l1", &task);
+        let w = reminder_write_create("l1", &task).unwrap();
         assert_eq!(w.priority, 9);
         assert!(!w.completed);
         assert!(w.due_date.is_none());
@@ -1678,6 +1792,143 @@ mod tests {
         assert_eq!(priority_to_ek(TaskPriority::High), 1);
         assert_eq!(priority_to_ek(TaskPriority::Medium), 5);
         assert_eq!(priority_to_ek(TaskPriority::Low), 9);
+    }
+
+    fn rule(rrule: &str) -> TaskRecurrence {
+        rrule_to_task_recurrence(rrule).unwrap()
+    }
+
+    /// What a save says of the repeat of a reminder due on a day.
+    fn said(stood: Option<&str>, asked: Option<&TaskRecurrence>) -> serde_json::Value {
+        let stood = stood.map(rule);
+        let day = NaiveDate::from_ymd_opt(2026, 6, 25);
+        serde_json::to_value(rule_change(stood.as_ref(), asked, day).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_reminder_repeats_as_its_task() {
+        let asked = |stood, rrule| said(stood, Some(&rule(rrule)));
+        assert_eq!(
+            asked(None, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=5"),
+            serde_json::json!({
+                "change": "set", "frequency": "weekly", "interval": 2,
+                "weekdays": ["MO", "WE"], "count": 5,
+            })
+        );
+        assert_eq!(
+            asked(
+                Some("FREQ=DAILY"),
+                "FREQ=MONTHLY;BYMONTHDAY=15;UNTIL=20261231"
+            ),
+            serde_json::json!({
+                "change": "set", "frequency": "monthly", "interval": 1,
+                "day_of_month": 15, "until": "2026-12-31",
+            })
+        );
+        assert_eq!(
+            said(Some("FREQ=DAILY"), None),
+            serde_json::json!({ "change": "clear" })
+        );
+        assert!(said(None, None).is_null());
+    }
+
+    /// Apple's app knows rules Aperio reads in part, as the second Monday: what did not
+    /// change is not sent, or it would become every month.
+    #[test]
+    fn a_rule_apple_made_stays_what_it_is() {
+        let second_monday = Some("FREQ=MONTHLY;BYDAY=MO;COUNT=4");
+        let read = rule("FREQ=MONTHLY;COUNT=4");
+        assert!(said(second_monday, Some(&read)).is_null());
+        let until = rule("FREQ=MONTHLY;UNTIL=20261231");
+        assert_eq!(
+            said(second_monday, Some(&until)),
+            serde_json::json!({ "change": "end", "until": "2026-12-31" })
+        );
+        assert_eq!(
+            said(second_monday, Some(&rule("FREQ=MONTHLY"))),
+            serde_json::json!({ "change": "end" })
+        );
+    }
+
+    #[test]
+    fn a_repeat_reminders_cannot_hold_is_refused() {
+        let day = NaiveDate::from_ymd_opt(2026, 6, 25);
+        let refusal = |rule: &TaskRecurrence, day| {
+            let err = rule_change(None, Some(rule), day).expect_err("refused");
+            assert_eq!(err.landed(), cal_core::Landed::Never);
+            err.refusal()
+        };
+        let weekly = rule("FREQ=WEEKLY");
+        let from_completion = TaskRecurrence {
+            anchor: cal_core::RecurrenceAnchor::FromCompletion,
+            ..weekly.clone()
+        };
+        assert_eq!(
+            refusal(&from_completion, day),
+            Some(WriteRefusal::RuleNotStorable)
+        );
+        assert_eq!(refusal(&weekly, None), Some(WriteRefusal::RepeatNeedsDay));
+    }
+
+    /// The rule is compared with the one the platform holds now, whatever the caller's row
+    /// says, and the save says nothing of one that stands.
+    #[test]
+    fn a_reminder_is_saved_over_the_rule_that_stands() {
+        let stored = r#"{"id":"r1","list_id":"l1","title":"Bins","due_date":"2026-06-25",
+            "recurrence":"FREQ=WEEKLY"}"#;
+        let provider = std::sync::Arc::new(Recording {
+            answer: stored.into(),
+            ..Recording::answering(r#""tzid":null"#)
+        });
+        let adapter = DeviceAdapter::new(provider.clone());
+        let mut task = map_reminder(parse(stored).unwrap()).unwrap();
+        task.title = "Bins out".into();
+        ready(adapter.update_task(task.clone())).unwrap();
+        let written = provider.last_written();
+        assert_eq!(written["title"], "Bins out");
+        assert!(written.get("repeat").is_none(), "{written}");
+
+        task.recurrence = None;
+        ready(adapter.update_task(task.clone())).unwrap();
+        assert_eq!(provider.last_written()["repeat"]["change"], "clear");
+
+        task.recurrence = Some(rule("FREQ=DAILY"));
+        task.scheduled_date = None;
+        ready(adapter.update_task(task)).unwrap_err();
+        assert_eq!(provider.writes(), 2, "nothing is written");
+    }
+
+    /// What was done to a reminder since Aperio read it is not taken back.
+    #[test]
+    fn an_older_reminder_is_not_written() {
+        let stored = r#"{"id":"r1","list_id":"l1","title":"Bins","due_date":"2026-06-25",
+            "recurrence":"FREQ=WEEKLY","version":"2"}"#;
+        let provider = std::sync::Arc::new(Recording {
+            answer: stored.into(),
+            ..Recording::answering(r#""tzid":null"#)
+        });
+        let adapter = DeviceAdapter::new(provider.clone());
+        let seen = Task {
+            recurrence: None,
+            etag: Some("1".into()),
+            ..map_reminder(parse(stored).unwrap()).unwrap()
+        };
+        let refused = ready(adapter.update_task(seen.clone())).unwrap_err();
+        assert!(matches!(refused, Error::Conflict(_)), "{refused:?}");
+        let elsewhere = Task {
+            id: "r2".into(),
+            ..seen.clone()
+        };
+        let refused = ready(adapter.update_task(elsewhere)).unwrap_err();
+        assert!(matches!(refused, Error::NotFound(_)), "{refused:?}");
+        assert_eq!(provider.writes(), 0);
+
+        let now = Task {
+            etag: Some("2".into()),
+            ..seen
+        };
+        ready(adapter.update_task(now)).unwrap();
+        assert_eq!(provider.last_written()["repeat"]["change"], "clear");
     }
 
     /// A timed event as the native side sends it, with `zones` spliced into
@@ -1933,10 +2184,10 @@ mod tests {
             unreachable!()
         }
         fn supports_reminders(&self) -> bool {
-            false
+            true
         }
         fn access_status(&self) -> String {
-            r#"{"events":"full_access"}"#.to_string()
+            r#"{"events":"full_access","reminders":"full_access"}"#.to_string()
         }
         fn list_calendars(&self) -> Result<String> {
             self.listings
@@ -1959,13 +2210,13 @@ mod tests {
             unreachable!()
         }
         fn get_reminders(&self, _: &str) -> Result<String> {
-            unreachable!()
+            Ok(format!("[{}]", self.answer))
         }
         fn create_reminder(&self, _: &str, _: &str) -> Result<String> {
             unreachable!()
         }
-        fn update_reminder(&self, _: &str) -> Result<String> {
-            unreachable!()
+        fn update_reminder(&self, json: &str) -> Result<String> {
+            self.record(json)
         }
         fn delete_reminder(&self, _: &str) -> Result<()> {
             unreachable!()
