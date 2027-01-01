@@ -30,7 +30,7 @@ use crate::account_local;
 use crate::account_setup::place_digest;
 use crate::accounts::{Account, AccountsRepo};
 use crate::credential_sync::{
-    downgrade_log_to_plaintext, e2e_enabled, emit_all_local_credentials, strip_credential_events,
+    downgrade_log_to_plaintext, e2e_enabled, emit_local_credentials, strip_credential_events,
     strip_credentials_from_snapshot, PREF_E2E_ENABLED,
 };
 use crate::db::SharedConn;
@@ -42,6 +42,9 @@ use crate::user_prefs::UserPrefsRepo;
 
 type Done<T> = Result<T, Refusal>;
 type Key = [u8; KEY_LEN];
+
+/// The place this device last synced with, of which its cursor tells. For this device alone.
+const PREF_PLACE: &str = "sync.place";
 
 /// The host's parts the sync target is made of.
 pub struct SyncHost<'a> {
@@ -191,28 +194,40 @@ impl SyncHost<'_> {
     /// answers both, and `decryption_failed` is a wrong one.
     ///
     /// Where no dataset is, one begins with what this device holds, encrypted where a
-    /// `passphrase` is given. One this device is not on yet is taken over as [`Self::accept`]
-    /// does: the rounds read its changes alone, and older ones are only in its snapshot. What
-    /// this device holds stays.
+    /// `passphrase` is given; not where `joins` says that one was there and agreed to. One this
+    /// device does not sync with so far is taken over as [`Self::accept`] does, and then what
+    /// came is the answer: the rounds read its changes alone, and older ones are only in its
+    /// snapshot. That goes for one it left and comes back to as well.
     ///
     /// Nothing is written down before the target answered and the version and the encryption
     /// fit, so a refusal leaves the device syncing where it did.
-    pub async fn select(&self, account_id: &str, passphrase: Option<&str>) -> Done<()> {
+    pub async fn select(
+        &self,
+        account_id: &str,
+        passphrase: Option<&str>,
+        joins: bool,
+    ) -> Done<Option<OnboardingReport>> {
         let account = self.account(account_id)?;
         // Another target knows other sounds.
         sound_assets::reset_missing_cache();
         let plain = self.opened(&account)?;
         plain.test_connection().await?;
         let _hold = self.orchestrator.hold_rounds().await?;
-        let meta = plain.fetch_meta().await?;
+        let meta = match joins {
+            true => Some(sync_core::dataset_meta(plain.as_ref()).await?),
+            false => plain.fetch_meta().await?,
+        };
         // Before anything is written: a dataset of a newer Aperio is not for this one.
         if let Some(meta) = &meta {
             sync_core::ensure_compatible(meta, self.onboarding.app_version())?;
         }
-        let (adapter, key) = match &meta {
+        let place = self.place_of(&account);
+        let synced = self.prefs().get(PREF_PLACE).map_err(Refusal::internal)?;
+        let stays = synced.as_ref() == Some(&place);
+        let (adapter, key, came) = match &meta {
             None => {
                 let (adapter, key, _) = self.begun(plain, None, passphrase).await?;
-                (adapter, key)
+                (adapter, key, None)
             }
             Some(meta) => {
                 let key = match meta.e2e_enabled {
@@ -220,10 +235,15 @@ impl SyncHost<'_> {
                     false => None,
                 };
                 let adapter = wrapped(plain, key);
-                if !self.onboarding.takes_part(meta) {
-                    self.joined(&adapter, key, None).await?;
-                }
-                (adapter, key)
+                let came = match stays && self.onboarding.takes_part(meta) {
+                    true => None,
+                    false => Some(
+                        self.onboarding
+                            .accept_remote(adapter.as_ref(), None)
+                            .await?,
+                    ),
+                };
+                (adapter, key, came)
             }
         };
         match &key {
@@ -236,16 +256,16 @@ impl SyncHost<'_> {
         }
         self.orchestrator.configure(adapter);
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
+        self.keep_place()?;
         if key.is_some() {
             self.flag_encrypted()?;
-            // Of a dataset that was there the credentials kept here are not told: they are
-            // stamped with now, and those it holds may be newer. It gets them with the next
-            // change or snapshot.
-            if meta.is_none() {
-                self.tell_credentials();
+            match &came {
+                Some(came) => self.tell_credentials_of(came),
+                None if meta.is_none() => self.tell_credentials(),
+                None => {}
             }
         }
-        Ok(())
+        Ok(came)
     }
 
     /// The key of an encrypted dataset: the one this device holds, if it opens it, or that of
@@ -286,6 +306,10 @@ impl SyncHost<'_> {
     /// in. `None` where nothing is chosen, or the account is gone.
     pub fn place(&self) -> Option<String> {
         let account = self.account(&selected_account_id(&self.prefs())?).ok()?;
+        Some(self.place_of(&account))
+    }
+
+    fn place_of(&self, account: &Account) -> String {
         let served = self.loaded().resolve(account.adapter_kind.as_str());
         let schema = served.map(|(_, schema)| schema);
         let fields = schema.iter().flat_map(|schema| &schema.fields);
@@ -296,7 +320,16 @@ impl SyncHost<'_> {
         settings.extend(account_local::load(&self.prefs(), &account.id, &here));
         let settings = Value::Object(settings).to_string();
         let digest = place_digest(schema.as_ref(), &settings);
-        Some(format!("{} {digest}", account.id))
+        format!("{} {digest}", account.id)
+    }
+
+    /// What this device has read so far it read at the place it syncs with now.
+    fn keep_place(&self) -> Done<()> {
+        let Some(place) = self.place() else {
+            return Ok(());
+        };
+        let kept = self.prefs().set(PREF_PLACE, &place);
+        kept.map_err(Refusal::internal)
     }
 
     /// Open what this device syncs through again, for the credentials its account has now:
@@ -345,33 +378,15 @@ impl SyncHost<'_> {
             _ => None,
         };
         let adapter = wrapped(plain, key);
-        let report = self.joined(&adapter, key, device_name).await?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
-        Ok(report)
-    }
-
-    /// The dataset behind `adapter`, taken in, and this device registered in it.
-    async fn joined(
-        &self,
-        adapter: &Arc<dyn SyncAdapter>,
-        key: Option<Key>,
-        device_name: Option<&str>,
-    ) -> Done<OnboardingReport> {
-        // The snapshot's credentials are only taken in under the flag; without it every
-        // account would ask for its password again.
-        let flags = key.is_some() && !e2e_enabled(self.db);
-        if flags {
-            self.flag_encrypted()?;
-        }
         let joined = self
             .onboarding
             .accept_remote(adapter.as_ref(), filled(device_name));
-        let report = joined.await.inspect_err(|_| {
-            if flags {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
-            }
-        })?;
+        let report = joined.await?;
+        self.orchestrator.configure(adapter);
+        self.written_down(target, key)?;
+        if key.is_some() {
+            self.tell_credentials_of(&report);
+        }
         Ok(report)
     }
 
@@ -421,6 +436,7 @@ impl SyncHost<'_> {
             target.kind,
             target.values,
         )?;
+        self.keep_place()?;
         match key {
             Some(key) => {
                 self.keep_key(&key)?;
@@ -617,7 +633,17 @@ impl SyncHost<'_> {
     /// The secrets from before the encryption never went into the log; they do now, so the
     /// other devices need not ask for them.
     fn tell_credentials(&self) {
-        emit_all_local_credentials(self.event_log, self.db, self.plugins, self.secrets);
+        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets, |_| {
+            true
+        });
+    }
+
+    /// The credentials of the accounts a dataset got with this device. Those of the others are
+    /// not told: they would be stamped with now, and those it holds may be newer.
+    fn tell_credentials_of(&self, came: &OnboardingReport) {
+        let told = &came.accounts_told;
+        let which = |id: &str| told.iter().any(|it| it == id);
+        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets, which);
     }
 
     // ── the dataset ────────────────────────────────────────────────────────

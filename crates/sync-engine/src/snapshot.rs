@@ -46,7 +46,7 @@ use tracing::warn;
 use crate::whitelist::is_synced_key;
 #[cfg(test)]
 use crate::RowWrite;
-use crate::{RowClock, SecretSlot, SecretStore, SyncStore};
+use crate::{Held, RowClock, SecretSlot, SecretStore, SyncStore};
 
 /// The body of an Aperio snapshot. Lives between
 /// `serde_json::Value` (what `sync_core::Snapshot.body` carries) and
@@ -216,6 +216,25 @@ impl SnapshotBuilder {
         snapshot_at: DateTime<Utc>,
         covered_event_ids: Option<Vec<String>>,
     ) -> SyncResult<Snapshot> {
+        let mut body = self.rows()?;
+        body.credentials = self.dump_credentials(&body.accounts)?;
+        body.covered_event_ids = covered_event_ids;
+        let body_value = serde_json::to_value(&body)?;
+        Ok(Snapshot::new(
+            snapshot_at,
+            self.app_version.clone(),
+            body_value,
+        ))
+    }
+
+    /// What this device holds now, to weigh against a dataset it takes in
+    /// ([`EventLogApplier::weigh_held`](crate::EventLogApplier::weigh_held)).
+    pub fn held(&self) -> SyncResult<Held> {
+        Held::of(&self.rows()?)
+    }
+
+    /// The rows of this device with their clocks, and no secret.
+    fn rows(&self) -> SyncResult<AperioSnapshotBody> {
         let dump = self
             .store
             .dump_for_snapshot()
@@ -228,7 +247,6 @@ impl SnapshotBuilder {
             .store
             .dump_accounts()
             .map_err(|err| SyncError::internal(format!("dump accounts: {err}")))?;
-        let credentials = self.dump_credentials(&accounts)?;
         let row_clocks = self
             .store
             .row_clocks()
@@ -242,20 +260,13 @@ impl SnapshotBuilder {
                 deleted: clock.deleted,
             })
             .collect();
-        let body = AperioSnapshotBody {
+        Ok(AperioSnapshotBody {
             dump,
             settings,
             accounts,
-            credentials,
-            covered_event_ids,
             row_clocks,
-        };
-        let body_value = serde_json::to_value(&body)?;
-        Ok(Snapshot::new(
-            snapshot_at,
-            self.app_version.clone(),
-            body_value,
-        ))
+            ..AperioSnapshotBody::default()
+        })
     }
 
     /// Apply a snapshot to the local store. Parses the body, restores
@@ -267,6 +278,17 @@ impl SnapshotBuilder {
     /// emit `settings.updated` events for each restore — not what we
     /// want during onboarding).
     pub fn apply(&self, snapshot: &Snapshot) -> SyncResult<SnapshotApplyOutcome> {
+        self.apply_of(snapshot, self.store.e2e_enabled())
+    }
+
+    /// [`Self::apply`] for a snapshot of a dataset this device is not on yet:
+    /// whether that one `is_encrypted` says whether its secrets are taken, for
+    /// this device's own flag still tells of where it syncs so far.
+    pub fn apply_of(
+        &self,
+        snapshot: &Snapshot,
+        is_encrypted: bool,
+    ) -> SyncResult<SnapshotApplyOutcome> {
         let body = read_body(&snapshot.body)?;
         let mut outcome = SnapshotApplyOutcome::default();
         let report = self
@@ -322,13 +344,13 @@ impl SnapshotBuilder {
 
         // Account secrets — only present in E2E snapshots (the body was an
         // encrypted blob, so reaching here means it decrypted). Defense in
-        // depth: only write them when THIS device's E2E is on too. A
-        // credential-bearing body must never be applied on a plaintext-mode
-        // device — the downgrade strip already keeps that from happening,
+        // depth: only write them where the dataset is encrypted. A
+        // credential-bearing body must never be applied from a readable
+        // one — the downgrade strip already keeps that from happening,
         // this guards against the strip ever regressing. Each slot is also
         // re-validated against the syncable allowlist so a tampered snapshot
         // can't write an access token or the E2E key. Best-effort per row.
-        if self.store.e2e_enabled() {
+        if is_encrypted {
             for cred in &body.credentials {
                 if cred.account_id == "local" {
                     continue;
@@ -456,7 +478,7 @@ impl SnapshotBuilder {
 /// do (DESIGN-event-time-zone.md, T6). Read without it, the typed rule
 /// would drop the zone silently, and the envelopes that still carry it
 /// count as applied once the snapshot is.
-fn read_body(body: &serde_json::Value) -> SyncResult<AperioSnapshotBody> {
+pub(crate) fn read_body(body: &serde_json::Value) -> SyncResult<AperioSnapshotBody> {
     let mut body = body.clone();
     if let Some(events) = body
         .get_mut("events")

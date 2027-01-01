@@ -54,6 +54,7 @@ use tracing::{debug, warn};
 use cal_core::spawn::{note_moves, note_other_side};
 use cal_core::task_diff::TaskField;
 
+use crate::held::{date_after_needs, links_of, unlink, Held, HeldRow};
 use crate::{
     ConflictKind, NewConflict, RowWrite, SecretSlot, SecretStore, SnapshotAccount, StoreError,
     SyncStore,
@@ -404,6 +405,99 @@ impl EventLogApplier {
         context: &PassContext,
     ) -> SyncResult<ApplyReport> {
         self.apply_envelopes_inner(envelopes, true, context)
+    }
+
+    /// Weighs what this device `held` against the dataset it took in since, of which `known`
+    /// are the rows. What changed here later stands here again, what was deleted there later is
+    /// deleted here, and the answer is what the other devices are to hear: that, and what the
+    /// dataset knows nothing of, each dated as it changed. Where nobody knows when a row
+    /// changed here, the dataset's stays.
+    pub fn weigh_held(
+        &self,
+        held: Held,
+        known: &HashSet<RowKey>,
+    ) -> SyncResult<Vec<EventEnvelope>> {
+        let now = Utc::now();
+        let mut told = Vec::new();
+        for HeldRow { mut change, at } in held.0 {
+            let key = change.row_key();
+            let is_known = key.as_ref().is_some_and(|key| known.contains(key));
+            let is_gone = change.is_delete();
+            if !is_known && is_gone {
+                continue;
+            }
+            let time = self.row_time(key.as_ref(), &change)?;
+            let goes_along = self.without_deleted(&mut change)?;
+            let mut envelope = EventEnvelope::new(self.local_device_id.clone(), change);
+            envelope.timestamp = at.unwrap_or(now);
+            if is_known {
+                // A delete only gives way to a newer write of the whole row.
+                let since = match is_gone || time.deleted {
+                    true => time.written,
+                    false => time.changed,
+                };
+                let is_newer = at.is_some_and(|at| since.is_none_or(|since| at > since));
+                if !is_newer {
+                    if time.deleted && !is_gone {
+                        self.delete_here(key.as_ref(), &envelope)?;
+                    }
+                    continue;
+                }
+            }
+            if goes_along {
+                continue;
+            }
+            if is_known {
+                let unpushed = HashSet::from([envelope.id.clone()]);
+                let weighed =
+                    self.catch_up_envelopes(vec![envelope.clone()], &PassContext { unpushed })?;
+                if weighed.applied == 0 {
+                    continue;
+                }
+            }
+            told.push(envelope);
+        }
+        date_after_needs(&mut told);
+        for envelope in &told {
+            if let Some(key) = envelope.event.row_key() {
+                let (at, write) = (envelope.timestamp, RowWrite::of(&envelope.event));
+                let dated = self.store.advance_row_clock(&key, at, write);
+                dated.map_err(store_to_sync)?;
+            }
+        }
+        Ok(told)
+    }
+
+    /// Deletes a row the dataset deleted after it changed here.
+    fn delete_here(&self, key: Option<&RowKey>, held: &EventEnvelope) -> SyncResult<()> {
+        let Some(event) = key.and_then(RowKey::deletion) else {
+            return Ok(());
+        };
+        let deletion = EventEnvelope {
+            event,
+            ..held.clone()
+        };
+        let merge = Merge {
+            clock: None,
+            quiet: true,
+        };
+        self.apply_one(&deletion, merge).map(|_| ())
+    }
+
+    /// Takes out of `change` what it names and the dataset deleted. Whether that takes the row
+    /// along.
+    fn without_deleted(&self, change: &mut SyncEvent) -> SyncResult<bool> {
+        for link in links_of(change) {
+            let clock = self.store.row_clock(&link.row).map_err(store_to_sync)?;
+            if !clock.is_some_and(|clock| clock.deleted) {
+                continue;
+            }
+            if link.goes_along {
+                return Ok(true);
+            }
+            unlink(change, link.field);
+        }
+        Ok(false)
     }
 
     fn apply_envelopes_inner(

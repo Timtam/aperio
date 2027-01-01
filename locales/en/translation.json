@@ -1407,7 +1407,7 @@
         },
         "joinAsk": {
           "title": "Join this dataset?",
-          "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",
+          "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds; what is only here goes to the other devices. Join it?",
           "yes": "Join",
           "mergeTitle": "Merge with this dataset?",
           "mergeMessage": "There is already an Aperio dataset at {{account}} ({{details}}). This device merges its data with it; the other devices get it too. Connect anyway?",

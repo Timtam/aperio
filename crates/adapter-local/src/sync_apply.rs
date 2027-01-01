@@ -663,7 +663,7 @@ impl LocalAdapter {
         row: &cal_core::EventLocalReminders,
     ) -> cal_core::Result<()> {
         let conn = self.db().lock().expect("db mutex poisoned");
-        let key = format!("{} {}", row.calendar_id, row.event_id);
+        let key = row.sync_id();
         let local: Option<String> = conn
             .query_row(
                 "SELECT updated_at FROM event_local_reminders

@@ -38,4 +38,9 @@ impl EventLocalReminders {
     pub fn is_empty(&self) -> bool {
         self.reminders.is_empty()
     }
+
+    /// What names the row among the devices: the event, for it has no id of its own.
+    pub fn sync_id(&self) -> String {
+        format!("{} {}", self.calendar_id, self.event_id)
+    }
 }

@@ -4590,7 +4590,7 @@ Die App prüft, ob `meta.json` im Sync-Speicher existiert. Ist dies der Fall, ze
 
 "Neu beginnen" legt einen frischen Datensatz an und überschreibt den bestehenden – mit expliziter Warnung und Bestätigung. Dabei löscht es die Log-Dateien des alten Datensatzes (nur nach Namen, auch unter einem anderen Schlüssel) und ersetzt seinen Snapshot durch den Stand dieses Geräts; sonst holte das Nachholen sie wieder herein, hier oder auf einem später beitretenden Gerät (DESIGN-sync-snapshot-coverage.md).
 
-**Nur wer einen Ort wählt, beginnt dort einen Datensatz** (2027-01-01). Fehlt `meta.json` an einem Ort, über den das Gerät schon abgleicht, dann ist der Datensatz weg oder der Ordner gerade nicht da: ein Netzlaufwerk ohne Verbindung, ein abgezogener Stick. Eine Runde, der schnelle Push und die Kompaktierung enden dort mit `not_found`, bevor sie etwas schreiben (`sync_core::dataset_meta`). Was auf dem Gerät wartet, bleibt und geht hinaus, sobald der Datensatz wieder da ist. Die Sync-Einstellungen bieten dann an, es erneut zu versuchen. Liegt am Ort dieses Geräts auch dann keiner, oder liegen irgendwo Log-Dateien ohne `meta.json`, fragt Aperio, ob dort ein neuer beginnen soll; die Antwort steht zuerst auf „Abbrechen“. Gleicht das Gerät verschlüsselt ab, verlangt es dafür vorher eine Passphrase. Ein neuer Datensatz hat sofort Snapshot und `meta.json`, ob er über ein Formular oder ein vorhandenes Konto beginnt. Wer ein vorhandenes Konto wählt, unter dem schon ein Datensatz liegt, übernimmt ihn wie beim Beitritt (Schritte 5 und 6): Ältere Einträge stehen nur noch im Snapshot, und eine Runde liest allein die Logs.
+**Nur wer einen Ort wählt, beginnt dort einen Datensatz** (2027-01-01). Fehlt `meta.json` an einem Ort, über den das Gerät schon abgleicht, dann ist der Datensatz weg oder der Ordner gerade nicht da: ein Netzlaufwerk ohne Verbindung, ein abgezogener Stick. Eine Runde, der schnelle Push und die Kompaktierung enden dort mit `not_found`, bevor sie etwas schreiben (`sync_core::dataset_meta`). Was auf dem Gerät wartet, bleibt und geht hinaus, sobald der Datensatz wieder da ist. Die Sync-Einstellungen bieten dann an, es erneut zu versuchen. Liegt am Ort dieses Geräts auch dann keiner, oder liegen irgendwo Log-Dateien ohne `meta.json`, fragt Aperio, ob dort ein neuer beginnen soll; die Antwort steht zuerst auf „Abbrechen“. Gleicht das Gerät verschlüsselt ab, verlangt es dafür vorher eine Passphrase. Ein neuer Datensatz hat sofort Snapshot und `meta.json`, ob er über ein Formular oder ein vorhandenes Konto beginnt. Wer ein vorhandenes Konto wählt, unter dem schon ein Datensatz liegt, übernimmt ihn wie beim Beitritt (Schritte 5 und 6): Ältere Einträge stehen nur noch im Snapshot, und eine Runde liest allein die Logs. Das gilt auch für einen Datensatz, den das Gerät verlassen hat und zu dem es zurückkehrt. Ist der Datensatz weg, bis die Frage danach beantwortet ist, endet die Wahl mit `not_found`.
 
 #### Schritt 4 – E2E-Passwort (falls aktiv)
 
@@ -4603,6 +4603,15 @@ Die App lädt `snapshot.json` herunter, entschlüsselt ihn falls nötig, und bef
 #### Schritt 6 – Neuere Log-Ereignisse anwenden
 
 Alle vorhandenen Log-Dateien werden heruntergeladen, auch solche mit einem Namen vor `snapshot_timestamp`: Eine Sitzung kann nach dem Snapshot weitergewachsen sein. Ihre Ereignisse werden gemeinsam nach Zeit angewendet. Was der Snapshot als enthalten nennt (`covered_event_ids`), gilt als angewendet; sonst gilt eine Änderung nur, wo sie neuer ist als ihre Zeile (Abschnitt 19.3). Das Gerät ist damit vollständig auf dem aktuellen Stand, und sein Anwendungsprotokoll ist genau (DESIGN-sync-snapshot-coverage.md).
+
+**Was vorher auf dem Gerät war, wird danach abgewogen** (2027-01-01). Vor Schritt 5 hält Aperio jede Zeile dieses Geräts fest, auch die gelöschten, mit der Zeit ihrer letzten Änderung (`SnapshotBuilder::held`). Nach Schritt 6 entscheidet je Zeile das Neuere (`EventLogApplier::weigh_held`):
+
+- Kennt der Datensatz die Zeile nicht, bekommen die anderen Geräte sie.
+- Ist die Änderung von hier neuer, steht sie wieder da und geht an die anderen. Eine Löschung zählt wie eine Änderung, in beide Richtungen.
+- Ist sie älter, oder weiß niemand, wann sich die Zeile hier geändert hat, bleibt der Stand des Datensatzes.
+- Was in einem Kalender oder einer Liste steckt, die dort gelöscht wurde, wird niemandem gemeldet.
+
+Gemeldet wird mit der Zeit der Änderung, aber nie vor dem, worin eine Zeile steckt: Die anderen Geräte wenden nach Zeit an, und eine gestern umbenannte Liste muss vor ihrer Aufgabe von letzter Woche kommen. Die Zugangsdaten der Konten, die der Datensatz so zum ersten Mal sieht, gehen bei Verschlüsselung mit; die der anderen bleiben, wie sie dort sind.
 
 #### Schritt 7 – Sound-Dateien nachladen
 

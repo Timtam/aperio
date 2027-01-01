@@ -470,6 +470,32 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     b.round().unwrap();
 }
 
+/// Two devices that synced in places of their own come to one. What is there shows at once on
+/// the one that comes, and what only that one had gets to the other, though its own place has
+/// long taken it out of the files it still had to send.
+#[test]
+fn two_datasets_are_merged() {
+    let [folder, elsewhere] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let there = Device::into_folder(&folder);
+    let theirs = there.make_event("There");
+    there.send();
+    let here = Device::into_folder(&elsewhere);
+    let ours = here.make_event("Here");
+    here.send();
+    let here = here.reopened();
+    here.round().unwrap();
+    here.told("");
+
+    sync_into_folder(&here, folder.path());
+    let came = json!({ "scope": "events", "account_id": "", "container_id": "" });
+    assert!(here.told("cache_updated").contains(&came));
+    here.round().unwrap();
+    there.round().unwrap();
+    for device in [&here, &there] {
+        assert_eq!((device.has_event(&theirs), device.has_event(&ours)), (1, 1));
+    }
+}
+
 /// A password entered again on one device is the other's too, at once: what it had open would
 /// go on being refused with the old one until the next start.
 #[test]

@@ -1405,7 +1405,7 @@
         },
         "joinAsk": {
           "title": "Diesem Datensatz beitreten?",
-          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?",
+          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält; was es nur hier gibt, bekommen die anderen Geräte. Beitreten?",
           "yes": "Beitreten",
           "mergeTitle": "Mit diesem Datensatz zusammenführen?",
           "mergeMessage": "Bei {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",

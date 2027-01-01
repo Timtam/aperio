@@ -198,7 +198,18 @@ async fn an_account_is_merged_with_the_dataset_there() {
     assert!(text.starts_with("Bei Local liegt bereits"), "{text}");
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
-    assert!(!merged.joined, "it merges");
+    assert!(merged.joined, "a dataset came");
+
+    // It went while the question stood, and nothing begins where it was.
+    let third = tempfile::tempdir().unwrap();
+    Device::new().starts_at(third.path()).await;
+    device.moves_to(third.path());
+    let question = asked(device.chooses(&own, None, &Said::default()).await);
+    let meta = third.path().join("meta.json");
+    std::fs::remove_file(&meta).unwrap();
+    let missed = done(device.chooses(&own, None, &agreeing(&question)).await);
+    assert_eq!(missed.outcome.stands, Stands::Nothing);
+    assert!(!missed.joined && !meta.exists());
 }
 
 /// Where a dataset was, a new one begins only after a question: the old one may come back.
@@ -210,8 +221,13 @@ async fn a_dataset_begins_anew_after_a_question() {
     device.starts_at(folder.path()).await;
     let own = account("local");
     std::fs::remove_file(&meta).unwrap();
-    for leftovers in [false, true] {
-        if leftovers {
+    let snapshot = folder.path().join("snapshot.json");
+    for (snapshot_stays, log_stays) in [(false, false), (true, false), (false, true)] {
+        let leftovers = snapshot_stays || log_stays;
+        if !snapshot_stays {
+            std::fs::remove_file(&snapshot).unwrap();
+        }
+        if log_stays {
             let name = LogFileName {
                 timestamp: Utc::now(),
                 device_id: sync_core::DeviceId::from_string("another".into()),
@@ -280,6 +296,16 @@ async fn an_account_without_a_dataset_gets_an_encrypted_one() {
     assert_eq!(chosen.outcome.stands, Stands::Whole);
     let meta = std::fs::read_to_string(other.path().join("meta.json")).unwrap();
     assert!(meta.contains(r#""e2e_enabled": true"#), "{meta}");
+
+    // One that ended the sync has nothing that would stay encrypted.
+    let third = tempfile::tempdir().unwrap();
+    device.moves_to(third.path());
+    let asks = asked(device.syncs().disconnect(&Said::default()));
+    done(device.syncs().disconnect(&agreeing(&asks)));
+    let chosen = done(device.chooses(&own, None, &Said::default()).await);
+    assert_eq!(chosen.outcome.stands, Stands::Whole);
+    let meta = std::fs::read_to_string(third.path().join("meta.json")).unwrap();
+    assert!(meta.contains(r#""e2e_enabled": false"#), "{meta}");
 }
 
 #[tokio::test]

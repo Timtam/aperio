@@ -153,7 +153,7 @@ impl SecretStore for SyncedSecrets {
 
 /// `user_prefs` key recording which credential-slot generation this device has
 /// already pushed into the log. Bumping [`SLOT_BACKFILL_VERSION`] makes every
-/// device re-run [`emit_all_local_credentials`] exactly once.
+/// device re-run [`emit_local_credentials`] exactly once.
 const SLOT_BACKFILL_PREF: &str = "credentialSync.slotBackfillVersion";
 
 /// The current generation. 1 = the OAuth client secret joined the syncable
@@ -194,7 +194,7 @@ pub fn backfill_new_syncable_slots(
     if done >= SLOT_BACKFILL_VERSION {
         return;
     }
-    emit_all_local_credentials(event_log, conn, manager, secrets);
+    emit_local_credentials(event_log, conn, manager, secrets, |_| true);
     if let Err(err) = prefs.set(SLOT_BACKFILL_PREF, &SLOT_BACKFILL_VERSION.to_string()) {
         // Failing to record it means one redundant re-emit next launch —
         // annoying in the log, harmless on the wire.
@@ -219,11 +219,12 @@ pub fn backfill_new_syncable_slots(
 /// bought for nothing. The `PluginManager` is here because the answer is the
 /// adapter's own — read off its declared capabilities, never off a list of
 /// names kept in the host.
-pub fn emit_all_local_credentials(
+pub fn emit_local_credentials(
     event_log: &EventLogWriter,
     conn: &SharedConn,
     manager: &plugin_core::PluginManager,
     secrets: &dyn SecretStore,
+    which: impl Fn(&str) -> bool,
 ) {
     let accounts = match AccountsRepo::new(conn).list() {
         Ok(accounts) => accounts,
@@ -235,7 +236,9 @@ pub fn emit_all_local_credentials(
     for account in accounts {
         // [`emit_credential_set`] asks the same question per secret; skipping
         // the whole account here saves the keychain reads for one that stays.
-        if !crate::accounts::travels_between_devices(manager, account.adapter_kind.as_str()) {
+        if !which(&account.id)
+            || !crate::accounts::travels_between_devices(manager, account.adapter_kind.as_str())
+        {
             continue;
         }
         for slot in [

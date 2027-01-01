@@ -31,8 +31,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use sync_core::{
-    DeviceCursor, DeviceId, DeviceRecord, EventEnvelope, LogFile, LogFileName, MetaJson,
-    SyncAdapter, SyncError, SyncResult,
+    DeviceCursor, DeviceId, DeviceRecord, EventEnvelope, LogFile, LogFileName, MetaJson, RowKey,
+    SyncAdapter, SyncError, SyncEvent, SyncResult,
 };
 use tracing::{debug, info, warn};
 
@@ -77,8 +77,8 @@ const LAST_SEEN_REFRESH: chrono::Duration = chrono::Duration::hours(12);
 pub enum SyncPreview {
     /// `meta.json` doesn't exist at the remote root — this is the
     /// "you're the first device" case. UI offers a single
-    /// "Connect & push" action. `leftovers`: log files of a dataset
-    /// lie there all the same.
+    /// "Connect & push" action. `leftovers`: log files or the snapshot
+    /// of a dataset lie there all the same.
     Empty { leftovers: bool },
     /// `meta.json` exists and (optionally) `snapshot.json` does too.
     /// UI offers "Datensatz übernehmen" + "Neu beginnen (überschreibt)".
@@ -145,6 +145,8 @@ pub struct OnboardingReport {
     /// resumed or caught up, so the platform re-reads settings and reloads
     /// views from its report.
     pub detail: ApplyReport,
+    /// The accounts of this device the dataset hears of for the first time.
+    pub accounts_told: Vec<String>,
 }
 
 impl OnboardingReport {
@@ -162,6 +164,8 @@ struct Pass {
     newest_foreign: Option<DateTime<Utc>>,
     /// Every file read: the device is exact.
     complete: bool,
+    /// The rows the log files say something of.
+    rows: HashSet<RowKey>,
 }
 
 /// Onboarding helper. The host holds one of these and dispatches the
@@ -239,7 +243,8 @@ impl OnboardingService {
         let meta = adapter.fetch_meta().await?;
         Ok(match meta {
             None => SyncPreview::Empty {
-                leftovers: !adapter.list_log_names().await?.is_empty(),
+                leftovers: !adapter.list_log_names().await?.is_empty()
+                    || holds_snapshot(adapter).await?,
             },
             Some(meta) => {
                 let compatibility = sync_core::check_compatibility(
@@ -379,6 +384,10 @@ impl OnboardingService {
     /// meta.json, advances the local sync cursor; the device's applied
     /// record is exact from here on.
     ///
+    /// What the device held is weighed against all that
+    /// ([`EventLogApplier::weigh_held`]): of a row both know the newer side
+    /// stands, and what the dataset lacks goes up with the next round.
+    ///
     /// `device_name` is optional; when `None`, the device record
     /// goes in without a friendly name and other devices show the
     /// bare id until the user names it later (or it falls back to a
@@ -422,6 +431,11 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
+        let held = self.snapshot_builder.held()?;
+        let mut known = match &snapshot {
+            Some(snapshot) => sync_engine::rows_named(snapshot)?,
+            None => HashSet::new(),
+        };
         // Whatever this device knew of another dataset says nothing here; the
         // pass over every file below makes the record exact again. Nor do its
         // row clocks: they would let that dataset's times keep this one's
@@ -434,7 +448,7 @@ impl OnboardingService {
                     snapshot_ts = %snapshot.metadata.snapshot_timestamp,
                     "consuming remote snapshot during onboarding",
                 );
-                match self.snapshot_builder.apply(&snapshot) {
+                match self.snapshot_builder.apply_of(&snapshot, meta.e2e_enabled) {
                     Ok(outcome) => {
                         starting_cursor = snapshot.metadata.snapshot_timestamp;
                         snapshot_applied = true;
@@ -473,6 +487,10 @@ impl OnboardingService {
             snapshot_applied = snapshot_applied,
             "accept_remote applied every log",
         );
+        known.extend(pass.rows);
+        let told = self.applier.weigh_held(held, &known)?;
+        report.accounts_told = accounts_in(&told);
+        self.queue(&told).await?;
 
         // Persist the cursor so the next scheduler round doesn't re-pull the
         // same backlog: the snapshot's time, or the newest foreign file's. If
@@ -830,6 +848,8 @@ impl OnboardingService {
                     .map(|envelope| envelope.id.clone()),
             );
         }
+        let rows = envelopes.iter().filter_map(|it| it.event.row_key());
+        let rows = rows.collect();
         envelopes.extend(pending);
         // A pending file may already be uploaded: each change once.
         let mut seen = HashSet::new();
@@ -850,7 +870,37 @@ impl OnboardingService {
         Ok(Pass {
             newest_foreign,
             complete,
+            rows,
         })
+    }
+
+    /// Leaves `told` with this device's own pending files, for the next round.
+    async fn queue(&self, told: &[EventEnvelope]) -> SyncResult<()> {
+        if told.is_empty() {
+            return Ok(());
+        }
+        let mut log = LogFile::from_envelopes(self.local_device_id.clone(), Utc::now(), told)?;
+        let mut path = self.pending_dir.join(log.name.to_filename());
+        // Names tell seconds apart, and the writer's own file may be of this one.
+        while path.exists() {
+            log.name.timestamp += chrono::Duration::seconds(1);
+            path = self.pending_dir.join(log.name.to_filename());
+        }
+        // Half a file would count as one being written.
+        let unfinished = path.with_extension("part");
+        let written = async {
+            tokio::fs::create_dir_all(&self.pending_dir).await?;
+            tokio::fs::write(&unfinished, &log.bytes).await?;
+            tokio::fs::rename(&unfinished, &path).await
+        };
+        written
+            .await
+            .map_err(|err| SyncError::io(format!("keep what the dataset lacks: {err}")))?;
+        info!(
+            count = told.len(),
+            "the dataset gets what only this device holds"
+        );
+        Ok(())
     }
 
     /// Every log file on the remote, this device's own included.
@@ -1528,6 +1578,26 @@ struct OwnPending {
 /// change once. A later read adds what was written meanwhile and never takes
 /// a change away — a file gone, emptied or met mid-write keeps what the
 /// earlier read had (review rounds 11 to 13 of #130).
+/// Whether a snapshot lies at a place without `meta.json`. One that does not read, or not
+/// without its key, lies there too.
+async fn holds_snapshot(adapter: &dyn SyncAdapter) -> SyncResult<bool> {
+    match adapter.fetch_snapshot().await {
+        Ok(snapshot) => Ok(snapshot.is_some()),
+        Err(SyncError::NotFound(_)) => Ok(false),
+        Err(SyncError::Protocol(_)) => Ok(true),
+        Err(err) => Err(err),
+    }
+}
+
+/// The accounts `told` makes on the other devices.
+fn accounts_in(told: &[EventEnvelope]) -> Vec<String> {
+    let made = told.iter().filter_map(|it| match &it.event {
+        SyncEvent::AccountCreated(account) => Some(account.id.clone()),
+        _ => None,
+    });
+    made.collect()
+}
+
 fn merged_pending(
     before: Vec<LogFile>,
     after: Vec<LogFile>,

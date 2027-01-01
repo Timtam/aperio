@@ -228,7 +228,9 @@ impl SyncActions<'_> {
                     let is_account = matches!(place, SyncPlace::Account { .. });
                     // What this device syncs stays encrypted, and an account has no form that
                     // would offer it.
-                    if is_account && passphrase.is_none() && e2e_enabled(self.sync.db) {
+                    let current = self.current();
+                    let stays_encrypted = current.is_some() && e2e_enabled(self.sync.db);
+                    if is_account && passphrase.is_none() && stays_encrypted {
                         return Ok(SyncPlaceChosen {
                             outcome: Outcome::refused(said("e2eNewNeedsPassphrase")),
                             asks_passphrase: true,
@@ -236,9 +238,7 @@ impl SyncActions<'_> {
                             signed_out: Vec::new(),
                         });
                     }
-                    let gone = self
-                        .current()
-                        .filter(|it| is_account_of(place, &it.account_id));
+                    let gone = current.filter(|it| is_account_of(place, &it.account_id));
                     ask_begin(*leftovers, gone.map(|it| it.display_name))
                 }
                 SyncPreview::Existing { .. } => ask_join(&seen, name.as_deref()),
@@ -249,10 +249,12 @@ impl SyncActions<'_> {
             matches!(seen, SyncPreview::Existing { .. })
         };
         answers.goes()?;
+        // Whether a dataset came, and what to say of it.
         let taken = match place {
             SyncPlace::Account { account_id } => {
-                let selected = self.sync.select(account_id, passphrase).await;
-                selected.map(|()| said("targetSelected").with("name", name.unwrap_or_default()))
+                let selected = self.sync.select(account_id, passphrase, joins).await;
+                let words = said("targetSelected").with("name", name.unwrap_or_default());
+                selected.map(|came| (came.is_some(), words))
             }
             SyncPlace::New {
                 adapter_kind,
@@ -264,20 +266,20 @@ impl SyncActions<'_> {
                 match joins {
                     true => {
                         let joined = self.sync.accept(target, device_name, passphrase).await;
-                        joined.map(|_| said("onboardRestoreOk"))
+                        joined.map(|_| (true, said("onboardRestoreOk")))
                     }
                     false => {
                         let begun = self.sync.adopt(target, device_name, passphrase).await;
-                        begun.map(|_| said("onboardCreateOk"))
+                        begun.map(|_| (false, said("onboardCreateOk")))
                     }
                 }
             }
         };
-        let taken = match taken {
-            Ok(words) => SyncPlaceChosen::whole(words),
+        let (came, taken) = match taken {
+            Ok((came, words)) => (came, SyncPlaceChosen::whole(words)),
             Err(refusal) => return Ok(SyncPlaceChosen::refused(&refusal)),
         };
-        if !joins || matches!(place, SyncPlace::Account { .. }) {
+        if !came {
             return Ok(taken);
         }
         let signed_out = accounts.host.rows_without_credentials(Some(accounts.lang));

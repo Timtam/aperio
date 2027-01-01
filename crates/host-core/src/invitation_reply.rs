@@ -211,13 +211,8 @@ impl AnswerStore for PrefAnswerStore<'_> {
             .set(key, value)
             .map_err(|err| err.to_string())?;
         if is_synced_key(key) {
-            let value = serde_json::from_str(value)
-                .unwrap_or_else(|_| serde_json::Value::String(value.to_string()));
-            self.event_log
-                .append(SyncEvent::SettingsUpdated(SettingsPayload {
-                    key: key.to_string(),
-                    value,
-                }));
+            let told = SettingsPayload::stored(key, value);
+            self.event_log.append(SyncEvent::SettingsUpdated(told));
         }
         Ok(())
     }

@@ -395,6 +395,24 @@ impl RowKey {
             .find(|known| **known == kind)
             .map(|kind| RowKey { kind, id })
     }
+
+    /// The change that deletes this row. `None` for a kind no device deletes for the others.
+    pub fn deletion(&self) -> Option<SyncEvent> {
+        let change = match self.kind {
+            "event" => SyncEvent::EventDeleted,
+            "event_group" => SyncEvent::EventGroupDissolved,
+            "task" => SyncEvent::TaskDeleted,
+            "task_list" => SyncEvent::TaskListDeleted,
+            "section" => SyncEvent::SectionDeleted,
+            "calendar" => SyncEvent::CalendarDeleted,
+            "color_label" => SyncEvent::ColorLabelDeleted,
+            "day_marker" => SyncEvent::DayMarkerDeleted,
+            "account" => SyncEvent::AccountDeleted,
+            _ => return None,
+        };
+        let id = self.id.clone();
+        Some(change(IdPayload { id }))
+    }
 }
 
 impl SyncEvent {
@@ -641,6 +659,17 @@ pub struct SettingsPayload {
     pub value: serde_json::Value,
 }
 
+impl SettingsPayload {
+    /// A setting as the devices keep it, in text: what it says in JSON, or the words.
+    pub fn stored(key: &str, text: &str) -> Self {
+        let value = serde_json::from_str(text);
+        Self {
+            key: key.to_owned(),
+            value: value.unwrap_or_else(|_| serde_json::Value::String(text.to_owned())),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -706,6 +735,27 @@ mod tests {
         // empty-fields keys.
         assert_eq!(parsed["payload"]["id"], "ev-gone");
         assert!(parsed["payload"].get("fields").is_none());
+    }
+
+    /// Every kind is deleted by the change that names it, or by none.
+    #[test]
+    fn a_row_is_deleted_by_its_own_change() {
+        let kept = [
+            "event_local_reminders",
+            "day_log",
+            "plugin",
+            "credential",
+            "setting",
+        ];
+        for kind in RowKey::KINDS {
+            let key = RowKey::named(kind, "x".into()).unwrap();
+            let change = key.deletion();
+            assert_eq!(change.is_none(), kept.contains(kind), "{kind}");
+            if let Some(change) = change {
+                assert!(change.is_delete());
+                assert_eq!(change.row_key(), Some(key));
+            }
+        }
     }
 
     #[test]

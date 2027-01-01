@@ -96,11 +96,8 @@ fn backfill_with(
         }
         match prefs.get(key) {
             Ok(Some(value)) => {
-                // Same wire shape as the live write path: the stored string
-                // parsed as JSON, else wrapped as a JSON string.
-                let payload_value = serde_json::from_str(&value)
-                    .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
-                if is_empty_value(&payload_value) {
+                let told = SettingsPayload::stored(key, &value);
+                if is_empty_value(&told.value) {
                     // Nothing to contribute — and a replace with nothing would
                     // erase what another device wrote.
                     tracing::info!(
@@ -109,10 +106,7 @@ fn backfill_with(
                     );
                     continue;
                 }
-                event_log.append(SyncEvent::SettingsUpdated(SettingsPayload {
-                    key: (*key).to_string(),
-                    value: payload_value,
-                }));
+                event_log.append(SyncEvent::SettingsUpdated(told));
                 tracing::info!(key, "settings backfill: re-emitted a newly synced setting");
             }
             Ok(None) => {}
