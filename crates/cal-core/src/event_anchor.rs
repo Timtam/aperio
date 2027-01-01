@@ -24,7 +24,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 
 use crate::operation::is_own_name;
-use crate::Event;
+use crate::series_times::{EventTimes, SeriesClock};
+use crate::{Event, Zone};
 
 /// The marker between a series id and the slot in an override id:
 /// `{series}::rid::{slot}`.
@@ -105,18 +106,34 @@ pub fn slot_spelled(event_id: &str) -> Cow<'_, str> {
     }
 }
 
+/// When the occurrence of `series` at `slot` takes place: as long as its first one, by the
+/// clock it repeats on.
+pub(crate) fn times_of_date(series: &Event, slot: DateTime<Utc>, device: Zone) -> EventTimes {
+    let clock = SeriesClock {
+        all_day: series.all_day,
+        tzid: series.tzid.as_deref(),
+        device,
+    };
+    let first = EventTimes {
+        start: series.start,
+        end: series.end.max(series.start),
+    };
+    clock.times_at(first, slot)
+}
+
 /// The occurrence `slot` of `series`, an event read as one, as the series has it:
 /// what stands there while nobody has changed that occurrence on its own. Whether
 /// the series takes place there at all is the caller's question.
 ///
 /// It names no version. The series' is not the occurrence's own: Google and
-/// Exchange count the two apart.
-pub fn occurrence_of(series: &Event, slot: DateTime<Utc>) -> Event {
+/// Exchange count the two apart. `device` is the clock a series of days repeats on.
+pub fn occurrence_of(series: &Event, slot: DateTime<Utc>, device: Zone) -> Event {
+    let EventTimes { start, end } = times_of_date(series, slot, device);
     Event {
         id: override_id(&series.id, slot),
         was: series.was.as_deref().map(|was| override_id(was, slot)),
-        start: slot,
-        end: slot + (series.end - series.start),
+        start,
+        end,
         recurrence: None,
         etag: None,
         ..series.as_read()
@@ -416,14 +433,14 @@ mod tests {
         let start = Utc.with_ymd_and_hms(2026, 8, 3, 8, 0, 0).unwrap();
         let slot = start + Duration::days(7);
         let series = Event {
-            recurrence: Some(crate::EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(crate::EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                Vec::new(),
+            )),
             etag: Some("7".into()),
             ..event("ev-1", "cal", "Standup", start)
         };
-        let occurrence = occurrence_of(&series, slot);
+        let occurrence = occurrence_of(&series, slot, Zone::UTC);
         assert_eq!(occurrence.id, "ev-1::rid::2026-08-10T08:00:00Z");
         let named = split_override_id(&occurrence.id).unwrap();
         assert_eq!(named, Some(("ev-1", slot)));

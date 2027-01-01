@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use cal_core::event_change::EventChange;
 use cal_core::{Event, WallPolicy, Zone};
-use chrono::{DateTime, Duration, Local, NaiveTime, Offset, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveTime, Offset, TimeZone, Utc};
 use ical_mapping::zone_definitions::device_zone;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -55,14 +55,9 @@ pub(super) fn settle<D: TimeZone>(
         let of_days = series.as_ref().map(|series| series.all_day);
         op.item = days.named(&op.item, of_days);
         if let Some(change) = &mut op.change {
-            let base = days.base(&change.base, series.as_ref());
+            let base = days.settled(&change.base, of_days);
             if let Some(target) = &mut change.target {
-                let times = |event: &Event| (event.all_day, event.start, event.end);
-                let kept = times(target) == times(&change.base);
                 *target = days.settled(target, of_days);
-                if kept && target.all_day {
-                    target.end = base.end;
-                }
             }
             for row in &mut op.occurrences {
                 *row = days.settled(row, Some(base.all_day));
@@ -78,9 +73,10 @@ pub(super) fn settle<D: TimeZone>(
             Some(series) => event_row(c, &kept.account, &kept.calendar, series, Ok)?,
             None => None,
         };
-        kept.item = days.named(&kept.item, series.as_ref().map(|series| series.all_day));
+        let of_days = series.as_ref().map(|series| series.all_day);
+        kept.item = days.named(&kept.item, of_days);
         if let Some(seen) = &mut kept.seen {
-            *seen = days.base(seen, series.as_ref());
+            *seen = days.settled(seen, of_days);
             for row in kept.apart.iter_mut().chain(&mut kept.yours) {
                 *row = days.settled(row, Some(seen.all_day));
             }
@@ -132,11 +128,6 @@ fn begins<D: TimeZone>(at: DateTime<Utc>, clock: &D) -> Option<chrono::NaiveDate
     (at.time() == NaiveTime::MIN).then(|| at.date_naive())
 }
 
-/// How many days `lasts` is, whatever the clock does on them.
-fn in_days(lasts: Duration) -> i64 {
-    (lasts + Duration::hours(12)).num_days()
-}
-
 impl<D: TimeZone> Days<'_, D> {
     /// The day `at` names. One that was read here already stays as it is, and one that is
     /// nobody's midnight is the day it is in whatever zone wrote it.
@@ -181,20 +172,5 @@ impl<D: TimeZone> Days<'_, D> {
             }
         }
         event
-    }
-
-    /// [`Self::settled`] for what a change was made over. An occurrence `series` gives
-    /// lasts as long as that, whatever the clock does on its day.
-    fn base(&self, base: &Event, series: Option<&Event>) -> Event {
-        let mut settled = self.settled(base, series.map(|series| series.all_day));
-        let slot = cal_core::split_override_id(&base.id).ok().flatten();
-        let is_given = base.etag.is_none() && slot.is_some_and(|(_, slot)| slot == base.start);
-        if base.all_day && is_given {
-            let lasts = base.end - base.start;
-            let as_series = series.map(|series| series.end - series.start);
-            let as_series = as_series.filter(|now| in_days(*now) == in_days(lasts));
-            settled.end = settled.start + as_series.unwrap_or(lasts);
-        }
-        settled
     }
 }

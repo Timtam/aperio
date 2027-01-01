@@ -65,6 +65,71 @@ fn it_keeps_its_time_of_day_across_a_clock_change() {
     );
 }
 
+#[test]
+fn a_date_follows_its_series_on_both_clocks() {
+    let (berlin, whole_days) = (timed(Some(BERLIN)), days(BERLIN));
+    let start = at("2026-10-19 07:00");
+    let follows =
+        |slot, to: &SeriesClock<'_>, next| text(berlin.following(start, at(slot), to, at(next)));
+    // An hour later in winter than in summer, by UTC.
+    let week_on = "2026-10-26 08:00";
+    assert_eq!(
+        follows(week_on, &berlin, "2026-10-20 08:00"),
+        "2026-10-27 09:00"
+    );
+    assert_eq!(
+        follows(week_on, &whole_days, "2026-10-18 22:00"),
+        "2026-10-25 23:00"
+    );
+    // Another one of the same day stays another one.
+    let later = "2026-10-19 09:00";
+    assert_eq!(
+        follows(later, &berlin, "2026-10-19 07:15"),
+        "2026-10-19 09:15"
+    );
+    // The clock has no 02:30 on the 29th of March, which stands at 03:30 then.
+    let skipped = at("2026-03-29 01:30");
+    for (next, there) in [
+        ("2026-03-27 02:30", "2026-03-29 01:30"),
+        ("2026-03-28 01:30", "2026-03-30 00:30"),
+    ] {
+        let follows = berlin.following(at("2026-03-27 01:30"), skipped, &berlin, at(next));
+        assert_eq!(text(follows), there);
+    }
+}
+
+#[test]
+fn a_date_lasts_as_long_as_the_first() {
+    let lasts = |clock: SeriesClock<'_>, (from, to), slot| {
+        let first = EventTimes {
+            start: at(from),
+            end: at(to),
+        };
+        let EventTimes { start, end } = clock.times_at(first, at(slot));
+        (text(start), text(end))
+    };
+    let of = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+    // Two days in Berlin, the first of them with 23 hours and with 25.
+    let first = ("2026-03-21 23:00", "2026-03-23 23:00");
+    for (from, to) in [
+        ("2026-03-28 23:00", "2026-03-30 22:00"),
+        ("2026-10-24 22:00", "2026-10-26 23:00"),
+    ] {
+        assert_eq!(lasts(days(BERLIN), first, from), of(from, to));
+    }
+    // And from one of those on.
+    let first = ("2026-03-28 23:00", "2026-03-29 22:00");
+    let april = ("2026-04-04 22:00", "2026-04-05 22:00");
+    assert_eq!(lasts(days(BERLIN), first, april.0), of(april.0, april.1));
+    // The night of the change, by the hour: as long as any other.
+    let night = ("2026-10-23 21:00", "2026-10-24 05:00");
+    let slot = ("2026-10-24 21:00", "2026-10-25 05:00");
+    assert_eq!(
+        lasts(timed(Some(BERLIN)), night, slot.0),
+        of(slot.0, slot.1)
+    );
+}
+
 /// `UNTIL` as it moves with a start from `from` to `to`.
 fn until(clock: &SeriesClock<'_>, rrule: &str, from: &str, to: &str) -> Option<String> {
     clock.moved_until(rrule, at(from), at(to))

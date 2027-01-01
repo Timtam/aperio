@@ -125,6 +125,7 @@ pub mod rrule_parts;
 pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
+pub mod rule_fields;
 #[cfg(feature = "zones")]
 pub mod save_question;
 pub mod signatures;
@@ -310,6 +311,7 @@ pub use reminder::{
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
+pub use rule_fields::RuleFields;
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
     read_zone, same_slot, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock,

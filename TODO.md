@@ -913,6 +913,57 @@ Vorschläge sind nicht aufgenommen.
       abhaken. Lösung: ein Feld an `cal_core::Task`, das `completes_a_turn`
       und `Change::turn` lesen und das jeder Adapter setzt.
 
+- [ ] **Nebenbefunde der Runde „Stille Fehler“** (2027-01-01, gelesen, nicht
+      gemessen, wo es nicht dabeisteht):
+  - CalDAV-Aufgaben: Jedes Speichern, auch ein Abhaken, baut das `VTODO` nur
+    aus Aperios Feldern. Erinnerungen (`VALARM`) aus Nextcloud Tasks oder
+    Thunderbird sind danach weg. Termine behalten ihre (`PriorAlarms`).
+  - iPhone-Erinnerungen: Frist und Aufwand bietet der Editor an, geschrieben
+    werden sie nie.
+  - Google-Termine: Nimmst du die letzte Erinnerung weg, schickt der Adapter
+    `useDefault: true`. Dann klingeln die Vorgaben des Google-Kalenders, und
+    Aperio zeigt sie nicht. Eine Erinnerung, die früher als vier Wochen vorher
+    kommt, oder mehr als fünf lassen vermutlich das ganze Speichern scheitern.
+  - Google Tasks speichert keine Priorität; der Editor bietet sie an.
+  - Verfügbarkeit bei Microsoft 365: Länger als 62 Tage fragt Aperio in einer
+    Anfrage, die der Dienst ablehnt.
+  - „Diesen und alle folgenden“ ab dem ersten gezeigten Termin: Ein Beginn, den
+    die Regel nicht trifft, zählt als „davor war nichts“. Dann wird die ganze
+    Serie geändert, auch der Beginn, den der Anbieter vielleicht zeigt. Zuerst
+    messen, wer ihn zeigt (Google, iCloud).
+  - Eine ganze Serie ziehen versetzt nur ihre Ausnahmen. Googles abgesagte
+    Zeilen liest das Ziehen nicht; gelöschte Termine könnten wiederkommen.
+  - Kopieren und Duplizieren in iCloud und Microsoft 365 verliert die Gäste,
+    ohne dass die Frage davor es sagt. Eine Änderung, die auf Kopien einer
+    Gruppe übergeht, sagt deren Gästen bei Google und Exchange nichts.
+  - Dateiimport: `first_read_of_events` liest am `RefreshCoordinator` vorbei,
+    derselbe Kalender kann zweimal zugleich gelesen werden.
+  - Adapter ohne Änderungsabfrage: Die Generation wird nur vor dem Schreiben
+    geprüft (`swr.rs`), nicht darin. Ältere Zeilen können ein Speichern
+    dazwischen überschreiben.
+  - Abgleichordner auf voller Platte: `push_log` kürzt die Datei, bevor es
+    schreibt, und `atomic_write` lässt bei einem Fehler seine `.tmp` liegen.
+  - Eigene wiederkehrende Aufgabe: Abhaken und die nächste anlegen sind zwei
+    Schritte. Endet Aperio dazwischen, hört die Serie auf.
+- [ ] **Erinnerungen nur in Aperio, Reste** (2027-01-01, Aufgaben und Termine):
+  - Sie überleben das Entfernen ihres Kontos. Ein neuer Server mit denselben
+    kleinen Nummern (Vikunja) bekäme sie.
+  - Wer eine Aufgabe verschiebt, während ein anderes Gerät ihre Erinnerung
+    löscht, bekommt sie zurück.
+  - Öffnest du eine erledigte Aufgabe wieder, fehlt ihre Erinnerung.
+  - Ein eigener Termin mit „Beim nächsten App-Start“, der nach Google zieht und
+    dort „Nur in Aperio“ steht, klingelt nie, und niemand sagt es.
+- [ ] **Was Handy und Tablet noch fehlt** (2027-01-01, aufgefallen beim
+      Schreiben der Hilfe):
+  - Tablet: keine Liste der ausstehenden Änderungen, kein Tagesstart mit
+    Übernehmen; die Startseite sagt nicht, wenn der letzte Abgleich scheiterte.
+  - Handy: In der Jahresansicht plant „Neue Aufgabe“ für den 1. Januar
+    (`YearScreen.tsx`).
+  - Handy: Die Farbe des Check-ins lässt sich nur am Desktop einstellen.
+  - Handy: Ein Tipp im Widget sagt nicht, welchen Durchgang einer
+    wiederkehrenden Aufgabe es zeigte. Ist der woanders schon erledigt, hakt er
+    den nächsten ab. Scheitert er vor dem Speichern, verschwindet er stumm.
+
 - [ ] **Google-Kontaktgruppen, zwei Reste** (2027-01-01): Eine getippte
       Adresse, zu der es keinen Kontakt gibt, fehlt in der gespeicherten
       Gruppe, ohne dass Aperio es sagt. Und wen Google nicht aus seiner
@@ -934,6 +985,25 @@ Vorschläge sind nicht aufgenommen.
       gelten zu lassen. Auf Android verrät es die abgesagte Ausnahme der
       Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
       verschobenen nicht zu unterscheiden.
+
+- [ ] **Gerätekalender, Serien: vier kleine Reste** (Prüfrunde 1 von „Serien im
+      Gerätekalender“, 2027-01-01):
+  - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
+    geänderter; die Wiederholung steht nicht dabei (`RowToOpen::is_changed`).
+  - Nimmst du einem einzelnen Termin die Farbe, geschieht nichts: Sie gehört
+    der Serie.
+  - Ein Termin, der aus dem gelesenen Zeitraum hinaus verschoben wurde, lässt
+    jede Aktualisierung seines Monats eine Änderung melden.
+  - Geht eine Änderung an eine gruppierte Kopie im Gerätekalender, deren Termin
+    gelöscht ist, liest sich das als Fehler (`event_carry.rs`).
+- [ ] **Gerätekalender auf Android: eine Serie um genau einen Abstand
+      verschieben, von der ein Termin gelöscht ist** (2027-01-01): Eine
+      tägliche Serie rückt auf den nächsten Tag. Der alte Platz des
+      gelöschten Termins gehört jetzt einem anderen, bleibt aber leer: In
+      abgeglichenen Kalendern behält Android die Zeile der Absage, auch wenn
+      Aperio sie löscht, und blendet den Termin weiter aus. Möglicher Weg: die
+      Zeile statt dessen mit den Werten der Serie überschreiben und bestätigen.
+      Ob Android den Termin dann zeigt, ist am Gerät zu messen.
 
 - [ ] **Todoist: eine Aufgabe zwischen zwei Listen desselben Kontos
       verschieben, ohne sie neu anzulegen** (2027-01-01): `item_move` kann
@@ -1413,23 +1483,10 @@ Vorschläge sind nicht aufgenommen.
       und Wiederholung weglassen, die sich nicht geändert haben, wie heute die
       Beschreibung: Eine neu gebaute Wiederholung bringt bei Graph gelöschte
       Termine zurück (so messen es andere Programme).
-- [ ] **Gerätekalender: Serien wirklich speichern.** Die Kalender von
-      „Dieses Gerät“ nehmen seit 2026-12-22 keinen Termin mit Wiederholung
-      mehr an (`series-not-storable`, Entscheidung 138); vorher ging die
-      Wiederholung auf Umwegen still verloren. Wer dort Serien will, braucht
-      einen Schreiber auf beiden Plattformen (EventKit `EKRecurrenceRule`,
-      Android `RRULE` mit `DURATION`), danach die Frequenzen im Manifest.
-      Bis dahin fragt die
-      Import-Liste am Handy noch nach Doppelten und Erinnerungen, bevor sie
-      eine Serie für „Dieses Gerät“ ablehnt; Editor und Verschieben sagen es
-      vor jeder Frage (`takesNoSeries`).
-- [ ] **Gerätekalender: mehr als einen Termin einer Serie ändern.** Ändern und
-      Löschen treffen seit 2027-01-01 genau den einen Termin. „Diesen und alle
-      folgenden“ und die ganze Serie gibt es dort nicht, und die Frage vor dem
-      Löschen sagt nicht, dass der Termin sich wiederholt: Die Brücke nennt
-      keine Serie. Beide Plattformen könnten es (EventKit `.futureEvents`,
-      Android eine Ausnahme mit `RRULE`); nötig sind ein Kennzeichen an der
-      Zeile und der Umfang im Auftrag.
+- [ ] **Gerätekalender: Gäste nennen.** Die Brücken sagen nicht, dass ein Termin
+      Gäste hat und wer ihn organisiert. Darum sagt die Frage vor dem Löschen
+      nicht, dass die Plattform eine Absage verschickt, und eine fremde
+      Besprechung ist nicht gesperrt (Entscheidung 77a).
 - [ ] **CalDAV-Ausnahmen beim Verschieben einer Serie mitziehen.** Verschiebt
       Aperio den Beginn, das Ende oder den Ganztags-Status eines
       CalDAV-Serienmasters, werden alle RECURRENCE-ID-Overrides mit ihrer

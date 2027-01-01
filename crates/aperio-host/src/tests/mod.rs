@@ -23,6 +23,7 @@ mod contacts;
 mod containers;
 mod day_start;
 mod device;
+mod device_series;
 mod error;
 mod event_editor;
 mod event_groups;

@@ -21,6 +21,7 @@ use cal_core::operation::is_leaving;
 use cal_core::reminder_rows::{days_before_end, defaults_attached, nearest_day};
 use cal_core::reminder_tap::Tap;
 use cal_core::reminder_words::{all_day_words, late_words};
+use cal_core::series_times::EventTimes;
 use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
@@ -224,9 +225,8 @@ pub fn enumerate_local_scan(
                 };
                 let end = end_str.parse::<DateTime<Utc>>().unwrap_or(start);
                 let duration = (end - start).max(ChronoDuration::zero());
-                let recurrence = rrule.map(|rule| EventRecurrence {
-                    rrule: rule,
-                    exceptions: parse_rrule_exceptions(exceptions_json.as_deref()),
+                let recurrence = rrule.map(|rule| {
+                    EventRecurrence::new(rule, parse_rrule_exceptions(exceptions_json.as_deref()))
                 });
                 // The stored zone, read as the views and `event_triggers` read
                 // it: without it a series stamped with the device's zone
@@ -1035,16 +1035,18 @@ impl OccurrenceSink {
         recurrence: Option<&EventRecurrence>,
         zone: Option<&str>,
     ) {
-        let duration = (event.end - event.start).max(ChronoDuration::zero());
-        let starts = match recurrence {
-            // An occurrence that began before `from` and still runs counts, so
-            // the expansion starts a duration earlier.
-            Some(rec) => occurrences(
-                &repeating(event.start, rec, event.all_day, zone),
-                self.device,
-                self.from - duration,
-                self.to,
-            ),
+        let first = EventTimes {
+            start: event.start,
+            end: event.end.max(event.start),
+        };
+        let series = recurrence.map(|rec| (rec, repeating(event.start, rec, event.all_day, zone)));
+        let starts = match &series {
+            // An occurrence that began before `from` and still runs counts, so the expansion
+            // starts a duration earlier. A day may be an hour longer than the first.
+            Some((rec, series)) => {
+                let from = self.from - first.length() - ChronoDuration::hours(1);
+                starts_of(rec, series, self.device, from, self.to)
+            }
             None => vec![event.start],
         };
         // A single change of a series names the slot it stands in for; that is
@@ -1054,7 +1056,10 @@ impl OccurrenceSink {
             .flatten()
             .map(|(_, slot)| slot);
         for start in starts {
-            let end = start + duration;
+            let end = match &series {
+                Some((_, series)) => series.clock(self.device).times_at(first, start).end,
+                None => first.end,
+            };
             if end < self.from || start > self.to {
                 continue;
             }
@@ -1146,9 +1151,8 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 let Ok(start) = start_str.parse::<DateTime<Utc>>() else {
                     continue;
                 };
-                let recurrence = rrule.map(|rule| EventRecurrence {
-                    rrule: rule,
-                    exceptions: parse_rrule_exceptions(exceptions_json.as_deref()),
+                let recurrence = rrule.map(|rule| {
+                    EventRecurrence::new(rule, parse_rrule_exceptions(exceptions_json.as_deref()))
                 });
                 let zone = recurrence.as_ref().and(tzid.as_deref());
                 let Some(moment) =
@@ -1334,7 +1338,8 @@ fn latest_past_moment(
         return (first <= now).then_some(first);
     };
     for days in [2, 31, APP_START_LOOKBACK_DAYS] {
-        let latest = occurrences(
+        let latest = starts_of(
+            rec,
             &repeating(first, rec, all_day, zone),
             device_clock(),
             now - ChronoDuration::days(days),
@@ -1860,11 +1865,11 @@ fn called<'a>(
 
 /// Per series, the slots its single changes stand in for: every override row
 /// (`{series}::rid::{slot}`) takes its slot out of the series, cancelled or
-/// moved (decision 214), as the views drop it (`expandAll` in
-/// `shared/recurrence.ts`). A cancelled one then rings nowhere — the row is
-/// skipped as every cancelled event is — and a moved one only at its new
-/// time, where its own row rings. A slot that does not read is left alone,
-/// as the views leave it: never hide what cannot be placed.
+/// moved (decision 214), as the views drop it (`cal_core::expansion`). A
+/// cancelled one then rings nowhere — the row is skipped as every cancelled
+/// event is — and a moved one only at its new time, where its own row rings. A
+/// slot that does not read is left alone, as the views leave it: never hide
+/// what cannot be placed.
 fn override_slots<'a>(ids: impl Iterator<Item = &'a str>) -> HashMap<&'a str, Vec<DateTime<Utc>>> {
     let mut slots: HashMap<&str, Vec<DateTime<Utc>>> = HashMap::new();
     for id in ids {
@@ -1959,7 +1964,8 @@ fn occurrence_triggers(
     let expand_from = window_start - ChronoDuration::minutes(lag) - slack;
     let expand_to = window_end + ChronoDuration::minutes(lead) + slack;
     let starts: Vec<DateTime<Utc>> = match recurrence {
-        Some(rec) => occurrences(
+        Some(rec) => starts_of(
+            rec,
             &repeating(master_start, rec, all_day_anchor.is_some(), zone),
             device_clock(),
             expand_from,
@@ -2044,10 +2050,20 @@ fn zone_that_runs(clock: &impl cal_core::Clock, now: DateTime<Utc>) -> Zone {
 /// The occurrence `slot` of `series` as the series has it
 /// ([`cal_core::occurrence_of`]). `None` where it does not take place there: the
 /// slot is skipped, or off its rule. A series of days answers for the day the slot
-/// names, as its exceptions do.
+/// names, as its exceptions do. One whose occurrences are all rows of their own has none
+/// but those.
 pub(crate) fn occurrence_at(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
+    if series.recurrence.as_ref()?.dates_are_rows {
+        return None;
+    }
     cal_core::occurrence_named(&Series::of(series)?, device_clock(), slot)?;
-    Some(cal_core::occurrence_of(series, slot))
+    Some(date_of(series, slot))
+}
+
+/// What `series` has at `slot`, whether it takes place there or not
+/// ([`cal_core::occurrence_of`]).
+pub(crate) fn date_of(series: &Event, slot: DateTime<Utc>) -> Event {
+    cal_core::occurrence_of(series, slot, device_clock())
 }
 
 /// What an item that starts at `start` repeats by.
@@ -2079,6 +2095,20 @@ pub(crate) fn occurrences(
         warn!(rrule = %series.rrule, "a rule that cannot be read: only its first occurrence counts");
         vec![series.start]
     })
+}
+
+/// The [`occurrences`] of a series that are not rows of their own.
+fn starts_of(
+    repeat: &EventRecurrence,
+    series: &Series<'_>,
+    device: Zone,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Vec<DateTime<Utc>> {
+    match repeat.dates_are_rows {
+        true => Vec::new(),
+        false => occurrences(series, device, from, to),
+    }
 }
 
 /// Buffer added around the reminder window when FETCHING events from an
@@ -2177,7 +2207,7 @@ fn task_dues(
     // structured TaskRecurrence into an RRULE body so a single set of primitives serves both
     // kinds of recurring rows.
     let repeats = |rule: &TaskRecurrence, exceptions| {
-        task_recurrence_to_rrule_body(rule).map(|rrule| EventRecurrence { rrule, exceptions })
+        task_recurrence_to_rrule_body(rule).map(|rrule| EventRecurrence::new(rrule, exceptions))
     };
     let turn = rule.and_then(|rule| moved_turn((scheduled.0, deadline.0), moved, rule));
     let Some(turn) = turn else {
@@ -3845,17 +3875,17 @@ mod tests {
             start,
             end: start + ChronoDuration::hours(1),
             all_day,
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: exceptions.to_vec(),
-            }),
+            recurrence: Some(EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                exceptions.to_vec(),
+            )),
             ..crate::write_fixture::event("ev-1", "cal")
         };
         let monday = Utc.with_ymd_and_hms(2026, 8, 3, 8, 0, 0).unwrap();
         let week = ChronoDuration::weeks(1);
         let timed = series(monday, false, &[monday + week * 2]);
         let there = occurrence_at(&timed, monday + week).unwrap();
-        assert_eq!(there, cal_core::occurrence_of(&timed, monday + week));
+        assert_eq!(there, date_of(&timed, monday + week));
         assert_eq!(there.id, "ev-1::rid::2026-08-10T08:00:00Z");
         for off in [
             week * 2,
@@ -4143,10 +4173,10 @@ mod tests {
             .collect();
         assert_eq!(rung, [Utc.with_ymd_and_hms(2026, 5, 20, 8, 55, 0).unwrap()]);
 
-        ev.recurrence = Some(EventRecurrence {
-            rrule: "FREQ=DAILY;COUNT=3".into(),
-            exceptions: Vec::new(),
-        });
+        ev.recurrence = Some(EventRecurrence::new(
+            "FREQ=DAILY;COUNT=3".into(),
+            Vec::new(),
+        ));
         let mut rung: Vec<_> = ev_triggers(&[ev], &[], ws, we)
             .into_iter()
             .map(|t| t.trigger_at)
@@ -4170,10 +4200,7 @@ mod tests {
         let mut ev = make_event(vec![before_end(5)]);
         // Three days, weekly.
         ev.end = ev.start + ChronoDuration::days(3);
-        ev.recurrence = Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        });
+        ev.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new()));
         let ws = Utc.with_ymd_and_hms(2026, 5, 22, 12, 0, 0).unwrap();
         let we = Utc.with_ymd_and_hms(2026, 5, 23, 12, 0, 0).unwrap();
         let rung: Vec<_> = ev_triggers(&[ev], &[], ws, we)
@@ -4526,10 +4553,10 @@ mod tests {
         series.id = "cal|s".into();
         series.start = at(19, 5, 9);
         series.end = at(19, 5, 10);
-        series.recurrence = Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=TU".into(),
-            exceptions: Vec::new(),
-        });
+        series.recurrence = Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=TU".into(),
+            Vec::new(),
+        ));
         let mut deleted = make_event(vec![rel(15)]);
         deleted.id = "cal|s::rid::2026-05-26T09:00:00Z".into();
         deleted.start = at(26, 5, 9);
@@ -4557,10 +4584,7 @@ mod tests {
             let mut ev = make_event(vec![reminder]);
             ev.start = at(18, 9, 0);
             ev.end = at(18, 10, 0);
-            ev.recurrence = Some(EventRecurrence {
-                rrule: "FREQ=DAILY".into(),
-                exceptions: Vec::new(),
-            });
+            ev.recurrence = Some(EventRecurrence::new("FREQ=DAILY".into(), Vec::new()));
             ev
         };
 
@@ -4848,10 +4872,7 @@ mod tests {
 
     fn make_recurring_event(rrule: &str, exceptions: Vec<DateTime<Utc>>) -> Event {
         let mut ev = make_event(vec![rel(15)]);
-        ev.recurrence = Some(EventRecurrence {
-            rrule: rrule.to_string(),
-            exceptions,
-        });
+        ev.recurrence = Some(EventRecurrence::new(rrule.to_string(), exceptions));
         ev
     }
 

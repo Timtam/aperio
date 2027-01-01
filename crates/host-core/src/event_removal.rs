@@ -26,6 +26,7 @@ use crate::invitation_send::{
     offered, tells_by_file, InvitationOffered, InvitationToSend, OccurrenceCalledOff, OfferedMail,
 };
 use crate::reminders::device_clock;
+use crate::series_read::live_series;
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
 /// An event to delete, and what you said about it so far.
@@ -122,7 +123,7 @@ impl EventMeetings<'_> {
         let agreed = agreed(&doomed.leaving, settled, &removal.answers).map_err(Halt::Ask)?;
         let cut = match (agreed.reach, &doomed.series, doomed.slot) {
             (RemovalReach::ThisAndFuture, Some(series), Some(slot)) => {
-                self.cut(series, slot).map_err(refused)?
+                self.cut(series, slot).await.map_err(refused)?
             }
             _ => Cut::Whole,
         };
@@ -178,20 +179,23 @@ impl EventMeetings<'_> {
     }
 
     /// What ending `series` before its occurrence at `slot` does to it.
-    fn cut(&self, series: &Event, slot: DateTime<Utc>) -> cal_core::Result<Cut> {
+    async fn cut(&self, series: &Event, slot: DateTime<Utc>) -> cal_core::Result<Cut> {
         // It goes as a whole already. One whose deletion you are asked about is not decided
         // here: the write refuses the cut.
         if series.pending == Some(PendingMark::Deleting) {
             return Ok(Cut::Whole);
         }
-        let rows = series_rows(
-            self.reads.registry,
-            self.reads.cache,
-            &series.calendar_id,
-            &series.id,
-        )?;
-        let rows: Vec<_> = rows.rows.iter().map(Row::from).collect();
-        let plan = plan_series_split(&series.into(), slot, &rows, device_clock());
+        let (registry, cache) = (self.reads.registry, self.reads.cache);
+        let (series, rows) = match series.dates_are_rows() {
+            // Its platform alone knows what comes before all that was read.
+            true => live_series(registry, cache, series).await?,
+            false => {
+                let rows = series_rows(registry, cache, &series.calendar_id, &series.id)?;
+                (series.clone(), rows.rows)
+            }
+        };
+        let rows: Vec<_> = rows.iter().map(Row::from).collect();
+        let plan = plan_series_split(&(&series).into(), slot, &rows, device_clock());
         Ok(match plan.map(|plan| plan.kind) {
             Some(SplitKind::Cut { head_rule }) => Cut::Ends(head_rule),
             Some(SplitKind::Whole) | None => Cut::Whole,

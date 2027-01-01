@@ -33,10 +33,7 @@ fn event() -> Event {
 
 fn weekly(event: Event, exceptions: Vec<DateTime<Utc>>) -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions,
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), exceptions)),
         ..event
     }
 }
@@ -677,10 +674,7 @@ fn an_occurrence_waits_by_itself() {
     assert!(waits(&occurrence, None, false));
     assert!(waits(&occurrence, Some(&moved), false));
     let repeats = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new())),
         ..moved
     };
     assert!(!waits(&occurrence, Some(&repeats), false));

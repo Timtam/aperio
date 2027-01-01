@@ -111,6 +111,26 @@ fn an_occurrence_opens_at_its_time_with_its_series_beside_it() {
     }
 }
 
+/// The 29th of March 2026 has 23 hours in Berlin.
+#[test]
+fn a_day_opens_as_long_as_the_clock_has_it() {
+    let own = calendar(false);
+    let series = standup(|event| {
+        event["all_day"] = json!(true);
+        event["start"] = json!("2026-03-21T23:00:00Z");
+        event["end"] = json!("2026-03-23T23:00:00Z");
+        event["recurrence"] = json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
+    });
+    let slot = "2026-03-28T23:00:00Z".parse().unwrap();
+    let row = RowToOpen {
+        device: Zone::named("Europe/Berlin").unwrap(),
+        ..row(&series, Some(slot), &own)
+    };
+    let (shown, _, _) = stored(row.opened(EditScope::Occurrence, slot, None, true));
+    assert_eq!(shown.start, slot);
+    assert_eq!(shown.end.to_rfc3339(), "2026-03-30T22:00:00+00:00");
+}
+
 #[test]
 fn a_whole_series_opens_with_its_own_first_times() {
     let own = calendar(false);

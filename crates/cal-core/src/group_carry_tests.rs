@@ -27,10 +27,7 @@ fn single(fields: Value) -> Event {
 /// The same on ten Mondays.
 fn mondays(fields: Value) -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: WEEKLY.into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(WEEKLY.into(), Vec::new())),
         ..single(fields)
     }
 }
@@ -275,10 +272,10 @@ fn a_moved_series_takes_the_rule_of_its_copy_along() {
         starts(was.clone(), "2026-08-04 09:00", 30),
     );
     let own = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=10".into(),
-            exceptions: vec![at("2026-08-10 08:00")],
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=MO;COUNT=10".into(),
+            vec![at("2026-08-10 08:00")],
+        )),
         ..copy(was.clone())
     };
     let now = over(gets(&tuesdays, &own, &[]));
@@ -298,10 +295,10 @@ fn a_deleted_start_of_a_copy_beside_its_rule_stays_deleted() {
         starts(was.clone(), "2026-08-04 08:00", 30),
     );
     let own = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=WE;COUNT=10".into(),
-            exceptions: vec![at("2026-08-03 08:00")],
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=WE;COUNT=10".into(),
+            vec![at("2026-08-03 08:00")],
+        )),
         ..copy(was.clone())
     };
     let now = over(gets(&a_day_later, &own, &[]));
@@ -389,10 +386,10 @@ fn a_copy_whose_rule_cannot_move_stays() {
         starts(was.clone(), "2026-08-04 08:00", 30),
     );
     let own = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=MONTHLY;BYDAY=1MO".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=MONTHLY;BYDAY=1MO".into(),
+            Vec::new(),
+        )),
         ..copy(was.clone())
     };
     let stays = Write::Stays(Stays::RuleCannotMove(ShiftRefusal::OrdinalWeekday));
@@ -594,10 +591,10 @@ fn a_copy_without_that_occurrence_stays() {
     let none = Write::Stays(Stays::NoOccurrence);
     let own = copy(mondays(json!({})));
     let deleted = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: WEEKLY.into(),
-            exceptions: vec![at("2026-08-10 08:00")],
-        }),
+        recurrence: Some(EventRecurrence::new(
+            WEEKLY.into(),
+            vec![at("2026-08-10 08:00")],
+        )),
         ..own.clone()
     };
     assert_eq!(gets(&titled_now, &deleted, &[]).write, none);
@@ -693,10 +690,10 @@ fn a_copy_that_begins_there_is_not_cut() {
 #[test]
 fn the_rest_of_a_copy_goes_onto_the_new_clock() {
     let stood = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;COUNT=8".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;COUNT=8".into(),
+            Vec::new(),
+        )),
         ..seventeenth()
     };
     let start = "2026-08-17 14:00";

@@ -614,10 +614,10 @@ pub(super) fn as_told(
         let has =
             |slots: &[DateTime<Utc>], slot| slots.iter().any(|at| same_slot(*at, slot, by_day));
         let (before, gone) = (deleted(&seen, &stood), deleted(now, rows));
-        let mut told = seen.recurrence.clone().unwrap_or_else(|| EventRecurrence {
-            rrule: wanted.rrule.clone(),
-            exceptions: Vec::new(),
-        });
+        let mut told = seen
+            .recurrence
+            .clone()
+            .unwrap_or_else(|| EventRecurrence::new(wanted.rrule.clone(), Vec::new()));
         if there.rrule == wanted.rrule {
             told.rrule.clone_from(&there.rrule);
         }

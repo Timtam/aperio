@@ -684,10 +684,7 @@ async fn a_new_event_brings_what_may_stand_there() {
     }
 
     let series = || NewEvent {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new())),
         changed_occurrences: vec![event("ev-1::rid::2026-08-10T08:00:00Z", "cal-a")],
         ..new_event("Weekly")
     };
@@ -1096,10 +1093,7 @@ async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
     store.calendar_account("acc-g", "mailbox", other.clone(), &["cal-g"]);
     let moved = |to: &str, elsewhere: bool| EventSave {
         event: Event {
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new())),
             organizer: Some("me@example.org".into()),
             organized_elsewhere: elsewhere,
             ..event("ev-1", to)
@@ -1228,10 +1222,10 @@ async fn a_deletion_left_undone_after_a_move_waits_there() {
     let series = Event {
         title: "Mine".into(),
         invites_by_file: true,
-        recurrence: Some(cal_core::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(cal_core::EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            Vec::new(),
+        )),
         ..event("ev-1", "cal-b")
     };
     let saved = save(&store, series, Some("cal-a")).await.unwrap();
@@ -1247,10 +1241,10 @@ async fn a_deletion_left_undone_after_a_move_waits_there() {
 async fn an_occurrence_left_beside_its_new_event_waits_to_be_deleted() {
     let slot: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();
     let series = Event {
-        recurrence: Some(cal_core::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(cal_core::EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            Vec::new(),
+        )),
         ..event("ev-1", "cal-a")
     };
     let changed = Event {
@@ -1316,10 +1310,10 @@ async fn a_deletion_left_undone_is_found_by_its_day_once_the_series_has_no_time(
     let timed = Event {
         start: on(3, 9),
         end: on(3, 10),
-        recurrence: Some(cal_core::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: vec![on(10, 9)],
-        }),
+        recurrence: Some(cal_core::EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            vec![on(10, 9)],
+        )),
         ..event("ev-1", "cal-a")
     };
     caches(&store, std::slice::from_ref(&timed));
@@ -1382,10 +1376,7 @@ async fn a_local_deletion_and_a_skip_are_told() {
     let store = Store::new();
     let home = local_calendar(&store, "Home");
     let mut series = local_event(&store, &home).await;
-    series.recurrence = Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY".into(),
-        exceptions: Vec::new(),
-    });
+    series.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new()));
     let id = store.local.update_event(series).await.unwrap().id;
     let host = host(&store);
     let at: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();

@@ -13,10 +13,7 @@ fn slot() -> DateTime<Utc> {
 /// "ev-1" of "cal-a", every week.
 fn weekly() -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new())),
         ..event("ev-1", "cal-a")
     }
 }

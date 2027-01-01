@@ -36,7 +36,7 @@ use crate::recurrence_summary::{repeat_words, RecurrenceSummaryQuestion};
 use crate::rrule_parts::{parse_freq, parse_interval, parse_parts, parse_weekday_token, Freq};
 use crate::series_clock::SAME_DAY_MS;
 use crate::series_end::EndReading;
-use crate::series_times::SeriesClock;
+use crate::series_times::{EventTimes, SeriesClock};
 use crate::wall_clock::{clock_of, series_end_on_clock};
 use crate::{
     expansion_clock, same_slot, split_override_id, Event, ExpansionClock, Weekday,
@@ -79,7 +79,7 @@ impl<'a> Series<'a> {
     }
 
     /// The clock it repeats on.
-    pub(crate) fn clock(&self, device: Zone) -> SeriesClock<'a> {
+    pub fn clock(&self, device: Zone) -> SeriesClock<'a> {
         SeriesClock {
             all_day: self.all_day,
             tzid: self.tzid,
@@ -373,6 +373,10 @@ pub struct Row<'a> {
     pub end: DateTime<Utc>,
     pub cancelled: bool,
     pub series: Option<Series<'a>>,
+    /// Each of its occurrences is a row of its own ([`EventRecurrence::dates_are_rows`]).
+    ///
+    /// [`EventRecurrence::dates_are_rows`]: crate::EventRecurrence::dates_are_rows
+    pub dates_are_rows: bool,
 }
 
 impl<'a> From<&'a Event> for Row<'a> {
@@ -383,6 +387,10 @@ impl<'a> From<&'a Event> for Row<'a> {
             end: event.end,
             cancelled: event.cancelled,
             series: Series::of(event),
+            dates_are_rows: event
+                .recurrence
+                .as_ref()
+                .is_some_and(|repeat| repeat.dates_are_rows),
         }
     }
 }
@@ -413,6 +421,7 @@ pub struct ShownOccurrence {
 /// - A changed occurrence is a row of its own whose id names the series and the
 ///   slot it stands in for. The series does not show that slot again.
 /// - A cancelled one of those is a deletion: the slot stays empty.
+/// - A series whose occurrences are all rows of their own shows nothing by itself.
 pub fn expand(
     rows: &[Row<'_>],
     device: Zone,
@@ -430,7 +439,8 @@ pub fn expand(
 
     let mut shown: Vec<(DateTime<Utc>, Shown)> = Vec::new();
     for (at, row) in rows.iter().enumerate() {
-        if row.cancelled && row.id.contains(OVERRIDE_ID_MARKER) {
+        let is_deletion = row.cancelled && row.id.contains(OVERRIDE_ID_MARKER);
+        if is_deletion || row.dates_are_rows {
             continue;
         }
         let itself = Shown {
@@ -441,24 +451,26 @@ pub fn expand(
             shown.push((row.start, itself));
             continue;
         };
-        let length = (row.end - row.start).max(Duration::zero());
-        let begins = from.checked_sub_signed(length).unwrap_or(from);
+        let first = EventTimes {
+            start: row.start,
+            end: row.end.max(row.start),
+        };
+        // A day may be an hour longer than the first.
+        let longest = first.length() + Duration::hours(1);
+        let begins = from.checked_sub_signed(longest).unwrap_or(from);
         let Some(starts) = occurrences_between(series, device, begins, to) else {
             shown.push((row.start, itself));
             continue;
         };
-        let by_day = series.by_day();
+        let (clock, by_day) = (series.clock(device), series.by_day());
         let taken = apart.get(row.id).map_or(&[][..], Vec::as_slice);
         let own = starts
             .into_iter()
-            .filter(|start| *start >= from || *start + length > from)
-            .filter(|start| !taken.iter().any(|slot| same_slot(*slot, *start, by_day)));
-        shown.extend(own.map(|start| {
-            let occurrence = ShownOccurrence {
-                start,
-                end: start + length,
-            };
-            let occurrence = Some(occurrence);
+            .map(|start| clock.times_at(first, start))
+            .filter(|it| it.start >= from || it.end > from)
+            .filter(|it| !taken.iter().any(|slot| same_slot(*slot, it.start, by_day)));
+        shown.extend(own.map(|EventTimes { start, end }| {
+            let occurrence = Some(ShownOccurrence { start, end });
             (
                 start,
                 Shown {

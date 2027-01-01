@@ -299,7 +299,7 @@ impl Brought {
                 },
             };
         };
-        let rest = with_rule(&cut.stored(), Some(rule));
+        let rest = with_rule(&cut.stored(here.zone), Some(rule));
         let after = cut
             .rows
             .iter()
@@ -333,10 +333,7 @@ fn count<T>(of: impl Iterator<Item = T>) -> u32 {
 fn with_rule(series: &Event, rule: Option<&str>) -> Event {
     let rule = rule.filter(|_| series.recurrence.is_some());
     Event {
-        recurrence: rule.map(|rule| EventRecurrence {
-            rrule: rule.to_owned(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: rule.map(|rule| EventRecurrence::new(rule.to_owned(), Vec::new())),
         ..series.clone()
     }
 }

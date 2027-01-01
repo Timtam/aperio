@@ -12,10 +12,10 @@ fn mondays(more: &str) -> Event {
     series.start = at("2027-03-01T08:00:00Z");
     series.end = at("2027-03-01T09:00:00Z");
     series.tzid = Some("Europe/Berlin".to_owned());
-    series.recurrence = Some(EventRecurrence {
-        rrule: format!("FREQ=WEEKLY;BYDAY=MO{more}"),
-        exceptions: Vec::new(),
-    });
+    series.recurrence = Some(EventRecurrence::new(
+        format!("FREQ=WEEKLY;BYDAY=MO{more}"),
+        Vec::new(),
+    ));
     series
 }
 
@@ -37,7 +37,7 @@ fn known(rows: Vec<Event>) -> SeriesRows {
 }
 
 fn plan(series: &Event, rows: Vec<Event>) -> BookedMeeting {
-    wanted("m", series, &known(rows), &[])
+    wanted("m", series, &known(rows), &[], &[])
 }
 
 fn skipped(slot: &str) -> OccurrenceApart {
@@ -342,7 +342,7 @@ fn what_a_calendar_does_not_show_stays_as_it_was_told() {
             rows: Vec::new(),
             reach,
         };
-        wanted("m", &mondays(""), &rows, &had).apart
+        wanted("m", &mondays(""), &rows, &[], &had).apart
     };
     assert!(known(SeriesReach::Complete).is_empty());
     assert_eq!(known(SeriesReach::Unknown), had[..2]);
@@ -357,6 +357,33 @@ fn what_a_calendar_does_not_show_stays_as_it_was_told() {
         end: at("2027-05-01T00:00:00Z"),
     };
     assert_eq!(known(april), had[..2]);
+}
+
+/// A phone names every date there is. One moved beyond what was read is not among them either,
+/// and the guests must not hear that it is off.
+#[test]
+fn a_date_moved_out_of_sight_is_not_deleted() {
+    let mut series = mondays("");
+    series.recurrence.as_mut().unwrap().dates_are_rows = true;
+    let gone = |slot| Event {
+        cancelled: true,
+        ..row(slot, slot)
+    };
+    let rows = SeriesRows {
+        rows: vec![gone("2027-03-15T08:00:00Z"), gone("2027-03-22T08:00:00Z")],
+        reach: SeriesReach::Window {
+            start: at("2027-03-01T00:00:00Z"),
+            end: at("2027-04-01T00:00:00Z"),
+        },
+    };
+    let moved = held("2027-03-22T08:00:00Z", "2027-06-01T08:00:00Z");
+    let had = std::slice::from_ref(&moved);
+    let gone = skipped("2027-03-15T08:00:00Z");
+    let apart = wanted("m", &series, &rows, &[], had).apart;
+    assert_eq!(apart, [gone.clone(), moved.clone()]);
+    // Unless it got a meeting of its own since.
+    let apart = wanted("m", &series, &rows, &[moved.slot], had).apart;
+    assert_eq!(apart, [gone, skipped("2027-03-22T08:00:00Z")]);
 }
 
 #[test]
@@ -385,6 +412,31 @@ fn the_dates_of_whole_days_are_known_by_their_day() {
 
 /// The old part of a series that was split has the meeting until it is over. The rule and
 /// whatever is different behind it stay as they were told.
+/// Some day of the year has 23 or 25 hours in most places, and ends at midnight as any other.
+#[test]
+fn a_long_day_like_the_rest_of_its_series_is_not_different() {
+    let clock = device_clock();
+    let midnight = |day: u64| {
+        let first = chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let day = first + chrono::Days::new(day);
+        let wall = day.and_time(chrono::NaiveTime::MIN);
+        clock.to_utc(wall, cal_core::WallPolicy::Rfc5545).unwrap()
+    };
+    let mut series = mondays("");
+    series.all_day = true;
+    series.tzid = None;
+    (series.start, series.end) = (midnight(0), midnight(1));
+    series.recurrence = Some(EventRecurrence::new("FREQ=DAILY".into(), Vec::new()));
+    let dates = (0..365).map(|day| Event {
+        id: override_id("s", midnight(day)),
+        recurrence: None,
+        start: midnight(day),
+        end: midnight(day + 1),
+        ..series.clone()
+    });
+    assert!(plan(&series, dates.collect()).apart.is_empty());
+}
+
 #[test]
 fn a_meeting_stays_the_one_of_both_parts() {
     let gone = [

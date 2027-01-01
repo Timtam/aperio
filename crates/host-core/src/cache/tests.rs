@@ -331,10 +331,7 @@ fn recurring_master(id: &str, rrule: &str) -> Event {
     let mut ev = event(id, 0, 0);
     ev.start = Utc.with_ymd_and_hms(2025, 1, 6, 10, 0, 0).unwrap();
     ev.end = Utc.with_ymd_and_hms(2025, 1, 6, 11, 0, 0).unwrap();
-    ev.recurrence = Some(EventRecurrence {
-        rrule: rrule.into(),
-        exceptions: Vec::new(),
-    });
+    ev.recurrence = Some(EventRecurrence::new(rrule.into(), Vec::new()));
     ev
 }
 
@@ -1524,7 +1521,7 @@ async fn only_what_was_read_at_this_generation_was_read_just_now() {
 
 // ── External-cache full-text search (migration 0027 + cache/search.rs) ──
 
-use adapter_local::SearchFilters;
+use adapter_local::{EventTypeFilter, SearchFilters};
 
 #[test]
 fn search_finds_cached_external_event_by_prefix() {
@@ -1856,10 +1853,7 @@ fn the_write_guard_compares_with_the_cached_read() {
 fn the_write_guard_clears_a_repeat_only_from_the_copy_it_read() {
     let store = setup();
     let mut read = event("ev-1", 9, 10);
-    read.recurrence = Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY;BYDAY=SA".into(),
-        exceptions: vec![],
-    });
+    read.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY;BYDAY=SA".into(), vec![]));
     upsert_event(&store, ACC, CAL, &read);
 
     let mut single = read.clone();
@@ -2013,10 +2007,7 @@ fn guard_update_resets_what_an_answer_carried() {
 fn the_write_guard_keeps_the_occurrence_shift() {
     let store = setup();
     let mut read = event("ev-1", 9, 10);
-    read.recurrence = Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
-        exceptions: vec![],
-    });
+    read.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY;BYDAY=MO".into(), vec![]));
     upsert_event(&store, ACC, CAL, &read);
 
     let mut zoned = read.clone();
@@ -2107,10 +2098,10 @@ async fn a_create_keeps_what_the_calendar_proved() {
         "the next read fetches"
     );
     let mut truncate = read.clone();
-    truncate.recurrence = Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY;UNTIL=20260824T075959Z".into(),
-        exceptions: Vec::new(),
-    });
+    truncate.recurrence = Some(EventRecurrence::new(
+        "FREQ=WEEKLY;UNTIL=20260824T075959Z".into(),
+        Vec::new(),
+    ));
     drop(crate::event_write::guard_update(
         &store,
         ACC,
@@ -2894,6 +2885,73 @@ fn in_range_replace_disjoint_window_records_only_the_fetched_range() {
     let (ws, we) = event_window(&store, ACC, CAL).unwrap();
     assert_eq!(ws, range(14, 18).start);
     assert_eq!(we, range(14, 18).end);
+}
+
+/// A series of a calendar that lists its dates one by one, and that one date of it.
+fn laid_out(slot_h: u32) -> [Event; 2] {
+    let mut head = event("s", 8, 9);
+    let mut repeat = EventRecurrence::new("FREQ=HOURLY".into(), vec![]);
+    repeat.dates_are_rows = true;
+    head.recurrence = Some(repeat);
+    let id = cal_core::override_id("s", range(slot_h, slot_h).start);
+    let date = Event {
+        title: head.title.clone(),
+        ..event(&id, slot_h, slot_h + 1)
+    };
+    [head, date]
+}
+
+#[test]
+fn in_range_replace_keeps_a_series_that_has_dates_elsewhere() {
+    let store = setup();
+    let [head, morning] = laid_out(8);
+    let [_, evening] = laid_out(18);
+    let rows = [head, morning, evening];
+    store
+        .replace_calendar_events(ACC, CAL, wide(), &rows)
+        .unwrap();
+    let noon = |events: &[Event]| {
+        store
+            .replace_calendar_events_in_range(ACC, CAL, range(12, 14), events, 0)
+            .unwrap()
+    };
+    let has_head = || store.read_event(ACC, CAL, "s").unwrap().is_some();
+    assert_eq!(noon(&[]), Some(false), "nothing changed at noon");
+    assert!(has_head());
+    assert_eq!(noon(&[event("lunch", 12, 13)]), Some(true));
+    assert!(has_head());
+    // Its dates are gone: so is it, with the next read of any time it reaches over.
+    for (from, to) in [(8, 9), (18, 19)] {
+        let day = range(from, to);
+        store
+            .replace_calendar_events_in_range(ACC, CAL, day, &[], 0)
+            .unwrap();
+    }
+    assert!(!has_head());
+}
+
+#[test]
+fn a_series_laid_out_in_rows_is_found_once() {
+    let store = setup();
+    let [head, first] = laid_out(8);
+    let [_, second] = laid_out(10);
+    let [_, mut other] = laid_out(12);
+    other.description = Some("Bring the event report".into());
+    store
+        .replace_calendar_events(ACC, CAL, wide(), &[head, first, second, other.clone()])
+        .unwrap();
+    let found = |filters: SearchFilters| {
+        let hits = store.search_events_fts("event*", &filters).unwrap();
+        let mut ids: Vec<_> = hits.into_iter().map(|hit| hit.id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(found(SearchFilters::default()), ["s", other.id.as_str()]);
+    let single = SearchFilters {
+        event_type: EventTypeFilter::Single,
+        ..Default::default()
+    };
+    assert_eq!(found(single), [other.id.as_str()]);
 }
 
 // ── Listing prune ────────────────────────────────────────────────────

@@ -41,6 +41,10 @@ use cal_core::{
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 
+mod series;
+
+use series::{DeviceRepeat, Reference, RepeatChange};
+
 /// Synchronous bridge to the native device calendar/reminder store.
 ///
 /// One method per operation the adapter needs. Containers and items cross the
@@ -68,16 +72,22 @@ pub trait DeviceCalendarProvider: Send + Sync {
     /// [`device_access`] reads it; the rule about what to do with it is
     /// `cal_core::os_access`, not the platform's.
     fn access_status(&self) -> String;
+    /// The zone of this device by its tzdata name.
+    fn zone(&self) -> String;
 
     /// JSON `Vec<Calendar>`.
     fn list_calendars(&self) -> Result<String>;
-    /// JSON `Vec<Event>` for `calendar_id` within `[start, end]` (RFC 3339).
+    /// JSON `Vec<Event>` for `calendar_id` within `[start, end]` (RFC 3339): the events and
+    /// the dates of series there, and each series of them once.
     fn get_events(&self, calendar_id: &str, start: &str, end: &str) -> Result<String>;
+    /// One series as the platform holds it by now, with its dates.
+    fn get_series(&self, calendar_id: &str, series: &str) -> Result<String>;
     /// `event_json` is a `NewEvent`; returns the created `Event` as JSON.
     fn create_event(&self, calendar_id: &str, event_json: &str) -> Result<String>;
     /// `event_json` is an `Event`; returns the updated `Event` as JSON.
     fn update_event(&self, event_json: &str) -> Result<String>;
-    fn delete_event(&self, event_id: &str) -> Result<()>;
+    /// `reference` names an event, one date of a series or all of it, as a write does.
+    fn delete_event(&self, reference: &str) -> Result<()>;
 
     /// JSON `Vec<TaskList>` (the device's reminder lists).
     fn list_reminder_lists(&self) -> Result<String>;
@@ -402,14 +412,23 @@ fn sent_name(zones: Option<&PlatformZones>, name: &str) -> String {
         .to_string()
 }
 
-/// One device event (an already-expanded occurrence within the queried window —
-/// EventKit's predicate fetch returns concrete occurrences, so the adapter
-/// treats each as standalone, `recurrence: None`). Each occurrence therefore
-/// reads its zones as a single does (decision F1 names this exception). The id
-/// names the occurrence, and a write reaches that one alone.
+/// One device event: an event, one date of a series as the platform laid it out, or a series
+/// itself ([`series`]). A date reads its zones as an event of its own does (decision F1 names
+/// this exception).
 #[derive(Debug, Clone, Deserialize)]
 struct DeviceEvent {
     id: String,
+    /// Of a date: its series as the platform names it, and the time the rule gives it.
+    #[serde(default)]
+    series: Option<String>,
+    #[serde(default)]
+    slot: Option<String>,
+    /// A date that was changed on its own. Said where one series is asked for.
+    #[serde(default)]
+    detached: bool,
+    /// Of a series alone, whose times are those of its first date.
+    #[serde(default)]
+    repeats: Option<DeviceRepeat>,
     calendar_id: String,
     title: String,
     #[serde(default)]
@@ -462,7 +481,7 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         supports_event_color: false,
         always_notifies_attendees: false,
         invitations_reply_only: false,
-        stores_occurrence_exceptions: false,
+        stores_occurrence_exceptions: true,
         notifier_name: None,
         invites_by_file: false,
         invitation_import: Default::default(),
@@ -474,9 +493,8 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         // keeps every zone, as before.
         time_zones,
         end_zone: d.end_zone,
-        // Every device occurrence reads as a standalone single (F1, 3e) and
-        // nothing here repeats (P1), so no zone of a changed occurrence is
-        // declared.
+        // A date reads its zones as an event of its own (F1, 3e), so no zone of a
+        // changed occurrence is declared.
         occurrence_zone: false,
         // Nothing proves a device row's zone removed (A1, H3): an update that
         // sends none leaves the platform's.
@@ -714,8 +732,8 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
 // The reverse of the read mapping: the adapter sends the native side only the
 // EventKit-settable fields, the native side applies them and returns the
 // resulting `DeviceEvent` / `DeviceReminder` (which maps back through the tested
-// read path). The repeat of a reminder is written ([`RuleChange`]), an event's is
-// refused ([`refuse_a_rule`]). Colour, attendees, reminders and sections are not
+// read path). The repeat of a reminder is written as
+// [`RuleChange`], an event's as [`RepeatChange`]. Colour, attendees, reminders and sections are not
 // written (consistent with the reads dropping them).
 //
 // Both zones are written (DESIGN-event-time-zone.md, 3e). A null zone is one
@@ -728,20 +746,23 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
 
 #[derive(Debug, Clone, Serialize)]
 struct DeviceEventWrite {
-    /// Present on update (the event id to modify, possibly the occurrence-suffixed
-    /// read id — the native side resolves it); absent on create.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
+    /// What an update is of; nothing on a create.
+    #[serde(flatten)]
+    of: Option<Reference>,
     calendar_id: String,
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     location: Option<String>,
-    /// RFC-3339 instants.
-    start: String,
-    end: String,
-    all_day: bool,
+    /// RFC-3339 instants. Of a series those of its first date; all three are absent where it
+    /// keeps its times.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    all_day: Option<bool>,
     /// The start's zone, always serialised: `null` leaves the platform's zone
     /// alone. Never one of the UTC names, never for an all-day event.
     tzid: Option<String>,
@@ -749,6 +770,13 @@ struct DeviceEventWrite {
     /// a create sends `UTC` for an end without a zone beside a start with one
     /// ([`zones_to_create`]). EventKit does not store it (F3).
     end_tzid: Option<String>,
+    /// Absent where the repeat stays as the platform holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeat: Option<RepeatChange>,
+    /// The slots of the dates changed on their own that the series has no place for any more:
+    /// they go with the write.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    dropped: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -901,16 +929,18 @@ fn event_write_create(
 ) -> DeviceEventWrite {
     let (tzid, end_tzid) = zones_to_create(event, zones);
     DeviceEventWrite {
-        id: None,
+        of: None,
         calendar_id: calendar_id.to_string(),
         title: event.title.clone(),
         description: event.description.clone(),
         location: event.location.clone(),
-        start: event.start.to_rfc3339(),
-        end: event.end.to_rfc3339(),
-        all_day: event.all_day,
+        start: Some(event.start.to_rfc3339()),
+        end: Some(event.end.to_rfc3339()),
+        all_day: Some(event.all_day),
         tzid,
         end_tzid,
+        repeat: None,
+        dropped: Vec::new(),
     }
 }
 
@@ -924,7 +954,11 @@ fn event_write_create(
 /// no version tag, nothing proves a zone removed (`keep_fields`, `clear_zone`
 /// and `clear_end_zone` are never set for a device row, and its calendar says
 /// [`Calendar::clears_zone`] no).
-fn event_write_update(event: &Event, zones: Option<&PlatformZones>) -> DeviceEventWrite {
+fn event_write_update(
+    event: &Event,
+    of: Reference,
+    zones: Option<&PlatformZones>,
+) -> DeviceEventWrite {
     let zone = |tzid: Option<&str>, changed: bool| {
         zone_to_write(tzid, event.all_day).map(|name| {
             if changed {
@@ -935,16 +969,18 @@ fn event_write_update(event: &Event, zones: Option<&PlatformZones>) -> DeviceEve
         })
     };
     DeviceEventWrite {
-        id: Some(event.id.clone()),
+        of: Some(of),
         calendar_id: event.calendar_id.clone(),
         title: event.title.clone(),
         description: event.description.clone(),
         location: event.location.clone(),
-        start: event.start.to_rfc3339(),
-        end: event.end.to_rfc3339(),
-        all_day: event.all_day,
+        start: Some(event.start.to_rfc3339()),
+        end: Some(event.end.to_rfc3339()),
+        all_day: Some(event.all_day),
         tzid: zone(event.tzid.as_deref(), event.zone_changed),
         end_tzid: zone(event.end_tzid.as_deref(), event.end_zone_changed),
+        repeat: None,
+        dropped: Vec::new(),
     }
 }
 
@@ -991,7 +1027,7 @@ fn report_unkept(
             "the device calendar did not store this zone",
         );
     }
-    if sent.all_day || stored.all_day {
+    if sent.all_day == Some(true) || stored.all_day {
         return;
     }
     for (edge, sent, stored) in [("start", start, stored.start), ("end", end, stored.end)] {
@@ -1050,23 +1086,6 @@ fn reminder_write_update(
     })
 }
 
-/// Refuses a write that carries a repeat rule (decision 138). The bridge has
-/// no field for one, so the write would leave one appointment where a series
-/// was meant, and report it as saved; the roads that move a series here
-/// delete the series at its source next. Every road ends in a write here, so
-/// this one stop covers them. A row read from the device names no rule, so an
-/// edit of one goes through.
-fn refuse_a_rule(recurrence: Option<&EventRecurrence>) -> Result<()> {
-    match recurrence {
-        Some(rule) if !rule.rrule.trim().is_empty() => Err(Error::refused(
-            ErrorClass::Unsupported,
-            WriteRefusal::SeriesNotStorable,
-            "device-calendar-no-rule",
-        )),
-        _ => Ok(()),
-    }
-}
-
 #[async_trait]
 impl CalendarFeature for DeviceAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
@@ -1083,42 +1102,29 @@ impl CalendarFeature for DeviceAdapter {
             &range.start.to_rfc3339(),
             &range.end.to_rfc3339(),
         )?;
-        let devices: Vec<DeviceEvent> = parse(&json)?;
-        devices.into_iter().map(map_event).collect()
+        series::read(parse(&json)?, &self.provider.zone())
+    }
+
+    async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
+        self.require(Store::Calendars)?;
+        self.series_rows(master)
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
         self.require(Store::Calendars)?;
-        refuse_a_rule(event.recurrence.as_ref())?;
-        let zones = self.platform_zones();
-        let write = event_write_create(calendar_id, &event, zones.as_deref());
-        let json = self.provider.create_event(calendar_id, &to_json(&write)?)?;
-        let created = map_event(parse(&json)?)?;
-        report_unkept(&write, event.start, event.end, &created);
-        Ok(created)
+        self.create(calendar_id, event)
     }
 
     async fn update_event(&self, event: Event) -> Result<Event> {
         self.require(Store::Calendars)?;
-        refuse_a_rule(event.recurrence.as_ref())?;
-        // Asked only where an edge is respelled: an update that sends its
-        // zones as read needs no listing (3a).
-        let zones = if event.zone_changed || event.end_zone_changed {
-            self.platform_zones()
-        } else {
-            None
-        };
-        let write = event_write_update(&event, zones.as_deref());
-        let json = self.provider.update_event(&to_json(&write)?)?;
-        let updated = map_event(parse(&json)?)?;
-        report_unkept(&write, event.start, event.end, &updated);
-        Ok(updated)
+        self.update(&event)
     }
 
     async fn delete_event(&self, event: &ItemRef, _send_cancellations: bool) -> Result<()> {
         self.require(Store::Calendars)?;
         // No server-side scheduling on a device calendar — the flag is ignored.
-        self.provider.delete_event(&event.id)
+        self.provider
+            .delete_event(&to_json(&Reference::of(&event.id)?)?)
     }
 
     async fn get_free_busy(&self, _emails: &[&str], _range: DateRange) -> Result<Vec<FreeBusy>> {
@@ -1190,6 +1196,12 @@ mod tests {
         }
         fn access_status(&self) -> String {
             self.status.to_string()
+        }
+        fn zone(&self) -> String {
+            unreachable!()
+        }
+        fn get_series(&self, _: &str, _: &str) -> Result<String> {
+            unreachable!()
         }
         fn list_calendars(&self) -> Result<String> {
             unreachable!()
@@ -1501,6 +1513,10 @@ mod tests {
     fn maps_event_and_falls_back_timestamps_to_start() {
         let e = map_event(DeviceEvent {
             id: "ev-1".into(),
+            series: None,
+            slot: None,
+            detached: false,
+            repeats: None,
             calendar_id: "cal-1".into(),
             title: "Standup".into(),
             description: None,
@@ -1529,6 +1545,10 @@ mod tests {
     fn maps_event_with_explicit_timestamps_and_normalises_to_utc() {
         let e = map_event(DeviceEvent {
             id: "ev-2".into(),
+            series: None,
+            slot: None,
+            detached: false,
+            repeats: None,
             calendar_id: "cal-1".into(),
             title: "Review".into(),
             description: Some("notes".into()),
@@ -1551,6 +1571,10 @@ mod tests {
     fn rejects_a_bad_instant() {
         let result = map_event(DeviceEvent {
             id: "ev-3".into(),
+            series: None,
+            slot: None,
+            detached: false,
+            repeats: None,
             calendar_id: "cal-1".into(),
             title: "Bad".into(),
             description: None,
@@ -1733,18 +1757,26 @@ mod tests {
     #[test]
     fn event_write_create_has_no_id_and_maps_fields() {
         let w = event_write_create("cal-1", &new_event(), None);
-        assert!(w.id.is_none());
+        assert_eq!(w.of, None);
         assert_eq!(w.calendar_id, "cal-1");
         assert_eq!(w.title, "Meeting");
         assert_eq!(w.description.as_deref(), Some("desc"));
-        assert_eq!(w.start, "2026-06-21T09:00:00+00:00");
-        assert!(!w.all_day);
+        assert_eq!(w.start.as_deref(), Some("2026-06-21T09:00:00+00:00"));
+        assert_eq!(w.all_day, Some(false));
+    }
+
+    fn updating(event: &Event) -> DeviceEventWrite {
+        event_write_update(event, Reference::of(&event.id).unwrap(), None)
     }
 
     #[test]
     fn event_write_update_carries_id() {
         let event = map_event(DeviceEvent {
             id: "ev#123".into(),
+            series: None,
+            slot: None,
+            detached: false,
+            repeats: None,
             calendar_id: "cal-1".into(),
             title: "X".into(),
             description: None,
@@ -1758,8 +1790,8 @@ mod tests {
             end_tzid: None,
         })
         .unwrap();
-        let w = event_write_update(&event, None);
-        assert_eq!(w.id.as_deref(), Some("ev#123"));
+        let w = updating(&event);
+        assert_eq!(serde_json::to_value(&w).unwrap()["id"], "ev#123");
         assert_eq!(w.calendar_id, "cal-1");
     }
 
@@ -2067,25 +2099,19 @@ mod tests {
             r#""tzid":"europe/berlin","end_tzid":"Asia/Calcutta""#,
             false,
         );
-        let write = event_write_update(&read, None);
+        let write = updating(&read);
         assert_eq!(
             zones_written(&write),
             (Some("europe/berlin"), Some("Asia/Calcutta"))
         );
         let utc_end = native_event(r#""tzid":"Europe/Berlin","end_tzid":"UTC""#, false);
-        assert_eq!(
-            zones_written(&event_write_update(&utc_end, None)),
-            (BERLIN, None)
-        );
+        assert_eq!(zones_written(&updating(&utc_end)), (BERLIN, None));
         let all_day = Event {
             all_day: true,
             ..read.clone()
         };
-        assert_eq!(
-            zones_written(&event_write_update(&all_day, None)),
-            (None, None)
-        );
-        let none = event_write_update(&native_event("", false), None);
+        assert_eq!(zones_written(&updating(&all_day)), (None, None));
+        let none = updating(&native_event("", false));
         let json = to_json(&none).unwrap();
         assert!(json.contains(r#""tzid":null"#), "{json}");
         assert!(json.contains(r#""end_tzid":null"#), "{json}");
@@ -2189,6 +2215,12 @@ mod tests {
         fn access_status(&self) -> String {
             r#"{"events":"full_access","reminders":"full_access"}"#.to_string()
         }
+        fn zone(&self) -> String {
+            "Europe/Berlin".to_string()
+        }
+        fn get_series(&self, _: &str, _: &str) -> Result<String> {
+            unreachable!()
+        }
         fn list_calendars(&self) -> Result<String> {
             self.listings
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2246,53 +2278,6 @@ mod tests {
         assert!(written["tzid"].is_null(), "{written}");
         assert!(written["end_tzid"].is_null(), "{written}");
         assert_eq!(zones_of(&updated), (BERLIN, BERLIN));
-    }
-
-    /// Decision 138: a series never becomes one appointment in silence. A
-    /// create and an update that carry a rule are refused as "never landed"
-    /// before the bridge is asked anything; a blank rule is no rule.
-    #[test]
-    fn refuses_a_series_before_the_bridge_is_asked() {
-        let provider = std::sync::Arc::new(Recording::answering(r#""tzid":"Europe/Berlin""#));
-        let adapter = DeviceAdapter::new(provider.clone());
-        let ruled = |rrule: &str| {
-            Some(EventRecurrence {
-                rrule: rrule.into(),
-                exceptions: Vec::new(),
-            })
-        };
-        let series = NewEvent {
-            recurrence: ruled("FREQ=WEEKLY;BYDAY=MO"),
-            ..new_event()
-        };
-        let row = native_event(r#""tzid":"Europe/Berlin""#, false);
-        let made_a_series = Event {
-            recurrence: ruled("FREQ=DAILY;COUNT=3"),
-            ..row.clone()
-        };
-        for refused in [
-            ready(adapter.create_event("cal-1", series)),
-            ready(adapter.update_event(made_a_series)),
-        ] {
-            let err = refused.expect_err("a rule must be refused");
-            assert_eq!(
-                err.refusal(),
-                Some(WriteRefusal::SeriesNotStorable),
-                "{err}"
-            );
-            assert_eq!(err.landed(), cal_core::Landed::Never);
-        }
-        assert_eq!(provider.writes(), 0);
-        assert_eq!(provider.listings(), 0);
-
-        let single = NewEvent {
-            recurrence: ruled("  "),
-            ..new_event()
-        };
-        ready(adapter.create_event("cal-1", single)).unwrap();
-        ready(adapter.create_event("cal-1", new_event())).unwrap();
-        ready(adapter.update_event(row)).unwrap();
-        assert_eq!(provider.writes(), 3);
     }
 
     /// P2 end to end: a create before any listing in this run asks the bridge
@@ -2408,12 +2393,12 @@ mod tests {
     #[test]
     fn an_update_without_a_listing_spells_a_chosen_zone_as_tzdata_does() {
         let read = native_event(r#""tzid":"europe/kiev","end_tzid":"asia/calcutta""#, false);
-        let write = event_write_update(&marked(read.clone(), true, false), None);
+        let write = updating(&marked(read.clone(), true, false));
         assert_eq!(
             zones_written(&write),
             (Some("Europe/Kiev"), Some("asia/calcutta"))
         );
-        let write = event_write_update(&marked(read, false, true), None);
+        let write = updating(&marked(read, false, true));
         assert_eq!(
             zones_written(&write),
             (Some("europe/kiev"), Some("Asia/Calcutta"))

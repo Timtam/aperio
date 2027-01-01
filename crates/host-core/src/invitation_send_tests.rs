@@ -24,10 +24,10 @@ fn series() -> Event {
     Event {
         attendees: vec![ANA.into(), BO.into()],
         invites_by_file: true,
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=MO".into(),
+            Vec::new(),
+        )),
         tzid: Some(BERLIN.into()),
         end_tzid: Some(BERLIN.into()),
         ..event("ev-1", "cal-a")

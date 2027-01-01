@@ -4,11 +4,13 @@
 use chrono::{DateTime, Utc};
 
 use crate::attendee_notice::{invitation_locked, NoticeCalendar, NoticeEvent};
+use crate::event_anchor::times_of_date;
 use crate::event_form::EventFormOn;
 use crate::event_zone_form::EditScope;
 use crate::expansion::{occurrence_named, Series};
 use crate::message::key;
 use crate::question::{Choices, Question};
+use crate::series_times::EventTimes;
 use crate::{series_master_id, split_override_id, Calendar, Event, Zone};
 
 impl Choices for EditScope {
@@ -34,10 +36,11 @@ pub fn ask_scope(title: &str) -> Question {
 }
 
 /// `series` at the time of its occurrence `slot`, everything else as it has it.
-fn shown_at(series: &Event, slot: DateTime<Utc>) -> Event {
+fn shown_at(series: &Event, slot: DateTime<Utc>, device: Zone) -> Event {
+    let EventTimes { start, end } = times_of_date(series, slot, device);
     Event {
-        start: slot,
-        end: slot + (series.end - series.start).max(chrono::Duration::zero()),
+        start,
+        end,
         ..series.clone()
     }
 }
@@ -144,7 +147,7 @@ impl RowToOpen<'_> {
         if scope == EditScope::Series && !self.is_only_read() {
             return stored(series.clone(), None, None);
         }
-        let shown = shown_at(series, self.named_in(series, slot));
+        let shown = shown_at(series, self.named_in(series, slot), self.device);
         stored(shown, Some(slot), Some(series.clone()))
     }
 

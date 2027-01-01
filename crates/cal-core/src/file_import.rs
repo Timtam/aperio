@@ -249,10 +249,7 @@ mod tests {
             say("de", &label(&untitled)),
             "18. November 2026, 13:00–14:30"
         );
-        event.recurrence = Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        });
+        event.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new()));
         event.all_day = true;
         event.start = "2026-11-18T00:00:00Z".parse().unwrap();
         assert_eq!(

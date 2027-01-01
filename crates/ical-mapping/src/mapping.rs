@@ -345,10 +345,8 @@ fn map_event(
     let recurrence = if recurrence_id.is_some() {
         None
     } else {
-        ev.property_value("RRULE").map(|r| EventRecurrence {
-            rrule: r.to_string(),
-            exceptions: collect_exdates(ev, zones),
-        })
+        ev.property_value("RRULE")
+            .map(|r| EventRecurrence::new(r.to_string(), collect_exdates(ev, zones)))
     };
     // Every event with times carries the zone of its DTSTART and that of its
     // DTEND (DESIGN-event-time-zone.md, T3), a changed occurrence (a
@@ -2836,10 +2834,10 @@ END:VCALENDAR\r
             start,
             end: start + chrono::Duration::minutes(30),
             all_day: false,
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
-                exceptions: vec![gap],
-            }),
+            recurrence: Some(EventRecurrence::new(
+                "FREQ=WEEKLY;BYDAY=MO".into(),
+                vec![gap],
+            )),
             tzid: Some("Europe/Berlin".into()),
             end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
@@ -3791,10 +3789,10 @@ END:VCALENDAR\r
             start: Utc.with_ymd_and_hms(2026, 5, 20, 8, 0, 0).unwrap(),
             end: Utc.with_ymd_and_hms(2026, 5, 20, 9, 0, 0).unwrap(),
             all_day: false,
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY;BYDAY=WE".into(),
-                exceptions: vec![Utc.with_ymd_and_hms(2026, 6, 3, 8, 0, 0).unwrap()],
-            }),
+            recurrence: Some(EventRecurrence::new(
+                "FREQ=WEEKLY;BYDAY=WE".into(),
+                vec![Utc.with_ymd_and_hms(2026, 6, 3, 8, 0, 0).unwrap()],
+            )),
             tzid: None,
             end_tzid: None,
             color_label: None,
@@ -4061,10 +4059,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             start: local_midnight_utc(2026, 12, 28),
             end: local_midnight_utc(2026, 12, 29),
             all_day: true,
-            recurrence: Some(EventRecurrence {
-                rrule: rrule.into(),
-                exceptions,
-            }),
+            recurrence: Some(EventRecurrence::new(rrule.into(), exceptions)),
             tzid: None,
             end_tzid: None,
             color_label: None,
@@ -5480,10 +5475,7 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     fn a_series_zone_definition_serves_its_later_years() {
         let read = |tzid: &str, start: DateTime<Utc>, wall: &str| {
             let mut event = event_in(tzid, start);
-            event.recurrence = Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            });
+            event.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new()));
             let written = event_to_ical(&event);
             let at = NaiveDateTime::parse_from_str(wall, "%Y-%m-%d %H:%M").unwrap();
             ZoneDefinitions::from_body(&written).resolve(tzid, at)
@@ -5516,10 +5508,7 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     #[test]
     fn series_years_run_from_the_start_to_the_rules_end() {
         let start = Utc.with_ymd_and_hms(2026, 3, 2, 9, 0, 0).unwrap();
-        let rule = |rrule: &str| EventRecurrence {
-            rrule: rrule.into(),
-            exceptions: Vec::new(),
-        };
+        let rule = |rrule: &str| EventRecurrence::new(rrule.into(), Vec::new());
         assert_eq!(series_years(start, None), 2026..=2026);
         assert_eq!(series_years(start, Some(&rule("FREQ=WEEKLY"))), 2026..=2027);
         assert_eq!(
@@ -5558,10 +5547,10 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     fn a_far_end_keeps_the_definition_bounded() {
         let until = |tzid: &str, start: DateTime<Utc>, year: i32| {
             let mut event = event_in(tzid, start);
-            event.recurrence = Some(EventRecurrence {
-                rrule: format!("FREQ=WEEKLY;UNTIL={year}1231T235959Z"),
-                exceptions: Vec::new(),
-            });
+            event.recurrence = Some(EventRecurrence::new(
+                format!("FREQ=WEEKLY;UNTIL={year}1231T235959Z"),
+                Vec::new(),
+            ));
             event_to_ical(&event)
         };
         let written = |tzid: &str, start: DateTime<Utc>| until(tzid, start, 9999);

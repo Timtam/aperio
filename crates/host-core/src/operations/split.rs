@@ -401,13 +401,14 @@ pub(super) fn is_seen_with(
     let end = is_moved.then(|| end_for(&head, seen)).flatten();
     let rule = end.or(head.recurrence.map(|repeat| repeat.rrule));
     let head = Event {
-        recurrence: rule.map(|rrule| EventRecurrence {
-            rrule,
-            exceptions: seen
-                .recurrence
-                .iter()
-                .flat_map(|it| it.exceptions.clone())
-                .collect(),
+        recurrence: rule.map(|rrule| {
+            EventRecurrence::new(
+                rrule,
+                seen.recurrence
+                    .iter()
+                    .flat_map(|it| it.exceptions.clone())
+                    .collect(),
+            )
         }),
         send_invitations: head.send_invitations,
         truncate_tail_overrides: true,

@@ -11,7 +11,7 @@
 
 use cal_core::event_change::EventPart;
 use cal_core::operation::{can_wait, changed, OperationKind};
-use cal_core::{same_slot, split_override_id, Event, OVERRIDE_ID_MARKER};
+use cal_core::{same_slot, split_override_id, ErrorClass, Event, WriteRefusal, OVERRIDE_ID_MARKER};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -232,10 +232,28 @@ pub(crate) async fn stored_series(
     if trust == Trust::CompleteCache && rows.reach == SeriesReach::Complete {
         return Ok((cached.unwrap_or(event), rows.rows));
     }
-    let adapter = registry
-        .calendar_adapter(&account)
-        .ok_or_else(|| crate::registry::calendar_not_routable(&probe.calendar_id))?;
-    let read = adapter.get_series_rows(&probe).await?;
+    let (head, occurrences) = live_series(registry, cache, &probe).await?;
+    if head.dates_are_rows() {
+        // Its dates are others than its rule says, and nothing else can lay it out.
+        let why = "dates-off-the-rule";
+        let refusal = WriteRefusal::CopyUnreadable;
+        return Err(cal_core::Error::refused(ErrorClass::Protocol, refusal, why));
+    }
+    Ok((head, occurrences))
+}
+
+/// The series `probe` as its provider has it, every date of it where its rule does not tell
+/// them.
+pub(crate) async fn live_series(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    probe: &Event,
+) -> cal_core::Result<(Event, Vec<Event>)> {
+    let account = registry.account_for_calendar(&probe.calendar_id);
+    let adapter = account.and_then(|account| Some((registry.calendar_adapter(&account)?, account)));
+    let (adapter, account) =
+        adapter.ok_or_else(|| crate::registry::calendar_not_routable(&probe.calendar_id))?;
+    let read = adapter.get_series_rows(probe).await?;
     let (heads, occurrences): (Vec<Event>, Vec<Event>) = read
         .into_iter()
         .partition(|row| !row.id.contains(OVERRIDE_ID_MARKER));

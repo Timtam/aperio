@@ -550,10 +550,7 @@ mod tests {
         let (a, cal, _list) = adapter_with_data();
         block(a.create_event(&cal, make_event("Plain"))).unwrap();
         let mut recurring = make_event("Plain");
-        recurring.recurrence = Some(cal_core::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: vec![],
-        });
+        recurring.recurrence = Some(cal_core::EventRecurrence::new("FREQ=WEEKLY".into(), vec![]));
         block(a.create_event(&cal, recurring)).unwrap();
 
         let only_single = a

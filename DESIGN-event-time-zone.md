@@ -392,7 +392,7 @@ Jeder Adapter setzt sie je Kalender:
 - `time_zones` (`CalendarZones`): welche Zonen er speichert („alle“, „keine“
   oder eine Liste; Exchange nennt seine Liste, 97a, die der Adapter jetzt
   selbst berechnet, und fragt beim Schreiben weiter den Server, 41a). Die
-  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Seit 2b
+  Gerätekalender speichern eine Zone je Termin und je Serie: Seit 2b
   nennen sie jede Zone, die ihre Plattform unter irgendeinem Namen kennt
   (P2).
 - `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht; die
@@ -1225,6 +1225,9 @@ Entscheidungen (Toni, 2026-12-06, per Rückfrage):
   Serie am alten Platz. Seitdem lehnt der Adapter jeden Termin mit einer
   Regel ab, bevor er die Brücke fragt (`series-not-storable`, Entscheidung
   138); jeder dieser Wege legt zuerst an und lässt das Original dann stehen.
+  **Überholt seit 2027-01-01:** Die Gerätekalender speichern Serien mit ihrer
+  Zone (DESIGN.md, „Serien im Gerätekalender“), und das Manifest nennt alle
+  vier Takte.
 - **P2 — Die Gerätekalender sagen jetzt „alle Zonen“, wie T8 sagt;** die
   genaue Liste je Handy kommt mit Stufe 2, die sie als erste liest (E4).
   Gebaut mit 2b („Stufe 2 in sieben Schritten“).
@@ -1808,8 +1811,8 @@ Die Schritte, jeder lässt main lauffähig:
   Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl;
   nur auf Umwegen (eine Wiederholung aus einem anderen Kalender, eine
   verschobene Serie, eine Datei im Editor) zeigt die Zonen-Auswahl der Serie
-  schon die Liste der Plattform. Speichern lehnt der Gerätekalender dort seit
-  2026-12-22 ab (P1, `series-not-storable`).
+  schon die Liste der Plattform. Speichern lehnte der Gerätekalender dort von
+  2026-12-22 bis 2027-01-01 ab (P1, `series-not-storable`).
 - **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4). Gebaut: Neues
   Feld `zones_read_only` an `cal_core::Event`, nicht an `NewEvent`. Graphs
   Leser setzt es genau dort, wo er die Zonen weglässt (Art `occurrence` oder
@@ -2574,8 +2577,8 @@ Die Schritte, jeder lässt main lauffähig:
   - **Die ganze Serie aus einem Vorkommen, deren Serie nicht lädt,** sagt
     es wie „Dieses und alle folgenden“ (135a) und speichert nicht. „Ganze
     Serie“ vor dem Öffnen öffnet weiter die Serie selbst.
-  - **Gerätekalender** haben keine Serien (P1); ihre Termine sind
-    Einzeltermine mit Wählern. H6 nennt sie nur der Vollständigkeit halber.
+  - **Gerätekalender** hatten damals keine Serien (P1); seit 2027-01-01 haben
+    sie welche, und ihre Termine folgen denselben Regeln.
   - **Eine Zone, die im neuen Umfang nicht gilt,** bleibt gemerkt und gilt
     zurück im alten Umfang wieder (H12 sagt es nur).
 

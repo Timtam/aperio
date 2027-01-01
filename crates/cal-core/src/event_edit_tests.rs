@@ -102,7 +102,9 @@ fn on<'a>(edited: &'a EditedEvent, shown: &'a Event, slot: Option<&str>) -> Edit
 
 /// When `event` starts, its rule, and what is deleted of it.
 fn repeats(event: &Event) -> (String, String, Vec<String>) {
-    let EventRecurrence { rrule, exceptions } = event.recurrence.clone().expect("it repeats");
+    let EventRecurrence {
+        rrule, exceptions, ..
+    } = event.recurrence.clone().expect("it repeats");
     (text(event.start), rrule, texts(&exceptions))
 }
 
@@ -432,10 +434,10 @@ fn a_series_goes_to_its_new_zone_once() {
 #[test]
 fn a_series_made_all_day_after_a_new_zone_keeps_its_deletions() {
     let mut series = mondays();
-    series.recurrence = Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY".into(),
-        exceptions: vec![at("2026-08-31 08:00"), at("2026-12-07 09:00")],
-    });
+    series.recurrence = Some(EventRecurrence::new(
+        "FREQ=WEEKLY".into(),
+        vec![at("2026-08-31 08:00"), at("2026-12-07 09:00")],
+    ));
     let edited = EditedEvent {
         all_day: true,
         tzid: None,
@@ -510,10 +512,10 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
 fn a_rule_nobody_can_read_loses_no_deletion() {
     let mut series = mondays();
     let gone = ["2026-08-10 08:00", "2026-10-26 09:00"];
-    series.recurrence = Some(EventRecurrence {
-        rrule: "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
-        exceptions: gone.map(at).to_vec(),
-    });
+    series.recurrence = Some(EventRecurrence::new(
+        "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
+        gone.map(at).to_vec(),
+    ));
     let edited = at_time(untouched(&series), "2026-08-03 09:00");
     let saved = on(&edited, &series, None).whole(&series, &[]).unwrap();
     let later = ["2026-08-10 09:00", "2026-10-26 10:00"];
@@ -538,10 +540,10 @@ fn a_rule_nobody_can_read_loses_no_deletion() {
 #[test]
 fn a_rule_nobody_can_read_loses_no_cancelled_row() {
     let mut series = mondays();
-    series.recurrence = Some(EventRecurrence {
-        rrule: "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
-        exceptions: vec![at("2026-08-24 08:00")],
-    });
+    series.recurrence = Some(EventRecurrence::new(
+        "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
+        vec![at("2026-08-24 08:00")],
+    ));
     let rows = [deleted("2026-08-10 08:00")];
     let edited = at_time(untouched(&series), "2026-08-03 09:00");
     let saved = on(&edited, &series, None).whole(&series, &rows).unwrap();
@@ -558,10 +560,10 @@ fn a_series_of_days_that_gets_a_time_ends_at_the_last_of_them() {
         all_day: true,
         tzid: None,
         end_tzid: None,
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614".into(),
+            Vec::new(),
+        )),
         ..mondays()
     };
     let edited = EditedEvent {

@@ -583,7 +583,7 @@ impl<'a> Carrying<'a> {
                 recurrence: None,
                 ..row.clone()
             },
-            None => occurrence_of(own, paired.slot),
+            None => occurrence_of(own, paired.slot, device),
         };
         let (event, zones) = self.one(&stands, Some(CopyOccurrence { in_place }), copy);
         let gets = over(&stands, event, zones);
@@ -658,7 +658,7 @@ impl<'a> Carrying<'a> {
             at,
             plan: &plan,
         };
-        let stored = cut.stored();
+        let stored = cut.stored(device);
         let (event, zones) = self.rest_of(&cut, &stored, &rows, copy)?;
         let SplitKind::Cut { head_rule } = &plan.kind else {
             return Ok(in_place(event, zones));
@@ -890,10 +890,7 @@ impl<'a> Carrying<'a> {
         let series = Event {
             start,
             end,
-            recurrence: Some(EventRecurrence {
-                rrule: rrule.clone(),
-                exceptions,
-            }),
+            recurrence: Some(EventRecurrence::new(rrule.clone(), exceptions)),
             // Its changed occurrences move along with it (95a).
             occurrence_shift_minutes: (minutes != 0).then_some(minutes),
             ..with_zones(series.clone(), Some(zones))

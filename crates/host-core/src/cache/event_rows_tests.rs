@@ -16,10 +16,7 @@ fn occurrence(series: &str) -> String {
 
 fn daily(id: &str) -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=DAILY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=DAILY".into(), Vec::new())),
         ..event(id, 8, 9)
     }
 }
@@ -245,4 +242,191 @@ fn what_a_series_has_elsewhere_leaves_its_place_empty() {
     // One that is read itself is not there twice.
     let whole = DateRange::new(at(20, 0), at(31, 0) + TimeDelta::days(30));
     assert_eq!(store.shown_events(ACC, CAL, whole).unwrap().len(), 4);
+}
+
+/// A series whose dates are rows all of them, and those of `hours`.
+fn hourly(rrule: &str, hours: std::ops::Range<u32>) -> (Event, Vec<Event>) {
+    let repeat = EventRecurrence {
+        dates_are_rows: true,
+        ..EventRecurrence::new(rrule.into(), Vec::new())
+    };
+    let head = Event {
+        recurrence: Some(repeat),
+        ..event("s", 8, 9)
+    };
+    let date = |hour| Event {
+        title: head.title.clone(),
+        ..event("", hour, hour + 1)
+    };
+    let dates = hours.map(date).map(|date| Event {
+        id: cal_core::override_id("s", date.start),
+        ..date
+    });
+    let dates = dates.collect();
+    (head, dates)
+}
+
+/// Its dates are not read anew before the next refresh, and what is shown and searched until
+/// then is to be what was saved.
+#[test]
+fn the_dates_of_a_saved_series_follow_it() {
+    let (head, mut dates) = hourly("FREQ=HOURLY", 8..12);
+    dates[2].title = "Elsewhere".into();
+    let store = || with(&[vec![head.clone()], dates.clone()].concat());
+    let shown = |store: &CacheStore| {
+        let rows = store.read_events(ACC, CAL, day()).unwrap().into_iter();
+        let mut rows: Vec<_> = rows
+            .filter(|row| row.recurrence.is_none())
+            .map(|row| {
+                let hours =
+                    row.start.format("%H:%M").to_string() + &row.end.format("-%H:%M").to_string();
+                (hours, row.title)
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    let named = |rows: &[(&str, &str)]| -> Vec<(String, String)> {
+        rows.iter()
+            .map(|(at, title)| (at.to_string(), title.to_string()))
+            .collect()
+    };
+
+    let renamed = store();
+    let quarter = chrono::Duration::minutes(15);
+    let new = Event {
+        title: "Daily".into(),
+        end: head.end - quarter,
+        ..head.clone()
+    };
+    put(&renamed, &new);
+    let all = [
+        ("08:00-08:45", "Daily"),
+        ("09:00-09:45", "Daily"),
+        ("10:00-11:00", "Elsewhere"),
+        ("11:00-11:45", "Daily"),
+    ];
+    assert_eq!(shown(&renamed), named(&all));
+
+    // The platform has no date there that the changed one could stand for.
+    let moved = store();
+    let new = Event {
+        start: head.start + quarter,
+        end: head.end + quarter,
+        recurrence: hourly("FREQ=DAILY", 0..0).0.recurrence,
+        ..head.clone()
+    };
+    put(&moved, &new);
+    assert_eq!(shown(&moved), named(&[("08:15-09:15", "Event s")]));
+
+    let cut = store();
+    let (new, _) = hourly("FREQ=HOURLY;UNTIL=20260530T093000Z", 0..0);
+    put(&cut, &new);
+    let left = [("08:00-09:00", "Event s"), ("09:00-10:00", "Event s")];
+    assert_eq!(shown(&cut), named(&left));
+}
+
+/// The iPhone names the first date nobody changed. Ended before it, the series has those alone
+/// that were changed before.
+#[test]
+fn a_series_that_ends_before_its_first_date_keeps_what_was_changed_before_that() {
+    let (head, mut dates) = hourly("FREQ=DAILY", 10..11);
+    let changed = |day: i64| {
+        let slot = head.start + chrono::Duration::days(day);
+        Event {
+            id: cal_core::override_id("s", slot),
+            start: slot + chrono::Duration::hours(1),
+            end: slot + chrono::Duration::hours(2),
+            title: "Elsewhere".into(),
+            recurrence: None,
+            ..head.clone()
+        }
+    };
+    dates[0].start = head.start;
+    dates[0].end = head.end;
+    dates[0].id = cal_core::override_id("s", head.start);
+    dates.extend([changed(-2), changed(-1)]);
+    let store = with(&[vec![head.clone()], dates].concat());
+    let (new, _) = hourly("FREQ=DAILY;UNTIL=20260529T075959Z", 0..0);
+    put(&store, &new);
+    let whole = crate::cache::unbounded_window();
+    let rows = store.read_events(ACC, CAL, whole).unwrap().into_iter();
+    let left: Vec<_> = rows.filter(|row| row.recurrence.is_none()).collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].id, changed(-2).id);
+}
+
+/// Each date comes to where the next one stood, or the one before it.
+#[test]
+fn a_series_moved_by_a_whole_turn_keeps_its_dates() {
+    let (head, mut dates) = hourly("FREQ=HOURLY", 8..12);
+    dates[2].title = "Elsewhere".into();
+    let hours = |by: i64| {
+        let store = with(&[vec![head.clone()], dates.clone()].concat());
+        let by = chrono::Duration::hours(by);
+        let new = Event {
+            start: head.start + by,
+            end: head.end + by,
+            ..head.clone()
+        };
+        put(&store, &new);
+        let rows = store.read_events(ACC, CAL, day()).unwrap().into_iter();
+        let mut rows: Vec<_> = rows
+            .filter(|row| row.recurrence.is_none())
+            .map(|row| row.start.format("%H ").to_string() + &row.title)
+            .collect();
+        rows.sort();
+        rows
+    };
+    let changed = "10 Elsewhere";
+    assert_eq!(
+        hours(1),
+        ["09 Event s", changed, "11 Event s", "12 Event s"]
+    );
+    assert_eq!(
+        hours(-1),
+        ["07 Event s", "08 Event s", "09 Event s", changed]
+    );
+}
+
+/// Aperio's own rule does not make the day it starts on, and the phone shows it all the same.
+#[test]
+fn a_start_off_the_rule_stays() {
+    // The 30th of May 2026 is a Saturday.
+    let (head, dates) = hourly("FREQ=WEEKLY;BYDAY=MO", 8..9);
+    let store = with(&[vec![head.clone()], dates].concat());
+    let quarter = chrono::Duration::minutes(15);
+    for by in [chrono::Duration::zero(), quarter] {
+        let new = Event {
+            title: "Daily".into(),
+            start: head.start + by,
+            ..head.clone()
+        };
+        put(&store, &new);
+        let rows = store.read_events(ACC, CAL, day()).unwrap().into_iter();
+        let mut dates = rows.filter(|row| row.recurrence.is_none());
+        let date = dates.next().expect("its first date");
+        assert_eq!((date.start, date.title.as_str()), (new.start, "Daily"));
+        assert!(dates.next().is_none());
+    }
+}
+
+/// The platform says nothing of what was deleted: it is what the rule makes and nobody lists.
+#[test]
+fn a_date_that_is_not_listed_was_deleted() {
+    let (head, mut dates) = hourly("FREQ=HOURLY;UNTIL=20260530T123000Z", 8..13);
+    dates[3].title = "Elsewhere".into();
+    dates.remove(1);
+    let store = with(&[vec![head], dates].concat());
+    let different = || {
+        let rows = store.read_series_rows(ACC, CAL, "s").unwrap().rows;
+        rows.into_iter()
+            .map(|row| (row.start.format("%H").to_string(), row.cancelled))
+            .collect::<Vec<_>>()
+    };
+    let changed = ("11".to_string(), false);
+    assert_eq!(different(), [changed.clone(), ("09".to_string(), true)]);
+    // Nothing is known once the calendar was written to.
+    store.invalidate(ACC, SyncScope::Events, CAL).unwrap();
+    assert_eq!(different(), [changed]);
 }

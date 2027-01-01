@@ -333,7 +333,7 @@ pub fn tail_series(asked: &TailToWrite<'_>, device: Zone) -> Result<TailSeries, 
     };
     let exceptions = exceptions_of(asked, &rrule, tzid, device);
     Ok(TailSeries {
-        recurrence: Some(EventRecurrence { rrule, exceptions }),
+        recurrence: Some(EventRecurrence::new(rrule, exceptions)),
         tzid: tzid.map(str::to_owned),
         end_tzid: end_tzid.map(str::to_owned),
     })
@@ -446,15 +446,15 @@ pub fn new_series_recurrence(
     device: Zone,
 ) -> Option<EventRecurrence> {
     let series = master.series.as_ref()?;
-    Some(EventRecurrence {
-        rrule: carried_end(
+    Some(EventRecurrence::new(
+        carried_end(
             series.rrule,
             series.start,
             &series.clock(device),
             ends_by_date,
         ),
-        exceptions: deleted_slots(master, rows),
-    })
+        deleted_slots(master, rows),
+    ))
 }
 
 #[cfg(test)]

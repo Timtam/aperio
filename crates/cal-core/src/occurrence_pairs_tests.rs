@@ -44,6 +44,22 @@ fn the_first_one_left_is_the_one_not_over_yet() {
     assert_eq!(first(&mondays().by("FREQ=WEEKLY;COUNT=2"), &[]), None);
 }
 
+/// The first one had 23 hours, and this one ends at midnight all the same.
+#[test]
+fn a_day_is_over_at_midnight() {
+    let mut days = repeating("FREQ=WEEKLY", "2026-03-28 23:00").of_days();
+    days.end = at("2026-03-29 22:00");
+    let left = |from| first_occurrence_from(&days.read(), at(from), &[], berlin()).map(text);
+    assert_eq!(
+        left("2026-04-05 21:30").as_deref(),
+        Some("2026-04-04 22:00")
+    );
+    assert_eq!(
+        left("2026-04-05 22:00").as_deref(),
+        Some("2026-04-11 22:00")
+    );
+}
+
 #[test]
 fn a_single_event_is_its_only_occurrence() {
     let single = |start| repeating("", start).once();

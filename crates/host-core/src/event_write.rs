@@ -323,10 +323,10 @@ mod tests {
     }
 
     fn series() -> EventRecurrence {
-        EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: vec!["2026-12-28T09:00:00Z".parse().unwrap()],
-        }
+        EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            vec!["2026-12-28T09:00:00Z".parse().unwrap()],
+        )
     }
 
     /// Changed occurrences reach only a calendar that takes them, with their

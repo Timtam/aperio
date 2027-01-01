@@ -14,7 +14,7 @@ use chrono::{DateTime, Duration, Utc};
 use vc_core::{MeetingChange, MeetingWindow, Repeats};
 
 use crate::cache::SeriesRows;
-use crate::reminders::{device_clock, occurrences};
+use crate::reminders::{date_of, device_clock, occurrences};
 
 /// When a series that begins at `start` takes place by its rule, from `from` to `to`.
 fn slots(
@@ -119,12 +119,14 @@ pub(crate) fn by_its_rule(id: &str, event: &Event) -> BookedMeeting {
 }
 
 /// The meeting `id` as `event` is to have it. `rows`: the dates of the series that are
-/// different, and how far they are known. What `had` says of others stays: a calendar that
-/// was not read whole since it was written to does not show them.
+/// different, and how far they are known; `elsewhere`: those that have a meeting of their own.
+/// What `had` says of others stays: a calendar that was not read whole since it was written to
+/// does not show them.
 pub(crate) fn wanted(
     id: &str,
     event: &Event,
     rows: &SeriesRows,
+    elsewhere: &[DateTime<Utc>],
     had: &[OccurrenceApart],
 ) -> BookedMeeting {
     let mut meeting = by_its_rule(id, event);
@@ -141,11 +143,24 @@ pub(crate) fn wanted(
         });
         Some(OccurrenceApart { slot, held })
     };
+    let is_unseen = |apart: &OccurrenceApart| {
+        let shown = apart.held.as_ref().map_or(apart.slot, |held| held.start);
+        !(rows.reach.holds(apart.slot) && rows.reach.holds(shown))
+    };
+    // Of a series whose dates are rows all of them, one that is not among them counts as deleted.
+    // It may also have been moved to where nothing was read.
+    let may_stand = |slot: DateTime<Utc>| {
+        let mut unseen = had.iter().filter(|apart| is_unseen(apart));
+        event.dates_are_rows() && unseen.any(|apart| same_slot(apart.slot, slot, event.all_day))
+    };
     // A changed date is both where the series leaves its slot out and has a row for it.
-    let named: Vec<_> = rows
-        .rows
+    let of_rows = rows.rows.iter().filter_map(of_row);
+    let of_rows = of_rows.filter(|named| named.held.is_some() || !may_stand(named.slot));
+    let named: Vec<_> = elsewhere
         .iter()
-        .filter_map(of_row)
+        .copied()
+        .map(skipped)
+        .chain(of_rows)
         .chain(recurrence.exceptions.iter().copied().map(skipped))
         .collect();
     let all = || named.iter().chain(had).map(|apart| apart.slot);
@@ -173,18 +188,17 @@ pub(crate) fn wanted(
             add(slot, named.held);
         }
     }
-    let is_unseen = |apart: &OccurrenceApart| {
-        let shown = apart.held.as_ref().map_or(apart.slot, |held| held.start);
-        !(rows.reach.holds(apart.slot) && rows.reach.holds(shown))
-    };
     for unseen in had.iter().filter(|apart| is_unseen(apart)) {
         if let Some(slot) = on_rule(unseen.slot, false) {
             add(slot, unseen.held.clone());
         }
     }
     let as_its_rule_says = |apart: &OccurrenceApart| {
+        let by_rule = date_of(event, apart.slot);
         let held = apart.held.as_ref();
-        held.is_some_and(|held| Some(held) == by_rule_at(&meeting, apart.slot).as_ref())
+        held.is_some_and(|held| {
+            (&held.title, held.start, held.end) == (&by_rule.title, by_rule.start, by_rule.end)
+        })
     };
     apart.retain(|apart| !as_its_rule_says(apart));
     apart.sort_by_key(|apart| apart.slot);

@@ -702,10 +702,7 @@ pub(super) fn of_days(rule: &str) -> Event {
         all_day: true,
         start: midnight(3),
         end: midnight(4),
-        recurrence: Some(EventRecurrence {
-            rrule: rule.into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(rule.into(), Vec::new())),
         ..named("Days")
     }
 }
@@ -1018,12 +1015,13 @@ async fn a_day_lasts_what_its_series_says() {
     let day = chrono::Duration::days(1);
     let (item, change) = &there[0];
     assert_eq!(*item, cal_core::override_id("Days", first));
-    assert_eq!((change.base.start, change.base.end), (first, first + day));
+    // It is the one the clock has an hour more on.
+    let second = first + day + chrono::Duration::hours(1);
+    assert_eq!((change.base.start, change.base.end), (first, second));
     let (item, change) = &there[1];
     assert_eq!(*item, cal_core::override_id("Days", first - day));
     assert_eq!((change.base.start, change.base.end), (first - day, first));
     let target = change.target.as_ref().unwrap();
-    let second = first + day + chrono::Duration::hours(1);
     assert_eq!((target.start, target.end), (first - day, second));
 }
 

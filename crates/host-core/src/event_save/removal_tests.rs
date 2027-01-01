@@ -21,10 +21,10 @@ pub(super) fn august(day: u32, hour: u32) -> DateTime<Utc> {
 /// "ev-1", every Monday of August from the 3rd on.
 pub(super) fn mondays() -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY;BYDAY=MO".into(),
+            Vec::new(),
+        )),
         ..event("ev-1", "cal-a")
     }
 }
@@ -259,6 +259,34 @@ async fn a_series_with_nothing_before_goes_as_a_whole() {
     let (_, step) = office.remove(removal(Some(10)), &take).await;
     done(step);
     assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"]);
+}
+
+/// The phone may have dates far before the first it names, that were changed on their own.
+#[tokio::test]
+async fn what_the_phone_has_before_the_first_date_stays() {
+    let mut series = mondays();
+    series.recurrence.as_mut().unwrap().dates_are_rows = true;
+    let earlier = Event {
+        id: override_id("ev-1", august(3, 8) - chrono::Duration::weeks(30)),
+        ..row_of(3)
+    };
+    for (stands, apart, asked) in [
+        (mondays(), vec![earlier], "update ev-1 in cal-a"),
+        (mondays(), Vec::new(), "delete ev-1 in cal-a"),
+        // One whose rule does not tell its dates can go as a whole all the same.
+        (series.clone(), vec![row_of(3)], "delete ev-1 in cal-a"),
+    ] {
+        let phone = Provider {
+            stands: Some(stands),
+            apart,
+            ..Provider::default()
+        };
+        let office = Office::holding(&[series.clone(), row_of(3)], phone);
+        let take = [("reach", "this_and_future")];
+        let (_, step) = office.remove(removal(Some(3)), &take).await;
+        done(step);
+        assert_eq!(office.provider.asked(), [asked]);
+    }
 }
 
 /// Guests its provider can tell: the menu entry says it, or you are asked.

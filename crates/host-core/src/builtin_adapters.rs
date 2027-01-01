@@ -621,41 +621,20 @@ mod tests {
         assert!(keeps("server") && !keeps("suite"));
     }
 
-    /// The phone's own calendars write no repeat rule, so they offer none
-    /// (DESIGN-event-time-zone.md, PR 4, decision P1); the local store and an
-    /// account no manifest declares keep every shape. The device adapter is
-    /// linked, not loaded, so the built-in manifests are asked before the
-    /// plugins, as for reminders.
+    /// The phone's own calendars, the local store and an account no manifest declares keep
+    /// every shape of a repeat.
     #[test]
-    fn recurrence_comes_from_the_built_in_manifests_first() {
+    fn a_calendar_keeps_every_repeat_unless_its_manifest_says_otherwise() {
         let manager = plugin_core::PluginManager::new("0.1.0");
-        let kinds = std::collections::HashMap::from([(
-            "phone".to_string(),
-            AdapterKind::new(AdapterKind::DEVICE_CALENDAR),
-        )]);
-        let recurrence =
-            |account: &str| recurrence_capabilities_for_account(&manager, account, &kinds);
-        let phone = recurrence("phone");
-        assert!(phone.frequencies.is_empty());
-        assert!(phone.interval_frequencies.is_empty());
-        // The rest of the device calendar's recurrence block stays the default.
-        assert_eq!(
-            plugin_core::RecurrenceCapabilities {
-                frequencies: plugin_core::RecurrenceCapabilities::default().frequencies,
-                interval_frequencies: plugin_core::RecurrenceCapabilities::default()
-                    .interval_frequencies,
-                ..phone
-            },
-            plugin_core::RecurrenceCapabilities::default()
-        );
-        assert_eq!(
-            recurrence(crate::registry::LOCAL_ID),
-            plugin_core::RecurrenceCapabilities::default()
-        );
-        assert_eq!(
-            recurrence("unknown"),
-            plugin_core::RecurrenceCapabilities::default()
-        );
+        let phone = AdapterKind::new(AdapterKind::DEVICE_CALENDAR);
+        let kinds = std::collections::HashMap::from([("phone".to_string(), phone)]);
+        for account in ["phone", crate::registry::LOCAL_ID, "unknown"] {
+            assert_eq!(
+                recurrence_capabilities_for_account(&manager, account, &kinds),
+                plugin_core::RecurrenceCapabilities::default(),
+                "{account}"
+            );
+        }
     }
 
     /// The changed occurrences of a new series go with it only where the adapter's manifest says
