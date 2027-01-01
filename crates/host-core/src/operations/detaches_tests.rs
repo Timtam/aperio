@@ -772,7 +772,7 @@ async fn another_occurrence_is_saved_meanwhile() {
     let opened = f.shown("Standup").unwrap();
     f.answers(Answer::Fails(Error::server_refused(403, "read only")));
     f.later().await;
-    let mut event = cal_core::occurrence_of(&opened, at("17T08:00"));
+    let mut event = crate::reminders::date_of(&opened, at("17T08:00"));
     event.title = "Planning".into();
     let save = EventSave {
         event,
@@ -803,7 +803,7 @@ async fn a_deleted_occurrence_is_a_cancelled_row() {
         f.diary.elsewhere("Standup", |series| {
             series.recurrence.as_mut().unwrap().exceptions.clear();
         });
-        let mut gone = cal_core::occurrence_of(&f.diary.row("Standup").unwrap(), at("10T08:00"));
+        let mut gone = crate::reminders::date_of(&f.diary.row("Standup").unwrap(), at("10T08:00"));
         gone.cancelled = true;
         f.diary.rows.lock().unwrap().push(gone);
         f.reads_all();

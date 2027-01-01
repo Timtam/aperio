@@ -45,11 +45,11 @@ impl CacheStore {
         let mut search = Search::of(fts_query);
         search.one_of("e.calendar_id", &filters.calendar_ids);
         let (first, too_late) = filters.starts();
-        if let Some(first) = first {
-            search.add(" AND e.start_utc >= ?", first);
+        if let Some(first) = &first {
+            search.add(" AND e.start_utc >= ?", first.clone());
         }
-        if let Some(too_late) = too_late {
-            search.add(" AND e.start_utc < ?", too_late);
+        if let Some(too_late) = &too_late {
+            search.add(" AND e.start_utc < ?", too_late.clone());
         }
         // `json_extract` maps JSON true/false onto 1/0, so the
         // comparisons below work for the serialized booleans.
@@ -64,6 +64,18 @@ impl CacheStore {
             }
             EventTypeFilter::AllDay => " AND json_extract(e.payload, '$.all_day') = 1",
         });
+        // A series whose dates are all rows of their own is found once and not fifty times:
+        // a date that reads as it does is left to it, unless the days asked for leave it out.
+        search.filters.push_str(OF_A_SERIES);
+        if filters.event_type != EventTypeFilter::Single {
+            if let Some(first) = &first {
+                search.add(" AND head.start_utc >= ?", first.clone());
+            }
+            if let Some(too_late) = &too_late {
+                search.add(" AND head.start_utc < ?", too_late.clone());
+            }
+        }
+        search.filters.push(')');
         self.db.with_conn(|c| search.shown(c))
     }
 
@@ -101,6 +113,17 @@ impl CacheStore {
             .with_conn(|c| laid_over_all(c, search.shown::<Task>(c)?))
     }
 }
+
+/// Filters out the dates of a series whose dates are rows (`EventRecurrence::dates_are_rows`)
+/// that say what it says; what it must be besides and the closing bracket are added.
+const OF_A_SERIES: &str = r#"
+  AND NOT EXISTS (SELECT 1 FROM cache_events head
+    WHERE instr(e.id, '::rid::') > 0
+      AND head.account_id = e.account_id AND head.calendar_id = e.calendar_id
+      AND head.id = substr(e.id, 1, instr(e.id, '::rid::') - 1)
+      AND head.payload LIKE '%"dates_are_rows":true%'
+      AND json_extract(head.payload, '$.title', '$.description', '$.location')
+        = json_extract(e.payload, '$.title', '$.description', '$.location')"#;
 
 /// What the store is searched for.
 trait Searched: Waits {

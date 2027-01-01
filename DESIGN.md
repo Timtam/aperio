@@ -954,7 +954,8 @@ pub trait CalendarFeature: Send + Sync {
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>>;
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event>;
     async fn update_event(&self, event: Event) -> Result<Event>;
-    async fn delete_event(&self, event_id: &str) -> Result<()>;
+    async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()>;
+    /// Wer nicht gefunden wird oder dessen Zeiten niemand nennt, hat keine `slots`.
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>>;
 }
 
@@ -5209,17 +5210,74 @@ ankommende Zeilen werden weder zusammengeführt noch abgewiesen. Die Kontenauswa
 Handy führt bei vorhandenem Gerätekonto zu dessen Reparatur bzw. zur Zeile
 (Entscheidung 182).
 
-**Was ein Schreiben im Gerätekalender trifft** (2027-01-01). Die Plattformen
-geben Aperio jede Serie schon in Termine aufgelöst; jeder trägt die Id seiner
-Zeile und seinen Beginn (`<Id>#<Sekunden>`). Ändern und Löschen treffen genau
-diesen einen Termin: Das iPhone sucht ihn über seinen Beginn und schreibt mit
-`.thisEvent`, denn die Id allein nennt den ersten der Serie. Android legt eine
-Ausnahme an (`CONTENT_EXCEPTION_URI`), gelöscht wird mit `STATUS_CANCELED`; die
-Zeile einer Serie löscht Aperio nie. Android blendet den Termin der Serie nur
-über deren Sync-Id aus, also lehnt Aperio dort eine Serie ohne sie ab
-(`occurrence-not-writable`), statt ihn doppelt stehen zu lassen. Ganztägige
-Ränder gehen als Mitternacht des Geräts über die Brücke; Android speichert sie
-als Mitternacht in UTC, und die Umrechnung steht in seiner Brücke.
+**Serien im Gerätekalender** (2027-01-01). Gezeigt werden die Termine, die die
+Plattform nennt; Aperio rechnet die Regel dort nicht selbst aus. Jede Serie im
+Zeitraum hat daneben eine Kopfzeile mit Regel, erstem Termin und Zone
+(`EventRecurrence::dates_are_rows`), aus der `expand` keine Termine macht. An
+ihr hängen die Fragen nach dem Umfang, der Editor, das Aufteilen und die Regel
+in Worten. Ein Termin heißt `series:<Id>::rid::<Platz>` nach seinem Platz in der
+Serie, nicht nach seinem Beginn: Verschoben behält er seine Id und damit Farbe,
+Gruppe und eigene Erinnerungen. Diese gelten für die ganze Serie, wie überall.
+Der Speicher kennt nur ein Fenster. Was über die ganze Serie geht (ändern,
+verschieben, kopieren, aufteilen), fragt deshalb vorher die Plattform
+(`get_series_rows`): Kopf, wirklich geänderte und gelöschte Termine.
+
+- **Ein Termin.** Das iPhone sucht ihn über Platz und Beginn und schreibt mit
+  `.thisEvent`. Android legt eine Ausnahme an (`CONTENT_EXCEPTION_URI`),
+  gelöscht wird mit `STATUS_CANCELED`. Android blendet den Termin der Serie nur
+  über deren Sync-Id aus. Ohne sie (Kalender nur auf dem Gerät, noch nicht
+  abgeglichen) nimmt Aperio ihn mit `EXDATE` aus der Serie, und ein geänderter
+  wird ein eigener Termin mit Farbe, Erinnerungen und Gästen der Serie.
+- **Die ganze Serie.** Aperio schickt nur, was sich geändert hat: Zeiten und
+  Zone nur dann, die Regel nur, wenn sie oder ihr letzter Tag anders ist. So
+  bleibt eine Regel der Plattform stehen, von der Aperio einen Teil nicht kennt.
+  Endet sie an einem Tag und die Serie bekommt andere Zeiten, geht nur das neue
+  Ende mit (`end`): Die Plattform speichert es als Zeitpunkt, und der letzte
+  Termin läge sonst dahinter. Android legt eine Serie nur neu aus, wenn Beginn
+  und Regel zusammen geschrieben werden; seine Brücke schreibt deshalb immer
+  beide.
+  Auf geänderte Termine, die die neue Regel nicht mehr macht, kommt zuerst die
+  Frage wie überall (`exceptions-would-be-lost`). Gelöschte Termine kann das
+  iPhone beim Schreiben wiederbringen: Aperio liest die Serie danach neu und
+  löscht sie noch einmal; was nicht gelang, meldet es
+  (`deletions_not_restored`).
+- **Eine neue Serie** mit gelöschten Terminen (kopiert, verschoben, aufgeteilt)
+  legt Aperio an und löscht die Termine einzeln. Misslingt einer, nimmt es die
+  Serie zurück. Was die Plattform nicht speichern kann, lehnt es vor dem
+  Schreiben ab (`rule-not-storable`).
+- **Gelöschtes unter einer neuen Regel.** Als ersten Termin nennt das iPhone den
+  ersten unveränderten. Eine Serie mit fester Anzahl, deren Anfang fehlt, macht
+  nach der Regel also am Ende Termine zu viel. Beim Kopieren zählen sie als
+  gelöscht, beim Ändern der Regel nicht.
+- **„Dieser und alle folgenden“ am ersten genannten Termin.** Davor können auf
+  dem iPhone Termine liegen, die einzeln geändert wurden. Auch Löschen liest die
+  Serie deshalb vorher ganz. Endet sie vor diesem ersten Termin, hätte ihre
+  Regel keinen mehr, und EventKit behielte ihn trotzdem. Aperio nimmt dann alles
+  ab diesem Platz heraus (`following`) statt die Regel zu schreiben; die früher
+  geänderten Termine bleiben.
+- **Die Regel auf dem iPhone** geht als einzelne Felder über die Brücke
+  (`cal_core::RuleFields`), bei Android als Text. Gelöschte Termine nennt
+  EventKit nicht; Aperio vergleicht die Regel mit den genannten Terminen,
+  höchstens vier Jahre weit, denn mehr nennt EventKit auf einmal nicht.
+- **Termine neben der Regel.** Den ersten Tag einer Serie zeigen beide
+  Plattformen auch dann, wenn die Regel ihn nicht macht; er zählt wie ein
+  eigener Termin. Liegt ein anderer unveränderter Termin nicht auf der Regel,
+  kopiert und teilt Aperio diese Serie nicht und ändert weder ihre Zeiten noch
+  ihre Regel. Titel, Ort und Beschreibung gehen.
+- **Nach dem Speichern** ziehen im Speicher die Termine der Serie mit, die sich
+  nicht von ihr unterschieden; das nächste Lesen bestätigt sie. Gelöscht ist im
+  gelesenen Zeitraum, was die Regel macht und die Plattform nicht nennt. Das
+  Online-Treffen zu einem Termin, der aus diesem Zeitraum hinaus verschoben
+  wurde, sagt Aperio deshalb nicht ab.
+
+Die Schlüssel stehen in `shared/contracts/deviceEventSeries.json`. Ein Rust-Test
+und `check-ffi-bridges.mjs` halten beide Brücken daran. Ganztägige Ränder gehen
+als Mitternacht des Geräts über die Brücke; Android speichert sie als
+Mitternacht in UTC, und die Umrechnung steht in seiner Brücke.
+
+**Ein ganztägiger Termin einer Serie endet nach der Uhr**, also um Mitternacht
+auch dann, wenn der Tag 23 oder 25 Stunden hat (`SeriesClock::times_at`). Das
+gilt für alle Kalender.
 
 **Erinnerungen des iPhones wiederholen sich wie ihre Aufgabe.** Der Adapter
 vergleicht mit der Regel, die Apple gerade hält, und schickt nur, was sich

@@ -58,12 +58,12 @@ impl EditedEvent {
     /// file has deleted.
     pub fn as_new(&self, gone: Vec<DateTime<Utc>>) -> NewEvent {
         let rule = self.repeat.rrule.as_deref().map(str::trim);
-        let recurrence = rule
-            .filter(|rule| !rule.is_empty())
-            .map(|rule| EventRecurrence {
-                rrule: settled_end(rule, self.start, self.all_day, self.tzid.as_deref()),
-                exceptions: self.repeat.exceptions.clone().unwrap_or(gone),
-            });
+        let recurrence = rule.filter(|rule| !rule.is_empty()).map(|rule| {
+            EventRecurrence::new(
+                settled_end(rule, self.start, self.all_day, self.tzid.as_deref()),
+                self.repeat.exceptions.clone().unwrap_or(gone),
+            )
+        });
         NewEvent {
             title: self.title.trim().to_owned(),
             description: text(&self.description),
@@ -156,8 +156,8 @@ pub struct Cut<'a> {
 
 impl Cut<'_> {
     /// The series from there on, before anything is changed.
-    pub fn stored(&self) -> Event {
-        let rest = SeriesFromCut::of(&self.series.into(), self.plan, self.at);
+    pub fn stored(&self, device: Zone) -> Event {
+        let rest = SeriesFromCut::of(&self.series.into(), self.plan, self.at, device);
         repeating(self.series, rest)
     }
 }
@@ -270,7 +270,7 @@ impl Editing<'_> {
     /// The open occurrence and all that follow, where nothing is shown before it: that is
     /// the whole series (118).
     pub fn from_its_first(&self, cut: &Cut<'_>) -> Result<Rewritten, Sentence> {
-        let was = cut.stored();
+        let was = cut.stored(self.device);
         let answered = self.rest_in_its_new_zone(cut)?;
         let series = answered.as_ref().map_or(&was, |(series, _)| series);
         let start = self.series_times(series).start;
@@ -343,10 +343,10 @@ impl Editing<'_> {
         let deleted = edited.repeat.exceptions.clone();
         let deleted = deleted.or_else(|| Some(stored?.exceptions.clone()));
         let written = Event {
-            recurrence: Some(EventRecurrence {
-                rrule: self.rule(series)?,
-                exceptions: deleted.unwrap_or_default(),
-            }),
+            recurrence: Some(EventRecurrence::new(
+                self.rule(series)?,
+                deleted.unwrap_or_default(),
+            )),
             tzid: edited.tzid.clone(),
             ..series.clone()
         };
@@ -354,10 +354,12 @@ impl Editing<'_> {
             true => new_series_recurrence(&(&written).into(), rows, self.ends_by_date, self.device),
             false => written.recurrence,
         };
-        let EventRecurrence { rrule, exceptions } = repeats?;
+        let EventRecurrence {
+            rrule, exceptions, ..
+        } = repeats?;
         let clock = self.clock(edited.all_day || series.all_day, edited.tzid.as_deref());
         let exceptions = exceptions_at_new_time(&rrule, &exceptions, series.start, start, &clock);
-        Some(EventRecurrence { rrule, exceptions })
+        Some(EventRecurrence::new(rrule, exceptions))
     }
 
     /// The rule the whole event is saved with: its own as it is stored by now, unless the
@@ -585,10 +587,8 @@ impl Editing<'_> {
         let (start, recurrence) = match &repeat.answer {
             None => (loaded.start, stored.clone()),
             Some(answer) => {
-                let recurrence = EventRecurrence {
-                    rrule: answer.series.rrule.clone(),
-                    exceptions: answer.exceptions.clone(),
-                };
+                let recurrence =
+                    EventRecurrence::new(answer.series.rrule.clone(), answer.exceptions.clone());
                 (answer.series.start, recurrence)
             }
         };
@@ -818,7 +818,7 @@ pub(crate) fn repeating(series: &Event, from: SeriesFromCut) -> Event {
     Event {
         start: from.start,
         end: from.end,
-        recurrence: Some(EventRecurrence { rrule, exceptions }),
+        recurrence: Some(EventRecurrence::new(rrule, exceptions)),
         tzid,
         ..series.clone()
     }

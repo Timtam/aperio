@@ -11,6 +11,7 @@ use cal_core::question::Halt;
 use cal_core::{series_master_id, ColorLabelId, Error, Event, OVERRIDE_ID_MARKER};
 use serde::Deserialize;
 
+use crate::cache::dates_are_rows;
 use crate::calendar_facts::{give_colour, keeps_colours_here, zones_kept};
 use crate::event_save::{create_event, update_event, EventCreate, EventSave, EventWriteHost};
 use crate::reads::ReadHost;
@@ -121,13 +122,22 @@ async fn coloured(
     let calendar = event.calendar_id.clone();
     let series = series_master_id(&event.id).to_owned();
     let is_apart = event.id.contains(OVERRIDE_ID_MARKER);
-    // A changed occurrence wears a colour of its own, so that of its series alone would not
-    // show where it was given: it gets it too.
-    let ids = [Some(series.as_str()), is_apart.then_some(event.id.as_str())];
     if keeps_colours_here(writes.registry, writes.cache, &calendar) {
         let shared = writes.db.shared();
-        for id in ids.into_iter().flatten() {
-            let label = label.as_ref().map(ColorLabelId::as_str);
+        let is_as_its_series = {
+            let conn = shared.lock().expect("db mutex poisoned");
+            dates_are_rows(&conn, &calendar, &series)
+        };
+        let label = label.as_ref().map(ColorLabelId::as_str);
+        // A changed occurrence wears a colour of its own, so that of its series alone would not
+        // show where it was given: it gets it too. Where every date is a row, each has that of
+        // the series, unless it has its own.
+        let its_own = match is_as_its_series.map_err(|err| Error::Internal(err.to_string()))? {
+            true => None,
+            false => label,
+        };
+        let apart = is_apart.then_some((event.id.as_str(), its_own));
+        for (id, label) in std::iter::once((series.as_str(), label)).chain(apart) {
             give_colour(writes.registry, writes.cache, &shared, id, &calendar, label)
                 .map_err(|err| Error::Internal(err.to_string()))?;
         }

@@ -839,10 +839,10 @@ async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
         (None, Some(orange), Some("Travel")),
     ] {
         let weekly = |hex: Option<&str>| Event {
-            recurrence: Some(cal_core::EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(cal_core::EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                Vec::new(),
+            )),
             color_hex: hex.map(str::to_owned),
             ..event("series", 8, 9)
         };
@@ -1052,10 +1052,10 @@ async fn a_series_never_read_does_not_move_unread() {
 fn weekly(id: &str, exceptions: &[&str]) -> Event {
     let exceptions = exceptions.iter().map(|at| at.parse().unwrap()).collect();
     Event {
-        recurrence: Some(cal_core::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
+        recurrence: Some(cal_core::EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
             exceptions,
-        }),
+        )),
         ..event(id, 8, 9)
     }
 }

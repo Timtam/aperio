@@ -70,7 +70,13 @@ pub fn first_occurrence_from(
     let Some(series) = &master.series else {
         return (master.end > from).then_some(master.start);
     };
-    let length = (master.end - master.start).max(Duration::zero());
+    let first = EventTimes {
+        start: master.start,
+        end: master.end.max(master.start),
+    };
+    let clock = series.clock(device);
+    // A day may be an hour longer than the first.
+    let begins = from - first.length() - Duration::hours(1);
     let shown = Series {
         exceptions: &deleted_slots(master, rows),
         ..*series
@@ -79,10 +85,11 @@ pub fn first_occurrence_from(
     // nothing is not a harmless answer.
     [400, 1_200, 4_000, 15_000].into_iter().find_map(|days| {
         let until = from + Duration::days(days);
-        let starts = occurrences_between(&shown, device, from - length, until)
+        let starts = occurrences_between(&shown, device, begins, until)
             // A rule nobody can read shows the series itself.
             .unwrap_or_else(|| vec![master.start]);
-        starts.into_iter().find(|start| *start + length > from)
+        let is_over = |start: &DateTime<Utc>| clock.times_at(first, *start).end <= from;
+        starts.into_iter().find(|start| !is_over(start))
     })
 }
 

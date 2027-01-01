@@ -9,7 +9,7 @@ repository.workspace = true
 description = "Aperio — device-local calendar + reminders adapter (iOS EventKit / Android CalendarProvider), mobile-only."
 
 [dependencies]
-cal-core.workspace = true
+cal-core = { workspace = true, features = ["zones"] }
 
 async-trait.workspace = true
 chrono.workspace = true

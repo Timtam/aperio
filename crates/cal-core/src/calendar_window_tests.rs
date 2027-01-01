@@ -34,10 +34,7 @@ pub(crate) fn event(id: &str, calendar: &str, start: &str) -> Event {
 }
 
 pub(crate) fn repeating(mut event: Event, rrule: &str) -> Event {
-    event.recurrence = Some(crate::EventRecurrence {
-        rrule: rrule.to_owned(),
-        exceptions: Vec::new(),
-    });
+    event.recurrence = Some(crate::EventRecurrence::new(rrule.to_owned(), Vec::new()));
     event
 }
 

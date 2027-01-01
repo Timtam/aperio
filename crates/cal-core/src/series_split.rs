@@ -26,6 +26,7 @@ use crate::expansion::{occurrence_named, occurrences_between, Row, Series};
 use crate::rrule_parts::parse_parts;
 use crate::rule_before::rule_before;
 use crate::series_clock_change::{moved_slots, SlotMoveQuestion};
+use crate::series_times::{EventTimes, SeriesClock};
 use crate::{override_id, same_slot, split_override_id, Zone, OVERRIDE_ID_MARKER};
 
 /// What a series repeats by from the cut on, and the zone it repeats in.
@@ -287,10 +288,18 @@ impl SeriesFromCut {
     /// Cut at its first occurrence that is the series exactly. One that starts off its own
     /// pattern, or whose earlier occurrences were all deleted, starts where it is first
     /// seen: that is what an edit of the whole of it is read against.
-    pub fn of(master: &Row<'_>, plan: &SeriesSplitPlan, cut: DateTime<Utc>) -> Self {
+    pub fn of(master: &Row<'_>, plan: &SeriesSplitPlan, cut: DateTime<Utc>, device: Zone) -> Self {
+        let first = EventTimes {
+            start: master.start,
+            end: master.end,
+        };
+        let EventTimes { start, end } = match &master.series {
+            Some(series) => series.clock(device).times_at(first, cut),
+            None => first.from(cut),
+        };
         Self {
-            start: cut,
-            end: cut + (master.end - master.start),
+            start,
+            end,
             repeats: plan.tail.clone(),
         }
     }
@@ -364,7 +373,7 @@ pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<Answere
     } = asked;
     let repeats = master.series.as_ref().filter(|it| it.is_read(device))?;
     let margin = repeats.slot_margin();
-    let stored = SeriesFromCut::of(master, plan, *cut);
+    let stored = SeriesFromCut::of(master, plan, *cut, device);
     let is_of_rest = |slot: DateTime<Utc>| match plan.kind {
         SplitKind::Cut { .. } => is_after(slot, *cut, repeats.all_day),
         SplitKind::Whole => slot >= *cut - margin,
@@ -403,9 +412,19 @@ pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<Answere
         Some(answer) => rule_from_cut(&answer.rrule, plan.occurrences_before),
     };
     let exceptions = stored.repeats.exceptions.iter().map(|slot| moved(*slot));
+    let clock = SeriesClock {
+        all_day: repeats.all_day,
+        tzid: asked.tzid,
+        device,
+    };
+    let first = EventTimes {
+        start: stored.start,
+        end: stored.end,
+    };
+    let EventTimes { start, end } = clock.times_at(first, start);
     let series = SeriesFromCut {
         start,
-        end: start + (stored.end - stored.start),
+        end,
         repeats: TailRecurrence {
             rrule,
             exceptions: exceptions.filter(is_in).collect(),

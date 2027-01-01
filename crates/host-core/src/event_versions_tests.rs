@@ -434,13 +434,13 @@ const AN_HOUR_BEFORE: Reminder = Reminder {
 
 fn series(exceptions: &[&str]) -> Event {
     Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: exceptions
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            exceptions
                 .iter()
                 .map(|slot| slot.parse().unwrap())
                 .collect(),
-        }),
+        )),
         ..opened()
     }
 }
@@ -450,7 +450,7 @@ fn series(exceptions: &[&str]) -> Event {
 fn shown() -> Event {
     Event {
         etag: Some("1".into()),
-        ..cal_core::occurrence_of(&series(&[]), SLOT.parse().unwrap())
+        ..crate::reminders::date_of(&series(&[]), SLOT.parse().unwrap())
     }
 }
 
@@ -569,7 +569,7 @@ async fn an_occurrence_is_laid_over_the_row_it_got_while_open() {
 async fn a_copy_without_a_version_is_none_its_provider_has() {
     let theirs = own_row(|row| row.location = Some("Room 2".into()));
     let (store, server) = (Store::new(), Server::with(&[series(&[]), theirs]));
-    let bare = cal_core::occurrence_of(&series(&[]), SLOT.parse().unwrap());
+    let bare = crate::reminders::date_of(&series(&[]), SLOT.parse().unwrap());
     let edit = retitled(&bare, "Sync");
     let saved = save(&server, &store.cache, ACC, edit, [series(&[]), bare]).await;
     assert_eq!(saved.unwrap().location.as_deref(), Some("Room 2"));
@@ -599,17 +599,14 @@ async fn an_occurrence_in_a_skipped_hour_can_be_changed() {
         start: at("2026-08-30T04:30:00Z"),
         end: at("2026-08-30T05:30:00Z"),
         tzid: Some("America/Santiago".into()),
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=DAILY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=DAILY".into(), Vec::new())),
         ..opened()
     };
     let slot = at("2026-09-06T04:30:00Z");
     assert!(occurrence_at(&nightly, slot).is_some());
     let edit = Event {
         etag: nightly.etag.clone(),
-        ..retitled(&cal_core::occurrence_of(&nightly, slot), "Sync")
+        ..retitled(&crate::reminders::date_of(&nightly, slot), "Sync")
     };
     let store = Store::new();
     store.account_row(ACC, "server");
@@ -631,10 +628,7 @@ async fn an_occurrence_in_a_skipped_hour_can_be_changed() {
     assert_eq!(saved.unwrap().title, "Sync");
 
     let skipped = Event {
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=DAILY".into(),
-            exceptions: vec![slot],
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=DAILY".into(), vec![slot])),
         ..nightly.clone()
     };
     let (store, server) = (Store::new(), Server::with(&[skipped]));

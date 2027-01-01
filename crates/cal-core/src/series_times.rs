@@ -87,6 +87,39 @@ impl SeriesClock<'_> {
         moved_on(zone, at, days, time)
     }
 
+    /// Where the date at `slot` of a series that starts at `start` stands once that starts at
+    /// `next`, on the clock `to`: as far from the start as before, on both clocks. One whose
+    /// time the clock skipped that day counts as if it had not.
+    pub fn following(
+        &self,
+        start: DateTime<Utc>,
+        slot: DateTime<Utc>,
+        to: &SeriesClock<'_>,
+        next: DateTime<Utc>,
+    ) -> DateTime<Utc> {
+        let (was, now) = (self.zone(), to.zone());
+        let (first, shown) = (was.wall(start), was.wall(slot));
+        let meant = shown.date().and_time(first.time());
+        let is_it = was.to_utc(meant, WallPolicy::Rfc5545) == Some(slot);
+        let there = if is_it { meant } else { shown };
+        now.wall(next)
+            .checked_add_signed(there - first)
+            .and_then(|wall| now.to_utc(wall, WallPolicy::Rfc5545))
+            .unwrap_or(slot)
+    }
+
+    /// The times of the date at `slot` of a series whose first one has those of `first`. One of
+    /// days ends by the clock: a day has 23 or 25 hours where that changes.
+    pub fn times_at(&self, first: EventTimes, slot: DateTime<Utc>) -> EventTimes {
+        if !self.all_day {
+            return first.from(slot);
+        }
+        EventTimes {
+            start: slot,
+            end: self.following(first.start, first.end, self, slot),
+        }
+    }
+
     /// The `UNTIL` of `rrule`, moved as the start moved from `from` to `to`; `None` for a
     /// rule without an `UTC` one, or where moving it by whole days gives the same.
     ///

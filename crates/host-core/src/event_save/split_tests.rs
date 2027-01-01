@@ -11,10 +11,7 @@ fn weekly() -> Event {
     Event {
         etag: Some("7".into()),
         attendees: vec!["ada@example.org".into()],
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new())),
         ..event("ev-1", "cal-a")
     }
 }
@@ -81,10 +78,7 @@ async fn the_new_series_stands_before_the_old_one_ends() {
         };
         assert_eq!((tail.id.as_str(), &*tail.calendar_id), ("made", to));
         let ended = Event {
-            recurrence: Some(EventRecurrence {
-                rrule: ENDS.into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(EventRecurrence::new(ENDS.into(), Vec::new())),
             send_invitations: tells,
             keep_attendees: true,
             truncate_tail_overrides: true,

@@ -125,6 +125,7 @@ pub mod rrule_parts;
 pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
+pub mod rule_fields;
 #[cfg(feature = "zones")]
 pub mod save_question;
 pub mod signatures;
@@ -265,9 +266,11 @@ pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
     PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_COLOUR_STEP, SECTION_STEP, STATUS_STEP,
 };
+#[cfg(feature = "zones")]
+pub use event_anchor::occurrence_of;
 pub use event_anchor::{
-    all_day_slot_day, occurrence_of, override_id, plan_repairs, plan_repairs_with,
-    series_master_id, slot_spelled, split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
+    all_day_slot_day, override_id, plan_repairs, plan_repairs_with, series_master_id, slot_spelled,
+    split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{collapse_event_groups, CollapsedRow, FoldableEvent};
@@ -310,6 +313,7 @@ pub use reminder::{
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
+pub use rule_fields::RuleFields;
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
     read_zone, same_slot, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock,

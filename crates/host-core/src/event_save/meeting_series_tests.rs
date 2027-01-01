@@ -21,10 +21,7 @@ fn mondays() -> Event {
 }
 
 fn repeating(event: &Event, rrule: &str) -> Event {
-    let recurrence = EventRecurrence {
-        rrule: rrule.into(),
-        exceptions: Vec::new(),
-    };
+    let recurrence = EventRecurrence::new(rrule.into(), Vec::new());
     Event {
         recurrence: Some(recurrence),
         ..event.clone()

@@ -232,10 +232,23 @@ fn a_count_goes_on_counting_from_the_first() {
     }
 }
 
+/// The 25th of October has 25 hours in Berlin.
+#[test]
+fn the_rest_of_a_series_of_days_ends_at_midnight() {
+    let berlin = zone("Europe/Berlin");
+    let mut days = repeating("FREQ=DAILY", "2026-10-02 22:00").of_days();
+    days.end = at("2026-10-04 22:00");
+    let cut = "2026-10-24 22:00";
+    let split = plan_on(berlin, &days, cut, &[]);
+    let rest = SeriesFromCut::of(&days.read(), &split, at(cut), berlin);
+    assert_eq!(rest.start, at(cut));
+    assert_eq!(rest.end, at("2026-10-26 23:00"));
+}
+
 #[test]
 fn from_its_first_occurrence_a_series_is_itself() {
     let from = |master: &GivenRow, cut: &str| {
-        SeriesFromCut::of(&master.read(), &plan(master, cut, &[]), at(cut))
+        SeriesFromCut::of(&master.read(), &plan(master, cut, &[]), at(cut), Zone::UTC)
     };
     let master = mondays().without(&["2026-08-10 08:00"]);
     let whole = from(&master, "2026-08-03 08:00");

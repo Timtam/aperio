@@ -45,7 +45,7 @@ use crate::operations::{
     Meant, Operations, Replaces, Shown, Turn,
 };
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
-use crate::reminders::apply_default_reminder_policy;
+use crate::reminders::{apply_default_reminder_policy, date_of};
 use crate::rsvp;
 use crate::series_read::{of_series_named, rows_under, seen_otherwise, KeptSeries};
 use crate::write_notice::WriteNotice;
@@ -82,7 +82,7 @@ fn as_kept(event: Event) -> Event {
 /// shows an occurrence from its series, it hands in the copy of the series.
 fn as_named(copy: Event, id: &str) -> Event {
     match cal_core::split_override_id(id) {
-        Ok(Some((_, slot))) if copy.recurrence.is_some() => cal_core::occurrence_of(&copy, slot),
+        Ok(Some((_, slot))) if copy.recurrence.is_some() => date_of(&copy, slot),
         _ => copy,
     }
 }

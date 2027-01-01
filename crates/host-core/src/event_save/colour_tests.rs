@@ -67,10 +67,7 @@ impl Painted {
 }
 
 fn weekly() -> Option<EventRecurrence> {
-    Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY".into(),
-        exceptions: Vec::new(),
-    })
+    Some(EventRecurrence::new("FREQ=WEEKLY".into(), Vec::new()))
 }
 
 fn worn(id: &str, label: Option<&ColorLabelId>) -> Event {

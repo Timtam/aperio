@@ -93,7 +93,7 @@ fn moved(
     shown: &str,
     (day, minute): (&str, Option<u32>),
 ) -> (String, String, Vec<String>, String) {
-    let shown = crate::occurrence_of(series, at(shown));
+    let shown = crate::occurrence_of(series, at(shown), zone(BERLIN));
     let place = place(day, minute);
     let (there, landed) = place
         .moved_series(series, &shown, false, zone(BERLIN))

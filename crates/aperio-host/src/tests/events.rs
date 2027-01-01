@@ -459,7 +459,7 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
 }
 
 /// A label called `name`, and the colour `hex` for an event as its row gives it.
-fn label(host: &Opened, name: &str, hex: &str) -> String {
+pub(super) fn label(host: &Opened, name: &str, hex: &str) -> String {
     let label = json!({ "name": name, "hex": hex });
     id_of(&host.ask("create_color_label", label).unwrap()["label"])
 }

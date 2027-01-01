@@ -644,7 +644,7 @@ impl EventMoves<'_> {
             write: Write::Rest(Box::new(split)),
             in_steps: edit.in_steps(&rest, &brought),
             sent: rest,
-            stood: Some(cut.stored()),
+            stood: Some(cut.stored(edit.editing.device)),
             brought,
             is_rest: true,
         })

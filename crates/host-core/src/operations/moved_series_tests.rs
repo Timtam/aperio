@@ -14,10 +14,10 @@ fn daily(id: &str, calendar: &str, skipped: &[u32]) -> Event {
     Event {
         start: at(3),
         end: at(3) + Duration::hours(1),
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=DAILY;COUNT=20".into(),
-            exceptions: skipped.iter().map(|day| at(*day)).collect(),
-        }),
+        recurrence: Some(EventRecurrence::new(
+            "FREQ=DAILY;COUNT=20".into(),
+            skipped.iter().map(|day| at(*day)).collect(),
+        )),
         ..event(id, calendar)
     }
 }
@@ -495,10 +495,7 @@ fn whole_days_are_compared_as_days() {
         end: day(4),
         all_day: true,
         tzid: None,
-        recurrence: Some(EventRecurrence {
-            rrule: "FREQ=DAILY;COUNT=20".into(),
-            exceptions: skipped,
-        }),
+        recurrence: Some(EventRecurrence::new("FREQ=DAILY;COUNT=20".into(), skipped)),
         ..event("ev-1", "cal-a")
     };
     let mut it = Moved::of(series(Vec::new()), Vec::new());

@@ -23,6 +23,7 @@ impl GivenRow {
             end: self.end,
             cancelled: self.cancelled,
             series: self.series.as_ref().map(GivenSeries::read),
+            dates_are_rows: false,
         }
     }
 }

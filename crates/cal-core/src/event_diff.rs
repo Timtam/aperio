@@ -356,6 +356,7 @@ pub fn is_as_seen(now: &Event, seen: &Event) -> bool {
 /// `now` is no change ([`changed_since`]).
 pub(crate) fn no_other_repeat(now: &Event, seen: &Event) -> bool {
     match (&now.recurrence, &seen.recurrence) {
+        (Some(now), Some(seen)) if names_no_deletions(now, seen) => now.rrule == seen.rrule,
         (Some(now), Some(seen)) => {
             let known = |slot| seen.exceptions.contains(slot);
             now.rrule == seen.rrule && now.exceptions.iter().all(known)
@@ -550,9 +551,16 @@ pub(crate) mod keep_fields_wire {
     }
 }
 
+/// Whether one of them is a series whose dates are rows: what was deleted of it is not among
+/// its exceptions.
+fn names_no_deletions(a: &EventRecurrence, b: &EventRecurrence) -> bool {
+    a.dates_are_rows || b.dates_are_rows
+}
+
 fn same_recurrence(a: Option<&EventRecurrence>, b: Option<&EventRecurrence>) -> bool {
     match (a, b) {
         (None, None) => true,
+        (Some(a), Some(b)) if names_no_deletions(a, b) => a.rrule == b.rrule,
         (Some(a), Some(b)) => {
             let mut ea = a.exceptions.clone();
             let mut eb = b.exceptions.clone();
@@ -619,10 +627,10 @@ mod tests {
             start: at,
             end: at + chrono::Duration::minutes(30),
             all_day: false,
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: vec![at + chrono::Duration::weeks(1)],
-            }),
+            recurrence: Some(EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                vec![at + chrono::Duration::weeks(1)],
+            )),
             tzid: Some("Europe/Berlin".into()),
             end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
@@ -688,6 +696,25 @@ mod tests {
         };
         let (sent, read) = (with("Agenda\n\nLink"), with("Agenda\r\n\r\nLink"));
         assert_eq!(changed_fields(&sent, &read), []);
+    }
+
+    /// Its head does not say which of its dates were deleted, and the provider's answer to a
+    /// write does: the two repeat alike.
+    #[test]
+    fn a_head_whose_dates_are_rows_says_nothing_of_deleted_ones() {
+        let read = event();
+        let mut head = read.clone();
+        let repeat = head.recurrence.as_mut().unwrap();
+        repeat.exceptions.clear();
+        assert_eq!(changed_fields(&read, &head), [EventField::Recurrence]);
+        head.recurrence.as_mut().unwrap().dates_are_rows = true;
+        for (one, other) in [(&read, &head), (&head, &read)] {
+            assert_eq!(changed_fields(one, other), []);
+            assert!(no_other_repeat(one, other));
+        }
+        head.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY".into();
+        assert_eq!(changed_fields(&read, &head), [EventField::Recurrence]);
+        assert!(!no_other_repeat(&read, &head));
     }
 
     #[test]
@@ -1485,10 +1512,10 @@ mod tests {
         let opened = read_as("1");
         let cut = Event {
             truncate_tail_overrides: true,
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY;UNTIL=20270101T000000Z".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(EventRecurrence::new(
+                "FREQ=WEEKLY;UNTIL=20270101T000000Z".into(),
+                Vec::new(),
+            )),
             ..opened.clone()
         };
         let same = Event {

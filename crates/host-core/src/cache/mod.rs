@@ -246,8 +246,7 @@ use own_identity::LastLookup;
 pub use own_identity::{own_address, own_person, Lookup};
 pub(crate) use own_saves::{same_event, OwnCopy};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
-pub(crate) use series::kept_series_rows;
-pub(crate) use series::prefix_end;
+pub(crate) use series::{dates_are_rows, kept_series_rows, prefix_end};
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub(crate) use swr::{changes_since, read_key, reread_contacts, reread_tasks};
 pub use swr::{
@@ -1457,14 +1456,23 @@ impl CacheStore {
             if self.refresh_generation(account, SyncScope::Events, calendar) != generation {
                 return Ok(None);
             }
+            // A series reaches over months it has no date in: no read of such a month
+            // names it, and its dates in the others still need it.
+            let kept = heads_of_others(tx, (account, calendar), (&rs, &re))?;
+            let kept: Vec<_> = kept
+                .iter()
+                .filter(|id| !incoming.contains_key(id.as_str()))
+                .collect();
+            let kept = serde_json::to_string(&kept).unwrap_or_default();
             // Compare against the rows the same half-open overlap query the
             // reader uses would return for `range`.
             let unchanged = rows_match(
                 tx,
                 "SELECT id, payload FROM cache_events
                  WHERE account_id = ?1 AND calendar_id = ?2
-                   AND start_utc < ?3 AND end_utc > ?4",
-                params![account, calendar, re, rs],
+                   AND start_utc < ?3 AND end_utc > ?4
+                   AND id NOT IN (SELECT value FROM json_each(?5))",
+                params![account, calendar, re, rs, kept],
                 &incoming,
             )?;
             let force_rewrite = unchanged && !has_freshness(tx, account, "events", calendar)?;
@@ -1472,8 +1480,9 @@ impl CacheStore {
                 tx.execute(
                     "DELETE FROM cache_events
                      WHERE account_id = ?1 AND calendar_id = ?2
-                       AND start_utc < ?3 AND end_utc > ?4",
-                    params![account, calendar, re, rs],
+                       AND start_utc < ?3 AND end_utc > ?4
+                       AND id NOT IN (SELECT value FROM json_each(?5))",
+                    params![account, calendar, re, rs, kept],
                 )?;
                 for ev in events {
                     insert_event(tx, account, calendar, ev, &now)?;
@@ -3569,6 +3578,39 @@ fn listing_delta<'a>(old: &[String], incoming: impl Iterator<Item = &'a str>) ->
             .map(|s| s.to_string())
             .collect(),
     }
+}
+
+/// Of the series whose dates are rows of their own (`EventRecurrence::dates_are_rows`), those
+/// that have one outside the range from `first` to `last`.
+fn heads_of_others(
+    c: &Connection,
+    (account, calendar): (&str, &str),
+    (first, last): (&str, &str),
+) -> DbResult<Vec<String>> {
+    let mut heads = c.prepare_cached(
+        r#"SELECT id FROM cache_events
+            WHERE account_id = ?1 AND calendar_id = ?2
+              AND start_utc < ?4 AND end_utc > ?3
+              AND payload LIKE '%"dates_are_rows":true%'"#,
+    )?;
+    let heads = heads.query_map([account, calendar, first, last], |r| r.get(0))?;
+    let mut has_others = c.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM cache_events
+                        WHERE account_id = ?1 AND calendar_id = ?2
+                          AND id >= ?5 AND id < ?6
+                          AND NOT (start_utc < ?4 AND end_utc > ?3))",
+    )?;
+    let mut kept = Vec::new();
+    for head in heads {
+        let head: String = head?;
+        let from = format!("{head}{}", cal_core::OVERRIDE_ID_MARKER);
+        let until = prefix_end(&from);
+        let of_it = params![account, calendar, first, last, from, until];
+        if has_others.query_row(of_it, |r| r.get(0))? {
+            kept.push(head);
+        }
+    }
+    Ok(kept)
 }
 
 /// Whether a container's cached rows are exactly the incoming

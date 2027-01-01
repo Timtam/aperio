@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
 use cal_core::account_gate::held_answer;
-use cal_core::event_anchor::{occurrence_of, override_id, split_override_id};
+use cal_core::event_anchor::{override_id, split_override_id};
 use cal_core::event_change::keeps_occurrences;
 use cal_core::operation::is_own_name;
 use cal_core::series_cut::runs_alike;
@@ -1142,7 +1142,7 @@ fn book_name(
 /// series skips it.
 fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
     let skipped = &series.recurrence.as_ref()?.exceptions;
-    (!skipped.contains(&slot)).then(|| occurrence_of(series, slot))
+    (!skipped.contains(&slot)).then(|| crate::reminders::date_of(series, slot))
 }
 
 /// The account a container belongs to; one nobody named is the local store's.

@@ -15,7 +15,7 @@ use adapter_local::LocalAdapter;
 use cal_core::attendee::MailTo;
 use cal_core::booked_meeting::{BookedMeeting, MeetingField};
 use cal_core::operation::{Change, Next, OperationKind, OperationState, PendingMark, Subject};
-use cal_core::{occurrence_of, override_id, series_master_id, split_override_id};
+use cal_core::{override_id, series_master_id, split_override_id};
 use cal_core::{Event, WriteRefusal};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -373,7 +373,8 @@ impl Operations {
         let (account, id) = (&next.meeting.0, &next.meeting.1);
         let had = self.db.with_read_conn(|c| booked(c, account, id))?;
         let had = had.unwrap_or_default();
-        let left = wanted(id, &head, &self.dates_of(&head), &had.apart);
+        let (rows, elsewhere) = self.dates_of(&head);
+        let left = wanted(id, &head, &rows, &elsewhere, &had.apart);
         // While it takes place its service may take nothing.
         let begun = instant(now_ms()) - (head.end - head.start);
         if is_to_come(&left, begun) {
@@ -410,7 +411,7 @@ impl Operations {
         let Some(event) = self.at_hand(calendar, id)? else {
             return Ok(false);
         };
-        let is_all = event.recurrence.is_none() || is_read(&self.dates_of(&event));
+        let is_all = event.recurrence.is_none() || is_read(&self.rows_of(&event));
         let moves = self.keep_move(&event)?.is_some();
         self.db
             .with_immediate_tx(|tx| seen(tx, id, &event, is_all))?;
@@ -463,16 +464,16 @@ impl Operations {
         Ok(moves)
     }
 
-    /// [`Self::rows_of`] as the meeting of the series is to have them: a date with a meeting of
-    /// its own is none of that.
-    fn dates_of(&self, event: &Event) -> SeriesRows {
+    /// [`Self::rows_of`], and the dates that have a meeting of their own: none of them is one
+    /// of the meeting of the series.
+    fn dates_of(&self, event: &Event) -> (SeriesRows, Vec<DateTime<Utc>>) {
         if event.recurrence.is_none() {
-            return SeriesRows {
+            let none = SeriesRows {
                 rows: Vec::new(),
                 reach: SeriesReach::Complete,
             };
+            return (none, Vec::new());
         }
-        let mut found = self.rows_of(event);
         let place = (event.calendar_id.as_str(), event.id.as_str());
         let bound = self
             .db
@@ -483,20 +484,10 @@ impl Operations {
         });
         let meeting = |bound: &EventMeeting| (bound.account_id.clone(), bound.meeting_id.clone());
         let own = own.as_ref().map(meeting);
-        for date in dates.iter().filter(|date| own != Some(meeting(date))) {
-            let Ok(Some((_, slot))) = split_override_id(&date.event_id) else {
-                continue;
-            };
-            let is_it = |row: &&mut Event| names_the_same(&row.id, &date.event_id, event.all_day);
-            match found.rows.iter_mut().find(is_it) {
-                Some(row) => row.cancelled = true,
-                None => found.rows.push(Event {
-                    cancelled: true,
-                    ..occurrence_of(event, slot)
-                }),
-            }
-        }
-        found
+        let elsewhere = dates.iter().filter(|date| own != Some(meeting(date)));
+        let slots = elsewhere.filter_map(|date| split_override_id(&date.event_id).ok().flatten());
+        let slots = slots.map(|(_, slot)| slot).collect();
+        (self.rows_of(event), slots)
     }
 
     /// The dates of the series `event` that are different, as far as they are known.
@@ -655,7 +646,7 @@ impl Operations {
         }
         let place = (event.calendar_id.as_str(), event.id.as_str());
         self.stays_out(event)?;
-        let rows = self.dates_of(event);
+        let (rows, elsewhere) = self.dates_of(event);
         let is_unread = !is_read(&rows);
         if is_unread {
             self.db.with_immediate_tx(|tx| dates_come(tx, place))?;
@@ -677,7 +668,7 @@ impl Operations {
             let mut left = journal::of_item::<Change<BookedMeeting>>(tx, &account, &list, &key)?;
             left.retain(|op| op.state != OperationState::Landed && !op.is_deletion());
             let has = laid(&meeting, &left.iter().collect::<Vec<_>>());
-            let mut wanted = wanted(&id, event, &rows, &has.apart);
+            let mut wanted = wanted(&id, event, &rows, &elsewhere, &has.apart);
             if next_of(tx, (&account, &id))?.is_some() {
                 wanted = until_it_passes(wanted, &has);
             }

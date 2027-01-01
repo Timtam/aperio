@@ -22,7 +22,7 @@ use cal_core::{same_slot, CalendarFeature, Error, Event, ItemRef};
 
 use crate::cache::{same_event, CacheStore, OwnCopy};
 use crate::event_write::tell_what_changed;
-use crate::reminders::occurrence_at;
+use crate::reminders::{date_of, occurrence_at};
 
 /// How often a write goes out: each time but the first because somebody changed
 /// the event between the read and the write.
@@ -184,7 +184,7 @@ async fn first_change(
     // The version of the series it was shown from. One shown by itself names none.
     let of = shown.as_ref().filter(|_| own.is_none());
     let of = of.and_then(|series| series.etag.clone());
-    let from_series = |series: &Event| cal_core::occurrence_of(series, slot);
+    let from_series = |series: &Event| date_of(series, slot);
     let Some(as_shown) = own.or_else(|| shown.as_ref().map(from_series)) else {
         return send(adapter, cache, account, event, Seen::default()).await;
     };
@@ -197,7 +197,7 @@ async fn first_change(
             // This app may have saved the whole series since it was shown.
             let own = cache.own_save_over(account, &calendar, series, of.as_deref());
             if let Some((_, OwnCopy { saved, others })) = own {
-                let left = cal_core::occurrence_of(&saved, slot);
+                let left = date_of(&saved, slot);
                 let by = ChangedBy::ThisApp { others: &others };
                 event = laid_over(&event, &seen, &left, by).ok_or_else(changed)?;
                 seen = left;

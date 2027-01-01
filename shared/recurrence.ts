@@ -21,8 +21,8 @@ export interface RecurringEventLike {
    *  can only be. */
   all_day?: boolean;
   /** Cancelled/tombstone flag. A cancelled RECURRENCE-ID override (its id carries
-   *  `::rid::`) is a pure deletion marker — `expandAll` uses it to suppress the
-   *  master's occurrence and then drops it, so a deleted occurrence vanishes. */
+   *  `::rid::`) is a pure deletion marker: the core's `expansion` suppresses the
+   *  master's occurrence with it and then drops it, so a deleted one vanishes. */
   cancelled?: boolean;
   recurrence: {
     rrule: string;

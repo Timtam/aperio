@@ -19,13 +19,13 @@
 //! local UPDATE) is a follow-up step that goes through a new
 //! `rename_calendar` trait method.
 
-use cal_core::slot_spelled;
+use cal_core::{series_master_id, slot_spelled};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::cache::native_id;
+use crate::cache::{dates_are_rows, native_id};
 use crate::db::SharedConn;
 
 /// Which container namespace an override belongs to. Calendars and
@@ -745,6 +745,10 @@ pub fn heal_event_color_anchors(
 /// events on color-capable calendars carry their own binding and have no
 /// override row, so they're left untouched.
 ///
+/// A date of a series whose dates are rows all of them
+/// (`cal_core::EventRecurrence::dates_are_rows`) has that of its series unless it has one of
+/// its own.
+///
 /// An event that already carries a **native** color (`color_hex` set by a
 /// color-capable provider) is the single source of truth for that calendar —
 /// the override is skipped so a leftover Stage-1 row (from when the calendar
@@ -762,12 +766,29 @@ pub fn apply_color_to_events(repo: &OverridesRepo<'_>, events: &mut [cal_core::E
             return;
         }
     };
+    let mut have_rows = std::collections::HashMap::new();
     for event in events {
         // Native color wins: never let a host-local override shadow it.
         if event.color_hex.is_some() {
             continue;
         }
-        if let Some(label) = map.get(slot_spelled(&event.id).as_ref()) {
+        let own = map.get(slot_spelled(&event.id).as_ref());
+        let label = own.or_else(|| {
+            let series = series_master_id(&event.id);
+            let label = map.get(series).filter(|_| series != event.id)?;
+            let place = (event.calendar_id.clone(), series.to_owned());
+            let is_of_rows = have_rows
+                .entry(place)
+                .or_insert_with_key(|(calendar, series)| {
+                    let conn = repo.db.lock().expect("db mutex poisoned");
+                    dates_are_rows(&conn, calendar, series).unwrap_or_else(|err| {
+                        tracing::warn!(%err, "a series could not be read for its colour");
+                        false
+                    })
+                });
+            is_of_rows.then_some(label)
+        });
+        if let Some(label) = label {
             event.color_label = Some(cal_core::ColorLabelId(label.clone()));
         }
     }

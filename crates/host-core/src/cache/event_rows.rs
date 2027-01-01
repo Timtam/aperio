@@ -13,7 +13,7 @@ use cal_core::{same_slot, DateRange, Event};
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection};
 
-use super::series::prefix_end;
+use super::series::{carried, prefix_end};
 use super::{
     insert_event, native_id, now_ts, range_end_utc, rows_to_structs, ts, CacheStore, SyncScope,
 };
@@ -217,6 +217,18 @@ pub(crate) fn put_event(
     let key = event_key(&event.id);
     let rows = group(c, account, calendar, &event.id)?;
     let by_day = is_of_days(&rows);
+    let was = rows.iter().find(|row| row.dates_are_rows());
+    if let Some(was) = was.filter(|_| event.dates_are_rows()).cloned() {
+        // Its dates follow it here at once.
+        for row in &rows {
+            delete(c, account, calendar, &row.id)?;
+        }
+        let (_, dates): (Vec<_>, Vec<_>) = rows.into_iter().partition(Event::dates_are_rows);
+        for date in carried(dates, &was, &event) {
+            insert_event(c, account, calendar, &date, &now)?;
+        }
+        return insert_event(c, account, calendar, &event, &now);
+    }
     for row in rows {
         if names_the_same(&row.id, &event.id, by_day) {
             delete(c, account, calendar, &row.id)?;

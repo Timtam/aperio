@@ -455,10 +455,10 @@ fn day(day: u32) -> DateRange {
 
 /// Every week, but for `exceptions`.
 fn weekly(exceptions: &[&str]) -> Option<EventRecurrence> {
-    Some(EventRecurrence {
-        rrule: "FREQ=WEEKLY".into(),
-        exceptions: exceptions.iter().map(|time| at(time)).collect(),
-    })
+    Some(EventRecurrence::new(
+        "FREQ=WEEKLY".into(),
+        exceptions.iter().map(|time| at(time)).collect(),
+    ))
 }
 
 struct Fixture {

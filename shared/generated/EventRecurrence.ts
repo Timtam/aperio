@@ -10,4 +10,10 @@ export type EventRecurrence = { rrule: string,
 /**
  * Exception dates that should be skipped.
  */
-exceptions: Array<string>, };
+exceptions: Array<string>, 
+/**
+ * Its dates are rows of their own, `{series}::rid::{slot}`, each of them and not only the
+ * changed ones: a calendar of the device lays its series out itself. The rule is there to
+ * be told and changed, and nothing is shown by it.
+ */
+dates_are_rows?: boolean, };

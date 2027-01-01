@@ -15,13 +15,19 @@
 //! it trusts rows that may be missing. What a window vouches for is where a row
 //! stands NOW, not the slot it names: see [`SeriesReach::Window`].
 
-use cal_core::operation::is_own_name;
-use cal_core::{Event, OVERRIDE_ID_MARKER};
+use cal_core::operation::{changed, is_own_name};
+use cal_core::{
+    occurrences_between, override_id, same_slot, series_end_on_clock, split_override_id, DateRange,
+    Event, EventRecurrence, Series, OVERRIDE_ID_MARKER,
+};
+use chrono::{DateTime, Utc};
 
+use super::event_rows::event_row;
 use super::{unbounded_window, CacheStore, SyncScope};
 use crate::birthdays::is_birthday_calendar_id;
 use crate::operations::links::event_by_now;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::reminders::{date_of, device_clock, occurrence_at};
 use crate::series_read::of_series_named;
 
 /// How far a calendar's cached rows reach: where a series' rows can be missing
@@ -195,9 +201,112 @@ pub(crate) fn kept_series_rows(
         .map_err(|err| cal_core::Error::internal(err.to_string()))
 }
 
+/// The series `head`, whose dates are rows all of them, laid out by its rule.
+fn by_its_rule(head: &Event) -> Event {
+    let repeat = head.recurrence.clone();
+    Event {
+        recurrence: repeat.map(|it| EventRecurrence::new(it.rrule, it.exceptions)),
+        ..head.clone()
+    }
+}
+
+/// Of `rows`, the dates of the series `head` that are rows all of them, those that were changed
+/// on their own, and with them those the rule makes in the `window` that was read and that are
+/// not there: they were deleted.
+fn different_dates(head: &Event, mut rows: Vec<Event>, window: Option<DateRange>) -> Vec<Event> {
+    let by_rule = by_its_rule(head);
+    let slot = |row: &Event| {
+        split_override_id(&row.id)
+            .ok()
+            .flatten()
+            .map(|(_, slot)| slot)
+    };
+    let made = window.zip(Series::of(&by_rule)).and_then(|(read, series)| {
+        let all = occurrences_between(&series, device_clock(), read.start, read.end)?;
+        Some(
+            all.into_iter()
+                .filter(move |at| (read.start..read.end).contains(at)),
+        )
+    });
+    let there: Vec<_> = rows.iter().filter_map(slot).collect();
+    let is_there =
+        |at: &DateTime<Utc>| there.iter().any(|slot| same_slot(*slot, *at, head.all_day));
+    let gone = made.into_iter().flatten().filter(|at| !is_there(at));
+    let gone: Vec<_> = gone
+        .map(|at| Event {
+            cancelled: true,
+            ..date_of(&by_rule, at)
+        })
+        .collect();
+    rows.retain(|row| {
+        let as_by_rule = slot(row).and_then(|slot| occurrence_at(&by_rule, slot));
+        as_by_rule.is_none_or(|as_by_rule| !changed(row, &as_by_rule).is_empty())
+    });
+    rows.extend(gone);
+    rows
+}
+
+/// Where the dates of the series `was` stand once it is saved as `now`, both with dates that
+/// are rows all of them.
+pub(crate) fn carried(rows: Vec<Event>, was: &Event, now: &Event) -> Vec<Event> {
+    let repeats = |event: &Event| event.recurrence.as_ref().map(|it| it.rrule.clone());
+    let stays_put = (was.start, was.all_day, &was.tzid, repeats(was))
+        == (now.start, now.all_day, &now.tzid, repeats(now));
+    let by_rule = by_its_rule(now);
+    let clock_of = |event| Series::of(event).map(|series| series.clock(device_clock()));
+    let clocks = clock_of(was).zip(clock_of(now));
+    // The phone may have dates before the first it names, each changed on its own.
+    let ends_before = |at: DateTime<Utc>| {
+        let rrule = repeats(now)?;
+        let (device, tzid) = (device_clock(), now.tzid.as_deref());
+        let end = series_end_on_clock(&rrule, now.start, now.all_day, tzid, Some(device.name()))?;
+        Some(end.end_day < clock_of(now)?.day(at).to_string())
+    };
+    let ends_before = |at| ends_before(at).unwrap_or(false);
+    let (mut own, mut dates) = (Vec::new(), Vec::new());
+    for row in rows {
+        let Some((_, slot)) = split_override_id(&row.id).ok().flatten() else {
+            continue;
+        };
+        let was_changed = !changed(&row, &date_of(was, slot)).is_empty();
+        let is_earlier = slot < was.start && !ends_before(slot);
+        // Of another the rule does not make the platform alone knows why it is there.
+        if was_changed && (stays_put || is_earlier || occurrence_at(&by_rule, slot).is_some()) {
+            let id = override_id(&now.id, slot);
+            own.push(Event { id, ..row });
+        }
+        // The one the rule has there goes on with it, whether it was changed or not.
+        if stays_put || (slot == was.start && !ends_before(now.start)) {
+            let there = if stays_put { slot } else { now.start };
+            dates.push(date_of(now, there));
+        } else if let Some((from, to)) = &clocks {
+            let there = from.following(was.start, slot, to, now.start);
+            dates.extend(occurrence_at(&by_rule, there));
+        }
+    }
+    // One that was changed takes the place of the one the rule has there.
+    dates.extend(own);
+    dates
+}
+
+/// Whether the dates of the series `series_id` are rows of their own, all of them
+/// ([`EventRecurrence::dates_are_rows`]).
+pub(crate) fn dates_are_rows(
+    c: &rusqlite::Connection,
+    calendar: &str,
+    series_id: &str,
+) -> crate::db::DbResult<bool> {
+    let sql = r#"SELECT EXISTS(SELECT 1 FROM cache_events
+                  WHERE calendar_id = ?1 AND id = ?2
+                    AND payload LIKE '%"dates_are_rows":true%')"#;
+    Ok(c.query_row(sql, [calendar, series_id], |r| r.get(0))?)
+}
+
 impl CacheStore {
     /// The cached rows of one series besides its master, whatever their dates
     /// and cancelled ones included, with the reach of the calendar's cache.
+    /// Of a series whose dates are rows all of them, those alone that were changed or
+    /// deleted.
     /// Both are read in one transaction: a refresh that lands between them
     /// would pair its rows with the window before it, or the other way round.
     pub(crate) fn read_series_rows(
@@ -223,6 +332,14 @@ impl CacheStore {
                         r.get::<_, String>(0)
                     })?;
                 super::rows_to_structs(rows, "cache_events")?
+            };
+            let head = event_row(&tx, account, calendar, series_id, Ok)?;
+            let rows = match head.filter(Event::dates_are_rows) {
+                Some(head) => {
+                    let read = window.map(|(start, end)| DateRange { start, end });
+                    different_dates(&head, rows, read)
+                }
+                None => rows,
             };
             Ok(SeriesRows {
                 rows,
@@ -570,10 +687,10 @@ mod tests {
         registry.note_calendar_route(CAL, ACC);
         let cache = setup();
         let series = |id: &str| Event {
-            recurrence: Some(cal_core::EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(cal_core::EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                Vec::new(),
+            )),
             ..row(id, 2026, false)
         };
         cache
@@ -659,10 +776,10 @@ mod tests {
 
     fn weekly(id: &str) -> Event {
         Event {
-            recurrence: Some(cal_core::EventRecurrence {
-                rrule: "FREQ=WEEKLY".into(),
-                exceptions: Vec::new(),
-            }),
+            recurrence: Some(cal_core::EventRecurrence::new(
+                "FREQ=WEEKLY".into(),
+                Vec::new(),
+            )),
             ..row(id, 2026, false)
         }
     }

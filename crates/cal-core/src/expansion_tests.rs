@@ -105,6 +105,7 @@ fn an_occurrence_is_as_long_as_its_series() {
             end: at("2026-03-23T09:30:00Z"),
             cancelled: false,
             series,
+            dates_are_rows: false,
         }
     };
     let rows = [row("FREQ=WEEKLY;COUNT=2"), row("FREQ=SOMETIMES")];
@@ -322,4 +323,35 @@ fn a_slot_names_the_occurrence_of_its_day() {
         Some(at("2026-05-25T09:00:00Z"))
     );
     assert_eq!(named("2026-05-25T09:00:01Z"), None);
+}
+
+/// A calendar of the device lays its series out itself: what it lists is what there is.
+#[test]
+fn a_series_whose_dates_are_rows_shows_those_alone() {
+    let row = |id, day: u32| Row {
+        id,
+        start: at(&format!("2026-03-{day}T08:00:00Z")),
+        end: at(&format!("2026-03-{day}T09:00:00Z")),
+        cancelled: false,
+        series: None,
+        dates_are_rows: false,
+    };
+    let head = Row {
+        series: Some(series("2026-03-16T08:00:00Z", "FREQ=WEEKLY")),
+        dates_are_rows: true,
+        ..row("s", 16)
+    };
+    let second = "s::rid::2026-03-23T08:00:00Z";
+    let rows = [
+        head,
+        row("s::rid::2026-03-16T08:00:00Z", 16),
+        row(second, 24),
+    ];
+    let (from, to) = (at("2026-03-01T00:00:00Z"), at("2026-04-30T00:00:00Z"));
+    let shown = expand(&rows, Zone::UTC, from, to);
+    let listed: Vec<_> = shown
+        .iter()
+        .map(|it| (it.row, it.occurrence.is_none()))
+        .collect();
+    assert_eq!(listed, [(1, true), (2, true)]);
 }

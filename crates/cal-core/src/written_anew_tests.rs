@@ -213,10 +213,10 @@ fn written_one_by_one_those_that_are_over_or_have_no_place_stay_behind() {
     assert_eq!(anew.loss, lost(0, 1));
 
     let whole = Event {
-        recurrence: Some(crate::EventRecurrence {
-            rrule: "FREQ=WEEKLY".into(),
-            exceptions: Vec::new(),
-        }),
+        recurrence: Some(crate::EventRecurrence::new(
+            "FREQ=WEEKLY".into(),
+            Vec::new(),
+        )),
         ..series
     };
     assert!(!written(Way::Copy, (&whole, &[]), &in_steps()).in_steps);

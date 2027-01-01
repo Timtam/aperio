@@ -100,13 +100,12 @@ pub struct Calendar {
     /// before this flag (decision 79b).
     ///
     /// CalDAV sets it (RFC 5545 §3.8.4.4 `RECURRENCE-ID` in the series' own
-    /// resource, with and without RFC 6638 scheduling), as does Google
-    /// (`events/{master}/instances`). Exchange keeps changed occurrences
-    /// (`ModifiedOccurrences`) but carves out, as it writes no exception
-    /// itself; Microsoft Graph could hold one but Aperio has no id for it,
+    /// resource, with and without RFC 6638 scheduling), as do Google
+    /// (`events/{master}/instances`) and the calendars of a phone. Exchange
+    /// keeps changed occurrences (`ModifiedOccurrences`) but carves out, as it
+    /// writes no exception itself; Microsoft Graph could hold one but Aperio has no id for it,
     /// the local store has no exception row at all (decision 91), and an iCal
-    /// feed, a device calendar and a synthesised calendar have nothing to
-    /// write to.
+    /// feed and a synthesised calendar have nothing to write to.
     /// `#[serde(default)]` keeps older payloads and stored listings
     /// deserialising as `false`, which is the carve-out — the direction of
     /// failure is yesterday's behaviour, never a write the adapter cannot
@@ -810,6 +809,12 @@ impl Event {
         self.recurrence.as_ref().and(self.tzid.as_deref())
     }
 
+    /// [`EventRecurrence::dates_are_rows`].
+    pub fn dates_are_rows(&self) -> bool {
+        let repeat = self.recurrence.as_ref();
+        repeat.is_some_and(|repeat| repeat.dates_are_rows)
+    }
+
     /// The event as a read carries it: every transient signal of a write
     /// (`send_invitations`, `keep_fields`, …) and every result of one
     /// (`deletions_not_restored`, `deletions_left`, `original_left_in`,
@@ -857,6 +862,22 @@ pub struct EventRecurrence {
     pub rrule: String,
     /// Exception dates that should be skipped.
     pub exceptions: Vec<DateTime<Utc>>,
+    /// Its dates are rows of their own, `{series}::rid::{slot}`, each of them and not only the
+    /// changed ones: a calendar of the device lays its series out itself. The rule is there to
+    /// be told and changed, and nothing is shown by it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub dates_are_rows: bool,
+}
+
+impl EventRecurrence {
+    pub fn new(rrule: String, exceptions: Vec<DateTime<Utc>>) -> Self {
+        Self {
+            rrule,
+            exceptions,
+            dates_are_rows: false,
+        }
+    }
 }
 
 /// When somebody is busy, as their provider says it.

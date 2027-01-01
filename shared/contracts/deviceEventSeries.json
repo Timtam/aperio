@@ -1,0 +1,217 @@
+{
+  "what": "The wire contract for the series of a device's calendars: what the native bridges say of a series and its dates, and how a write names them (IosDeviceEventStore.swift, AndroidDeviceCalendar.kt). Rust's test reads the samples and checks that the writes it makes have no key that is not named here; the phone's scripts/check-ffi-bridges.mjs holds the keys each bridge writes and reads to the keys named here, both ways.",
+  "why": "Nothing compiles Swift outside the iOS release workflow and the phone's own check, and serde ignores a key it does not know: a misspelled key would read a date of a series as an event of its own, or write a series without its rule.",
+  "writtenBy": [
+    "aperio-cal/mobile: modules/cal-ffi/ios/IosDeviceEventStore.swift",
+    "aperio-cal/mobile: modules/cal-ffi/android/src/main/java/expo/modules/calffi/AndroidDeviceCalendar.kt"
+  ],
+  "readBy": ["crates/adapter-device-calendar/src/series.rs"],
+  "keys": {
+    "date": {
+      "what": "Of a date of a series, beside the keys of an event: its series as the platform names it, and the time the rule gives it, spelled as its start is where nobody moved it. `detached` where it was changed on its own; asked for in the answer about one series.",
+      "both": ["series", "slot", "detached"]
+    },
+    "series": {
+      "what": "A series is an event with `repeats`. Its id is the one its dates name, and its times are those of its first date by the rule. A listing has it once beside its dates.",
+      "both": ["repeats"],
+      "android": ["rrule", "rdate", "exrule"],
+      "ios": ["rules"],
+      "androidNote": "The columns of these names, as they are."
+    },
+    "rule": {
+      "what": "One of EventKit's rules, and what a write hands EventKit for one. `weekdays` as an RRULE names them (`MO`, `2MO`, `-1FR`), `frequency` as RecurrenceFrequency is spelled. `until` is the last day (`YYYY-MM-DD`) of a series of days, otherwise an instant.",
+      "ios": [
+        "frequency",
+        "interval",
+        "months",
+        "weeks",
+        "year_days",
+        "month_days",
+        "weekdays",
+        "positions",
+        "week_start",
+        "count",
+        "until"
+      ]
+    },
+    "whole": {
+      "what": "The answer of getSeries. EventKit does not say which dates were deleted: it lists every date up to `listed_until`. Android lists those alone that were changed, and names the deleted ones.",
+      "both": ["series", "dates"],
+      "android": ["deleted", "exdate"],
+      "ios": ["listed_until"]
+    },
+    "reference": {
+      "what": "What a write or a deletion is of: `id` an event, `series` with `slot` one date, `series` alone all of it. A deletion with `following` takes the date at `slot` and all behind it, and leaves those changed before: EventKit keeps no series whose rule has no date.",
+      "both": ["id", "series", "slot"],
+      "ios": ["following"]
+    },
+    "write": {
+      "what": "Beside the keys of an event, of which `start`, `end` and `all_day` are absent where a series keeps its times. `repeat` is absent where the rule stays; `change` is `clear`, `set`, or `end` where the rule stays and ends at another instant. Android takes `rrule` and `until`, EventKit `fields` and `until`; a `set` without `fields` it cannot hold and refuses. `dropped` are the slots whose rows go with the write: of changed dates, and on Android of deleted ones that stand elsewhere from now on.",
+      "both": ["repeat", "change", "until", "dropped"],
+      "android": ["rrule"],
+      "ios": ["fields"]
+    }
+  },
+  "samples": [
+    {
+      "name": "android-weekly",
+      "zone": "Europe/Berlin",
+      "listed": [
+        {
+          "id": "12",
+          "calendar_id": "3",
+          "title": "Standup",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T08:30:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin",
+          "repeats": { "rrule": "FREQ=WEEKLY;WKST=MO;UNTIL=20270201T080000Z;BYDAY=MO" }
+        },
+        {
+          "id": "12#1799654400",
+          "series": "12",
+          "slot": "2027-01-11T08:00:00Z",
+          "calendar_id": "3",
+          "title": "Standup",
+          "start": "2027-01-11T08:00:00Z",
+          "end": "2027-01-11T08:30:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin"
+        },
+        {
+          "id": "15#1800266400",
+          "series": "12",
+          "slot": "2027-01-18T08:00:00Z",
+          "calendar_id": "3",
+          "title": "Standup, later",
+          "start": "2027-01-18T10:00:00Z",
+          "end": "2027-01-18T10:30:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin"
+        }
+      ],
+      "rule": "FREQ=WEEKLY;WKST=MO;UNTIL=20270201T080000Z;BYDAY=MO",
+      "ids": [
+        "series:12",
+        "series:12::rid::2027-01-11T08:00:00Z",
+        "series:12::rid::2027-01-18T08:00:00Z"
+      ]
+    },
+    {
+      "name": "android-days",
+      "note": "Android keeps days in UTC. A bridge sends the midnights of its device, and the rule as it is.",
+      "zone": "America/New_York",
+      "listed": [
+        {
+          "id": "20",
+          "calendar_id": "3",
+          "title": "Holiday",
+          "start": "2027-01-04T05:00:00Z",
+          "end": "2027-01-05T05:00:00Z",
+          "all_day": true,
+          "tzid": "UTC",
+          "repeats": { "rrule": "FREQ=DAILY;UNTIL=20270106T000000Z", "rdate": null, "exrule": "" }
+        },
+        {
+          "id": "20#1799038800",
+          "series": "20",
+          "slot": "2027-01-04T05:00:00Z",
+          "calendar_id": "3",
+          "title": "Holiday",
+          "start": "2027-01-04T05:00:00Z",
+          "end": "2027-01-05T05:00:00Z",
+          "all_day": true,
+          "tzid": "UTC"
+        }
+      ],
+      "rule": "FREQ=DAILY;UNTIL=20270106",
+      "ids": ["series:20", "series:20::rid::2027-01-04T05:00:00Z"]
+    },
+    {
+      "name": "ios-second-monday",
+      "zone": "Europe/Berlin",
+      "listed": [
+        {
+          "id": "A1:B2",
+          "calendar_id": "cal",
+          "title": "Board",
+          "start": "2027-01-11T09:00:00Z",
+          "end": "2027-01-11T10:00:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin",
+          "repeats": {
+            "rules": [
+              {
+                "frequency": "monthly",
+                "interval": 1,
+                "weekdays": ["2MO"],
+                "until": "2027-06-30T21:59:59Z"
+              }
+            ]
+          }
+        },
+        {
+          "id": "A1:B2#1799658000",
+          "series": "A1:B2",
+          "slot": "2027-01-11T09:00:00Z",
+          "calendar_id": "cal",
+          "title": "Board",
+          "start": "2027-01-11T09:00:00Z",
+          "end": "2027-01-11T10:00:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin"
+        }
+      ],
+      "rule": "FREQ=MONTHLY;BYDAY=2MO;UNTIL=20270630T215959Z",
+      "ids": ["series:A1:B2", "series:A1:B2::rid::2027-01-11T09:00:00Z"]
+    },
+    {
+      "name": "ios-floating-days-at-a-time",
+      "note": "EventKit's timeZone is nil: the series repeats on the clock of the device.",
+      "zone": "Europe/Berlin",
+      "listed": [
+        {
+          "id": "C3",
+          "calendar_id": "cal",
+          "title": "Pills",
+          "start": "2027-01-04T07:00:00Z",
+          "end": "2027-01-04T07:05:00Z",
+          "all_day": false,
+          "repeats": { "rules": [{ "frequency": "daily", "interval": 2, "count": 9 }] }
+        }
+      ],
+      "rule": "FREQ=DAILY;INTERVAL=2;COUNT=9",
+      "tzid": "Europe/Berlin",
+      "ids": ["series:C3"]
+    },
+    {
+      "name": "android-more-than-a-rule",
+      "note": "Dates beside the rule (RDATE) are in no rule: its dates stand for themselves.",
+      "zone": "Europe/Berlin",
+      "listed": [
+        {
+          "id": "30",
+          "calendar_id": "3",
+          "title": "Course",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin",
+          "repeats": { "rrule": "FREQ=WEEKLY;COUNT=3", "rdate": "20270106T080000Z" }
+        },
+        {
+          "id": "30#1799222400",
+          "series": "30",
+          "slot": "2027-01-06T08:00:00Z",
+          "calendar_id": "3",
+          "title": "Course",
+          "start": "2027-01-06T08:00:00Z",
+          "end": "2027-01-06T09:00:00Z",
+          "all_day": false,
+          "tzid": "Europe/Berlin"
+        }
+      ],
+      "ids": ["30#1799222400"]
+    }
+  ]
+}

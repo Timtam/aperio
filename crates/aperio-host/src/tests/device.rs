@@ -53,6 +53,12 @@ impl DeviceCalendarProvider for AccessBridge {
     fn delete_reminder(&self, _: &str) -> cal_core::Result<()> {
         Err(unavailable())
     }
+    fn zone(&self) -> String {
+        "Europe/Berlin".into()
+    }
+    fn get_series(&self, _: &str, _: &str) -> cal_core::Result<String> {
+        Err(unavailable())
+    }
     fn access_status(&self) -> String {
         self.0.to_string()
     }
@@ -62,7 +68,7 @@ fn access_report(host: &Opened) -> OsAccessReport {
     host.ask_as("device_calendar_access", json!({})).unwrap()
 }
 
-fn with_device_account(host: &Opened) -> String {
+pub(super) fn with_device_account(host: &Opened) -> String {
     AccountsRepo::new(&host.db.shared())
         .create(
             host_core::builtin_adapters::device_calendar_kind().into(),
@@ -290,6 +296,12 @@ impl DeviceCalendarProvider for RowBridge {
         Err(unavailable())
     }
     fn delete_reminder(&self, _: &str) -> cal_core::Result<()> {
+        Err(unavailable())
+    }
+    fn zone(&self) -> String {
+        "Europe/Berlin".into()
+    }
+    fn get_series(&self, _: &str, _: &str) -> cal_core::Result<String> {
         Err(unavailable())
     }
     fn access_status(&self) -> String {

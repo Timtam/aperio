@@ -589,7 +589,7 @@ fn combine_recurrence(
                 None => Vec::new(),
                 Some(s) => decode_json(&s)?,
             };
-            Ok(Some(EventRecurrence { rrule, exceptions }))
+            Ok(Some(EventRecurrence::new(rrule, exceptions)))
         }
     }
 }
@@ -1188,10 +1188,10 @@ mod tests {
                     start,
                     end: start + Duration::hours(1),
                     all_day: false,
-                    recurrence: Some(EventRecurrence {
-                        rrule: "FREQ=MONTHLY;BYDAY=2SU".into(),
-                        exceptions: vec![],
-                    }),
+                    recurrence: Some(EventRecurrence::new(
+                        "FREQ=MONTHLY;BYDAY=2SU".into(),
+                        vec![],
+                    )),
                     tzid: Some("America/New_York".into()),
                     end_tzid: Some("America/New_York".into()),
                     color_label: None,
@@ -1240,10 +1240,7 @@ mod tests {
                 start: past,
                 end: past + Duration::hours(1),
                 all_day: false,
-                recurrence: Some(EventRecurrence {
-                    rrule: "FREQ=WEEKLY".into(),
-                    exceptions: vec![],
-                }),
+                recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), vec![])),
                 tzid: None,
                 end_tzid: None,
                 color_label: None,
@@ -1457,10 +1454,7 @@ mod tests {
                     start,
                     end: start + Duration::hours(1),
                     all_day: false,
-                    recurrence: Some(EventRecurrence {
-                        rrule: "FREQ=WEEKLY".into(),
-                        exceptions: vec![],
-                    }),
+                    recurrence: Some(EventRecurrence::new("FREQ=WEEKLY".into(), vec![])),
                     tzid: None,
                     end_tzid: None,
                     color_label: None,
