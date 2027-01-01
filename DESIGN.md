@@ -5137,6 +5137,25 @@ ankommende Zeilen werden weder zusammengeführt noch abgewiesen. Die Kontenauswa
 Handy führt bei vorhandenem Gerätekonto zu dessen Reparatur bzw. zur Zeile
 (Entscheidung 182).
 
+**Was ein Schreiben im Gerätekalender trifft** (2027-01-01). Die Plattformen
+geben Aperio jede Serie schon in Termine aufgelöst; jeder trägt die Id seiner
+Zeile und seinen Beginn (`<Id>#<Sekunden>`). Ändern und Löschen treffen genau
+diesen einen Termin: Das iPhone sucht ihn über seinen Beginn und schreibt mit
+`.thisEvent`, denn die Id allein nennt den ersten der Serie. Android legt eine
+Ausnahme an (`CONTENT_EXCEPTION_URI`), gelöscht wird mit `STATUS_CANCELED`; die
+Zeile einer Serie löscht Aperio nie. Android blendet den Termin der Serie nur
+über deren Sync-Id aus, also lehnt Aperio dort eine Serie ohne sie ab
+(`occurrence-not-writable`), statt ihn doppelt stehen zu lassen. Ganztägige
+Ränder gehen als Mitternacht des Geräts über die Brücke; Android speichert sie
+als Mitternacht in UTC, und die Umrechnung steht in seiner Brücke.
+
+**Erinnerungen des iPhones wiederholen sich wie ihre Aufgabe.** Der Adapter
+vergleicht mit der Regel, die Apple gerade hält, und schickt nur, was sich
+geändert hat: nichts, das neue Ende oder die ganze Regel. So bleibt eine Regel
+aus Apples App stehen, von der Aperio nur einen Teil liest („jeden zweiten
+Montag im Monat“). Was Apple nicht speichern kann, lehnt er vor dem Schreiben ab
+(`rule-not-storable`, ohne Datum `repeat-needs-day`).
+
 **`min_call_gap_ms`.** So viele Millisekunden liegen mindestens zwischen dem
 Beginn zweier Aufrufe für ein Konto, höchstens 5000; ohne das Feld keine. Der
 Kern kennt keine Grenzen einzelner Anbieter, also nennt sie der Adapter. Wer

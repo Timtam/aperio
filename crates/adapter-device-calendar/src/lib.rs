@@ -405,7 +405,8 @@ fn sent_name(zones: Option<&PlatformZones>, name: &str) -> String {
 /// One device event (an already-expanded occurrence within the queried window —
 /// EventKit's predicate fetch returns concrete occurrences, so the adapter
 /// treats each as standalone, `recurrence: None`). Each occurrence therefore
-/// reads its zones as a single does (decision F1 names this exception).
+/// reads its zones as a single does (decision F1 names this exception). The id
+/// names the occurrence, and a write reaches that one alone.
 #[derive(Debug, Clone, Deserialize)]
 struct DeviceEvent {
     id: String,
@@ -415,7 +416,7 @@ struct DeviceEvent {
     description: Option<String>,
     #[serde(default)]
     location: Option<String>,
-    /// RFC-3339 instants.
+    /// RFC-3339 instants; of an all-day event, midnights of this device.
     start: String,
     end: String,
     #[serde(default)]
@@ -475,8 +476,7 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         end_zone: d.end_zone,
         // Every device occurrence reads as a standalone single (F1, 3e) and
         // nothing here repeats (P1), so no zone of a changed occurrence is
-        // declared. Writing an occurrence hits the series on Android and the
-        // first occurrence on iOS (TODO).
+        // declared.
         occurrence_zone: false,
         // Nothing proves a device row's zone removed (A1, H3): an update that
         // sends none leaves the platform's.
