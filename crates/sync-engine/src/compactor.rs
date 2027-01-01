@@ -305,7 +305,7 @@ impl Compactor {
         // brand-new — no compaction needed yet.
         let meta = match round_meta {
             Some(m) => Some(m.clone()),
-            None => adapter.fetch_meta().await?,
+            None => Some(sync_core::dataset_meta(adapter).await?),
         };
         if let Some(meta) = &meta {
             // Only an existing REAL snapshot has a meaningful age. A
@@ -401,27 +401,26 @@ impl Compactor {
         // after this check, but the conservative `min_device_held` floor means
         // it could not have deleted any log in our window, so the worst case is
         // one redundant resume, not data loss.)
-        if let Some(existing) = adapter.fetch_meta().await? {
-            // A build the dataset locked out compacts nothing, by hand
-            // neither (review round 4 of #130).
-            sync_core::ensure_compatible(&existing, &self.app_version)?;
-            // The round's §19.7 gate, by hand too: a plaintext device would
-            // write its snapshot readable over the encrypted one (review
-            // round 5 of #130).
-            if existing.e2e_enabled && !self.store.e2e_enabled() {
-                return Err(sync_core::SyncError::EncryptionRequired);
-            }
-            // Flagged stale, it lacks what the GC deleted: its snapshot would
-            // replace the one its own resume must take (review round 8 of
-            // #130).
-            let flagged = existing
-                .device(&self.local_device_id)
-                .is_some_and(|record| record.stale);
-            if flagged || content_horizon < existing.gc_horizon_or_min() {
-                return Err(sync_core::SyncError::StaleDevice {
-                    snapshot_at: existing.snapshot_timestamp.to_rfc3339(),
-                });
-            }
+        let existing = sync_core::dataset_meta(adapter).await?;
+        // A build the dataset locked out compacts nothing, by hand
+        // neither (review round 4 of #130).
+        sync_core::ensure_compatible(&existing, &self.app_version)?;
+        // The round's §19.7 gate, by hand too: a plaintext device would
+        // write its snapshot readable over the encrypted one (review
+        // round 5 of #130).
+        if existing.e2e_enabled && !self.store.e2e_enabled() {
+            return Err(sync_core::SyncError::EncryptionRequired);
+        }
+        // Flagged stale, it lacks what the GC deleted: its snapshot would
+        // replace the one its own resume must take (review round 8 of
+        // #130).
+        let flagged = existing
+            .device(&self.local_device_id)
+            .is_some_and(|record| record.stale);
+        if flagged || content_horizon < existing.gc_horizon_or_min() {
+            return Err(sync_core::SyncError::StaleDevice {
+                snapshot_at: existing.snapshot_timestamp.to_rfc3339(),
+            });
         }
         // Whole-second because log filenames are second-granular.
         let now = Utc::now().with_nanosecond(0).unwrap_or_else(Utc::now);
@@ -517,10 +516,7 @@ impl Compactor {
         report.record_snapshot(snapshot_ts, outcome);
 
         // 2. Load + update meta.
-        let mut meta = adapter
-            .fetch_meta()
-            .await?
-            .unwrap_or_else(|| MetaJson::fresh(&self.app_version));
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         // §19.13: if this app writes a newer sync wire format than the dataset
         // currently records, the snapshot we just generated IS that migrated
         // artifact — bump schema_version and raise min_app_version so apps too
@@ -1052,7 +1048,7 @@ mod tests {
     impl FakeAdapter {
         fn new() -> Self {
             Self {
-                meta: Mutex::new(None),
+                meta: Mutex::new(Some(MetaJson::fresh("1.0.0-test"))),
                 snapshot: Mutex::new(None),
                 logs: Mutex::new(Vec::new()),
                 pushed: Mutex::new(Vec::new()),
@@ -1193,6 +1189,16 @@ mod tests {
             .metadata
             .snapshot_timestamp;
         assert_eq!(meta.snapshot_timestamp, snap_ts);
+    }
+
+    #[tokio::test]
+    async fn a_dataset_that_is_gone_is_not_compacted() {
+        let (_store, compactor) = build_compactor();
+        let adapter = FakeAdapter::new();
+        *adapter.meta.lock().unwrap() = None;
+        let refused = compactor.compact_now(&adapter).await.unwrap_err();
+        assert_eq!(refused.code(), "not_found");
+        assert!(adapter.snapshot.lock().unwrap().is_none());
     }
 
     #[tokio::test]

@@ -1351,7 +1351,7 @@
         "errorAuth": "Authentication failed.",
         "errorIo": "Path unreachable.",
         "errorNetwork": "Network error.",
-        "errorNotFound": "No dataset found at the path.",
+        "errorNotFound": "There is no dataset at the sync target. Check whether the folder, the drive or the server can be reached. Your changes stay on this device and are sent as soon as the dataset is back.",
         "errorSchemaTooOld": "The sync dataset needs a newer Aperio. Update Aperio on this device.",
         "errorEncryption": "Encrypted dataset, but no password configured.",
         "targetKeyPassphraseLabel": "Passphrase for the dataset on this target",
@@ -1365,6 +1365,7 @@
         "credentialsLocalNote": "Account credentials stay on this device only (in the system keychain). Turn on end-to-end encryption to sync them securely to your other devices.",
         "e2ePassphraseRequired": "Please enter a passphrase first.",
         "e2eRemoteRequiresPassphrase": "This dataset is encrypted. Enter the passphrase to unlock this device's view of the data.",
+        "e2eNewNeedsPassphrase": "This device syncs encrypted, and there is no dataset at this target yet. Enter the passphrase the new one is to be encrypted with.",
         "passphraseChangeTitle": "Change passphrase",
         "passphraseChangeHint": "Set a new passphrase for end-to-end encryption. The encrypted data itself stays unchanged — other devices that are already connected keep syncing. The new passphrase is only needed when connecting an additional device from now on.",
         "passphraseChangeOld": "Current passphrase",
@@ -1398,6 +1399,12 @@
         "adoptRemoteE2eRunning": "Unlocking …",
         "adoptRemoteE2eOk": "Encryption unlocked. Resuming sync.",
         "intervalMoved": "How often this device syncs is set by the refresh interval under General. It also covers calendars, tasks and contacts, with or without sync.",
+        "beginAsk": {
+          "title": "Begin a new dataset?",
+          "gone": "The dataset this device syncs through is no longer at {{account}}. If the folder, the drive or the server just cannot be reached right now, cancel: syncing goes on by itself once it is back. If you begin anew, a dataset is made there with what is on this device.",
+          "leftovers": "There are remains of an Aperio dataset here, but its file meta.json is missing. The folder may still be being transferred. If you begin anew, Aperio deletes these remains and makes a dataset with what is on this device.",
+          "yes": "Begin anew"
+        },
         "joinAsk": {
           "title": "Join this dataset?",
           "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",

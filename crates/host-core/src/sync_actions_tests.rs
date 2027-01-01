@@ -6,6 +6,7 @@ use std::path::Path;
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use serde_json::json;
+use sync_core::LogFileName;
 
 use super::*;
 use crate::account_host::tests::{object, Device};
@@ -198,6 +199,87 @@ async fn an_account_is_merged_with_the_dataset_there() {
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
     assert!(!merged.joined, "it merges with the next round");
+}
+
+/// Where a dataset was, a new one begins only after a question: the old one may come back.
+#[tokio::test]
+async fn a_dataset_begins_anew_after_a_question() {
+    let folder = tempfile::tempdir().unwrap();
+    let meta = folder.path().join("meta.json");
+    let device = Device::new();
+    device.starts_at(folder.path()).await;
+    let own = account("local");
+    std::fs::remove_file(&meta).unwrap();
+    for leftovers in [false, true] {
+        if leftovers {
+            let name = LogFileName {
+                timestamp: Utc::now(),
+                device_id: sync_core::DeviceId::from_string("another".into()),
+            };
+            let log = folder.path().join("log").join(name.to_filename());
+            std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+            std::fs::write(log, "{}").unwrap();
+        }
+        let question = asked(device.chooses(&own, None, &Said::default()).await);
+        assert_eq!(german(&question.title), "Neuen Datensatz beginnen?");
+        let start = match leftovers {
+            true => "Hier liegen Reste eines Aperio-Datensatzes",
+            false => "Bei Local liegt der Datensatz nicht mehr",
+        };
+        let text = german(&question.text);
+        assert!(text.starts_with(start), "{text}");
+        assert!(question.choices[0].destructive && !meta.exists());
+        if leftovers {
+            // Remains are asked about wherever they are.
+            let place = new_at(folder.path(), "");
+            let again = asked(Device::new().chooses(&place, None, &Said::default()).await);
+            assert_eq!(again.title, question.title);
+        }
+        let begun = done(device.chooses(&own, None, &agreeing(&question)).await);
+        assert_eq!(begun.outcome.stands, Stands::Whole);
+        assert!(meta.exists() && !begun.joined);
+        std::fs::remove_file(&meta).unwrap();
+    }
+    // It came back while the question stood.
+    let question = asked(device.chooses(&own, None, &Said::default()).await);
+    std::fs::remove_dir_all(folder.path()).unwrap();
+    Device::new().starts_at(folder.path()).await;
+    let there = asked(device.chooses(&own, None, &agreeing(&question)).await);
+    let title = "Mit diesem Datensatz zusammenführen?";
+    assert_eq!(german(&there.title), title);
+}
+
+/// A device that syncs encrypted goes on doing so at another place.
+#[tokio::test]
+async fn an_account_without_a_dataset_gets_an_encrypted_one() {
+    let (folder, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let device = Device::new();
+    let place = new_at(folder.path(), "");
+    let begun = device
+        .chooses(&place, Some(PASSPHRASE), &Said::default())
+        .await;
+    assert_eq!(done(begun).outcome.stands, Stands::Whole);
+    device.moves_to(other.path());
+    let own = account("local");
+    let chosen = done(device.chooses(&own, None, &Said::default()).await);
+    let words = german(&chosen.outcome.said);
+    assert!(
+        words.starts_with("Dieses Gerät synchronisiert verschlüsselt"),
+        "{words}"
+    );
+    assert!(chosen.asks_passphrase && chosen.outcome.stands == Stands::Nothing);
+    assert!(!other.path().join("meta.json").exists());
+
+    let question = asked(
+        device
+            .chooses(&own, Some("another"), &Said::default())
+            .await,
+    );
+    let agreed = agreeing(&question);
+    let chosen = done(device.chooses(&own, Some("another"), &agreed).await);
+    assert_eq!(chosen.outcome.stands, Stands::Whole);
+    let meta = std::fs::read_to_string(other.path().join("meta.json")).unwrap();
+    assert!(meta.contains(r#""e2e_enabled": true"#), "{meta}");
 }
 
 #[tokio::test]

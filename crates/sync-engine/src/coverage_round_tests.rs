@@ -1471,29 +1471,32 @@ async fn while_the_leftovers_wait_this_builds_own_finished_files_go_up() {
     );
 }
 
+/// The folder of the dataset is away: a share that is not mounted, a drive that is not
+/// plugged in. Nothing goes there, and what waits goes out once it is back.
 #[tokio::test]
-async fn a_round_without_meta_json_freezes_the_leftovers_cutoff_too() {
-    // It recorded this build's time as the last successful round before
-    // anything froze the older build's.
-    let (tmp, orchestrator, hooks, _adapter) = device(fresh_meta(), false).await;
-    std::fs::remove_file(tmp.path().join("remote").join("meta.json")).unwrap();
-    let round = Utc.timestamp_opt(2_600, 0).unwrap();
-    hooks
-        .store
-        .set_pref(crate::SYNC_LAST_ROUND_PREF_KEY, &round.to_rfc3339())
-        .unwrap();
+async fn a_dataset_that_is_gone_gets_nothing_until_it_is_back() {
+    let (tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+    let waiting = own_file(&[Utc::now().timestamp()]);
+    stage(&tmp, &waiting);
+    let (remote, away) = (tmp.path().join("remote"), tmp.path().join("away"));
+    std::fs::rename(&remote, &away).unwrap();
 
-    let _ = orchestrator.sync_now().await;
+    for push_alone in [false, true] {
+        let failed = match push_alone {
+            true => orchestrator.push_now().await.map(|_| ()),
+            false => orchestrator.sync_now().await.map(|_| ()),
+        };
+        assert_eq!(failed.unwrap_err().code(), "not_found");
+        assert!(!remote.exists());
+        let last = hooks.store.get_pref(crate::SYNC_LAST_ROUND_PREF_KEY);
+        assert_eq!(last.unwrap(), None);
+    }
 
-    let raw = hooks
-        .store
-        .get_pref(crate::SYNC_LEFTOVERS_CUTOFF_PREF_KEY)
-        .unwrap()
-        .expect("frozen");
-    assert_eq!(
-        crate::LeftoversCutoff::parse(&raw).unwrap().last_round,
-        Some(round)
-    );
+    std::fs::rename(&away, &remote).unwrap();
+    orchestrator.sync_now().await.expect("round");
+    let names = remote_logs(&adapter).await.into_iter();
+    let names: Vec<_> = names.map(|(name, _)| name).collect();
+    assert!(names.contains(&waiting.name.to_filename()), "{names:?}");
 }
 
 #[cfg(windows)]

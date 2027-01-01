@@ -153,6 +153,15 @@ impl DeviceCursor {
     }
 }
 
+/// The `meta.json` of a dataset that has to be there. Only choosing a place begins a dataset:
+/// where one this device syncs through is gone, the folder may only be away, a share that is
+/// not mounted or a drive that is not plugged in. Written anew, it would take the changes
+/// that are waiting, and no other device would ever see them.
+pub async fn dataset_meta(adapter: &dyn SyncAdapter) -> SyncResult<crate::meta::MetaJson> {
+    let gone = || crate::SyncError::not_found("there is no meta.json at the sync target");
+    adapter.fetch_meta().await?.ok_or_else(gone)
+}
+
 /// The storage-backend trait every sync adapter implements.
 ///
 /// Adapters are stateful (they hold connection pools, refresh

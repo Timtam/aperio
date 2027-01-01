@@ -77,8 +77,9 @@ const LAST_SEEN_REFRESH: chrono::Duration = chrono::Duration::hours(12);
 pub enum SyncPreview {
     /// `meta.json` doesn't exist at the remote root — this is the
     /// "you're the first device" case. UI offers a single
-    /// "Connect & push" action.
-    Empty,
+    /// "Connect & push" action. `leftovers`: log files of a dataset
+    /// lie there all the same.
+    Empty { leftovers: bool },
     /// `meta.json` exists and (optionally) `snapshot.json` does too.
     /// UI offers "Datensatz übernehmen" + "Neu beginnen (überschreibt)".
     Existing {
@@ -237,7 +238,9 @@ impl OnboardingService {
         adapter.test_connection().await?;
         let meta = adapter.fetch_meta().await?;
         Ok(match meta {
-            None => SyncPreview::Empty,
+            None => SyncPreview::Empty {
+                leftovers: !adapter.list_log_names().await?.is_empty(),
+            },
             Some(meta) => {
                 let compatibility = sync_core::check_compatibility(
                     meta.schema_version,
@@ -268,12 +271,7 @@ impl OnboardingService {
     /// small file — and the alternative, a cached copy, would answer a question
     /// about right now with something from the last round.
     pub async fn list_devices(&self, adapter: &dyn SyncAdapter) -> SyncResult<Vec<DeviceSummary>> {
-        Ok(adapter
-            .fetch_meta()
-            .await?
-            .as_ref()
-            .map(|meta| self.summarise_devices(meta))
-            .unwrap_or_default())
+        Ok(self.summarise_devices(&sync_core::dataset_meta(adapter).await?))
     }
 
     /// Drop another device's registry entry.
@@ -324,11 +322,7 @@ impl OnboardingService {
         // peer wrote in between — the same reasoning as the heartbeat's
         // re-fetch, and here the window is a user staring at a dialog rather
         // than a round, so it is wider.
-        let Some(mut meta) = adapter.fetch_meta().await? else {
-            return Err(SyncError::not_found(
-                "the target has no meta.json, so it has no device registry",
-            ));
-        };
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         if !meta.remove_device(&sync_core::DeviceId::from_string(device_id.to_string())) {
             // Already gone. Two devices pruning the same leftover is an
             // ordinary race and the second one has got what it asked for.
@@ -395,9 +389,7 @@ impl OnboardingService {
         device_name: Option<&str>,
     ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
-        let meta = adapter.fetch_meta().await?.ok_or_else(|| {
-            SyncError::not_found("remote has no meta.json — use adopt_local for a fresh dataset")
-        })?;
+        let meta = sync_core::dataset_meta(adapter).await?;
 
         // Refuse to pull from a dataset our build can't
         // safely read. Surfaces as `SchemaTooOld` so the frontend
@@ -492,7 +484,7 @@ impl OnboardingService {
         // Persist + push the device registration — into a fresh copy: the
         // pass above took a while, and a compaction meanwhile may have raised
         // the GC horizon or locked older builds out (review round 4 of #130).
-        let mut meta = adapter.fetch_meta().await?.unwrap_or(meta);
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         self.register_self_in_meta(&mut meta, device_name).await;
         adapter.push_meta(&meta).await?;
         report.device_count = meta.devices.len();
@@ -555,9 +547,7 @@ impl OnboardingService {
         adapter: &dyn SyncAdapter,
     ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
-        let meta = adapter.fetch_meta().await?.ok_or_else(|| {
-            SyncError::not_found("remote meta.json disappeared between stale detection and resume")
-        })?;
+        let meta = sync_core::dataset_meta(adapter).await?;
 
         // Fetch + apply the current snapshot. Usually one exists
         // (a compaction is what flags devices stale), but a MISSING
@@ -625,7 +615,7 @@ impl OnboardingService {
         // This is the bit that lets a future compactor round
         // include our cursor in its retention math. On a fresh copy:
         // the pass above took a while, and a peer may have pushed since.
-        let mut meta = adapter.fetch_meta().await?.unwrap_or(meta);
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         if let Some(entry) = meta.devices.get_mut(self.local_device_id.as_str()) {
             entry.stale = false;
             entry.last_seen_log = cursor;
@@ -1248,16 +1238,7 @@ impl OnboardingService {
             debug!("heartbeat_meta: device record already current; skipping push");
             return Ok(());
         }
-        let mut meta = match adapter.fetch_meta().await? {
-            Some(m) => m,
-            None => {
-                // The remote has lost its meta.json since onboarding
-                // (someone deleted it, or onboarding was incomplete).
-                // Mint a fresh one with us as the only known device.
-                debug!("heartbeat_meta found no remote meta; reseeding with this device",);
-                MetaJson::fresh(&self.app_version)
-            }
-        };
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         // The fresh copy can already carry the update (a fast concurrent
         // round of our own, or the round-start copy was merely stale) —
         // re-check before writing.
@@ -1765,7 +1746,7 @@ mod tests {
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
         let preview = svc.preview(&adapter).await.unwrap();
-        assert_eq!(preview, SyncPreview::Empty);
+        assert_eq!(preview, SyncPreview::Empty { leftovers: false });
     }
 
     #[tokio::test]
@@ -2047,21 +2028,17 @@ mod tests {
         assert!(after_self(&adapter).await.exact);
     }
 
+    /// Only choosing a place begins a dataset.
     #[tokio::test]
-    async fn heartbeat_creates_meta_when_remote_lost_it() {
-        // Onboarding ran once; then the remote's meta.json vanished
-        // (user deleted the file, NAS volume rebuilt, …). The next
-        // heartbeat should re-seed without crashing.
+    async fn a_heartbeat_begins_no_dataset() {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
-        let now = Utc::now();
-        svc.heartbeat_meta(&adapter, now, None).await.unwrap();
-        let updated = adapter.fetch_meta().await.unwrap().unwrap();
-        let rec = updated
-            .device(&DeviceId::from_string("dev-this".into()))
-            .expect("self entry");
-        assert_eq!(rec.app_version, "1.0.0-test");
+        let beat = svc.heartbeat_meta(&adapter, Utc::now(), None).await;
+        assert_eq!(beat.unwrap_err().code(), "not_found");
+        assert!(adapter.fetch_meta().await.unwrap().is_none());
+        let devices = svc.list_devices(&adapter).await;
+        assert_eq!(devices.unwrap_err().code(), "not_found");
     }
 
     #[tokio::test]

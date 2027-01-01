@@ -60,7 +60,7 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
 }
 
 /// The chosen one can be tried again where nothing syncs through it, also for another host
-/// key than the one confirmed.
+/// key than the one confirmed, and where the dataset is gone.
 #[tokio::test]
 async fn the_chosen_account_says_whether_it_works() {
     let device = Device::new();
@@ -85,6 +85,7 @@ async fn the_chosen_account_says_whether_it_works() {
     for (status, runs) in [
         (status(false, None), false),
         (status(true, Some("host_key_changed")), true),
+        (status(true, Some("not_found")), true),
     ] {
         let broken = page(&device, status);
         let words = german(&broken.status);

@@ -161,9 +161,10 @@ impl SyncActions<'_> {
     ) -> Result<SyncPage, AccountError> {
         let current = self.current();
         let is_configured = standing.status.configured;
-        // Behind a changed host key nothing syncs either, and trying again leads to the
-        // question about it.
-        let refuses = standing.status.last_error_code.as_deref() == Some("host_key_changed");
+        // Behind a changed host key nothing syncs either, nor where the dataset is gone, and
+        // trying again leads to the question about it.
+        let code = standing.status.last_error_code.as_deref();
+        let refuses = matches!(code, Some("host_key_changed" | "not_found"));
         let runs = is_configured && !refuses;
         let (state, through, status) = match &current {
             None => ("stateUnconfigured", None, said("targetStatusNone")),

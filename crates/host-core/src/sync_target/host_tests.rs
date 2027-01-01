@@ -264,10 +264,9 @@ async fn an_account_is_chosen_by_its_id() {
 
     device.knows(folder.path());
     let seen = host.preview("local", None).await.unwrap();
-    assert_eq!(seen, SyncPreview::Empty);
+    assert_eq!(seen, SyncPreview::Empty { leftovers: false });
     device.selects(None).await.unwrap();
     assert_eq!(device.state(), (true, false));
-    device.round().await.unwrap();
     let seen = host.preview("local", None).await.unwrap();
     assert!(matches!(seen, SyncPreview::Existing { .. }), "{seen:?}");
 
@@ -415,30 +414,75 @@ async fn encryption_is_switched_on_and_gone_along_with() {
     assert!(second.has("WasPlain"));
 }
 
-/// A target without a dataset gets one that was never plain, and the accounts' secrets with
-/// it.
+/// An account where no dataset is gets one at once, with what the device held before: who
+/// joins next has it, without a round of the first.
 #[tokio::test]
-async fn encryption_at_an_empty_target_starts_a_dataset() {
+async fn an_account_without_a_dataset_gets_one() {
+    for passphrase in [None, Some(PASSPHRASE)] {
+        let folder = tempfile::tempdir().unwrap();
+        let device = Device::new();
+        device.knows(folder.path());
+        device.makes("FromBefore");
+        let accounts = AccountsRepo::new(&device.shared);
+        let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+        let work = work.unwrap().id;
+        let password = SecretSlot::Password;
+        device.secrets.store(&work, password, "hunter2").unwrap();
+        device.selects(passphrase).await.unwrap();
+        let encrypts = passphrase.is_some();
+        assert_eq!(device.state(), (true, encrypts));
+        assert_eq!(readable(folder.path(), "FromBefore"), !encrypts);
+
+        let second = Device::new();
+        second.joins(folder.path(), passphrase).await.unwrap();
+        assert!(second.has("FromBefore"));
+        let held = second.secrets.retrieve(&work, password).ok();
+        assert_eq!(held.as_deref(), encrypts.then_some("hunter2"));
+
+        device.round().await.unwrap();
+        assert_eq!(readable(folder.path(), "FromBefore"), !encrypts);
+    }
+}
+
+/// Nothing but choosing a place begins a dataset.
+#[tokio::test]
+async fn a_dataset_that_is_gone_is_missed() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::new();
+    device.starts(folder.path(), None).await;
+    std::fs::remove_file(folder.path().join("meta.json")).unwrap();
+    let host = device.host();
+    for refused in [
+        host.enable_encryption(PASSPHRASE).await.map(|_| ()),
+        host.devices().await.map(|_| ()),
+        device.round().await.map_err(Refusal::from),
+    ] {
+        assert_eq!(code(refused), "not_found");
+    }
+    assert!(!folder.path().join("meta.json").exists());
+    assert_eq!(device.state(), (true, false));
+}
+
+/// Merging with a dataset takes what its snapshot holds too: the log files of it may be gone.
+#[tokio::test]
+async fn merging_takes_what_only_the_snapshot_holds() {
+    let (folder, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let first = Device::new();
+    first.makes("Old");
+    first.starts(folder.path(), None).await;
+    first.round().await.unwrap();
+    for log in std::fs::read_dir(folder.path().join("log")).unwrap() {
+        std::fs::remove_file(log.unwrap().path()).unwrap();
+    }
+    let device = Device::new();
+    device.starts(elsewhere.path(), None).await;
+    device.makes("Own");
+    device.round().await.unwrap();
     device.knows(folder.path());
     device.selects(None).await.unwrap();
-    device.makes("NeverPlain");
-    let accounts = AccountsRepo::new(&device.shared);
-    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
-    let work = work.unwrap().id;
-    let password = SecretSlot::Password;
-    device.secrets.store(&work, password, "hunter2").unwrap();
-    device.host().enable_encryption(PASSPHRASE).await.unwrap();
-    assert_eq!(device.state(), (true, true));
     device.round().await.unwrap();
-    assert!(!readable(folder.path(), "NeverPlain"));
-
-    let second = Device::new();
-    second.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
-    assert!(second.has("NeverPlain"));
-    let held = second.secrets.retrieve(&work, password);
-    assert_eq!(held.unwrap(), "hunter2");
+    assert!(device.has("Own"), "what was here stays");
+    assert!(device.has("Old"), "what is there comes");
 }
 
 /// The target, but when told it refuses `meta.json`, or stops at the snapshot until it is

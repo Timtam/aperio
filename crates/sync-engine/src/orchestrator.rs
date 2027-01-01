@@ -722,7 +722,10 @@ impl SyncOrchestrator {
         //   files we'd otherwise need to catch up incrementally;
         //   the user has to confirm a snapshot re-pull via the
         //   resume command before normal rounds can resume.
-        let mut round_meta = adapter.fetch_meta().await?;
+        //
+        // A dataset that is gone fails the round before anything is pushed:
+        // what is pending stays, and goes out once the dataset is back.
+        let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
         // Set when the §19.10 auto-resume ran: it pushes an UPDATED meta
         // (stale flag cleared), so the round's cached copy is invalid from
         // then on — the heartbeat must re-fetch or it would push the old
@@ -734,159 +737,153 @@ impl SyncOrchestrator {
         // cutoff is frozen before anything else of the round (review round 9
         // of #130).
         let frozen = self.freeze_leftovers_cutoff();
-        let mut hold = self.first_hold(frozen);
-        if let Some(meta) = &round_meta {
-            // Returns `Err(SchemaTooOld)` when the running version
-            // is older than meta.min_app_version.
-            match sync_core::ensure_compatible(meta, &self.hooks.app_version()) {
-                Ok(_) => {
-                    // Clear any prior latched state — the user
-                    // presumably updated since the last failed
-                    // round.
-                    *self.schema_too_old.lock().expect("mutex poison") = None;
-                }
-                Err(err) => {
-                    // Latch so the status indicator picks it up
-                    // until the next successful round.
-                    if let sync_core::SyncError::SchemaTooOld { required, .. } = &err {
-                        *self.schema_too_old.lock().expect("mutex poison") = Some(required.clone());
-                    }
-                    return Err(err);
-                }
+        // Returns `Err(SchemaTooOld)` when the running version
+        // is older than meta.min_app_version.
+        match sync_core::ensure_compatible(&meta, &self.hooks.app_version()) {
+            Ok(_) => {
+                // Clear any prior latched state — the user
+                // presumably updated since the last failed
+                // round.
+                *self.schema_too_old.lock().expect("mutex poison") = None;
             }
-            // §20.8 helper: cache every announced device's name into the
-            // local device_names table so the Settings → Plugins panel can
-            // render "Used on: <Name>" without a separate round-trip. A
-            // platform hook owns the table; best-effort, errors swallowed.
-            self.hooks.cache_device_names(meta);
+            Err(err) => {
+                // Latch so the status indicator picks it up
+                // until the next successful round.
+                if let sync_core::SyncError::SchemaTooOld { required, .. } = &err {
+                    *self.schema_too_old.lock().expect("mutex poison") = Some(required.clone());
+                }
+                return Err(err);
+            }
+        }
+        // §20.8 helper: cache every announced device's name into the
+        // local device_names table so the Settings → Plugins panel can
+        // render "Used on: <Name>" without a separate round-trip. A
+        // platform hook owns the table; best-effort, errors swallowed.
+        self.hooks.cache_device_names(&meta);
 
-            // The pending files are named, and older builds locked out, before
-            // anything else of the round: a resume or a catch-up takes minutes,
-            // and a compactor deleting meanwhile would delete what this device
-            // pushes again (review round 7 of #130).
-            self.name_pending(adapter.as_ref(), Some(meta), &self.pending_names().await)
-                .await;
-            // What a build before this one left in pending/, once, before a
-            // resume or a catch-up weighs it (review round 6 of #130).
-            hold = self.settle_leftovers(adapter.as_ref(), meta, frozen).await;
+        // The pending files are named, and older builds locked out, before
+        // anything else of the round: a resume or a catch-up takes minutes,
+        // and a compactor deleting meanwhile would delete what this device
+        // pushes again (review round 7 of #130).
+        self.name_pending(adapter.as_ref(), Some(&meta), &self.pending_names().await)
+            .await;
+        // What a build before this one left in pending/, once, before a
+        // resume or a catch-up weighs it (review round 6 of #130).
+        let hold = self.settle_leftovers(adapter.as_ref(), &meta, frozen).await;
 
-            // §19.10 stale detection + AUTO-RESUME. A device is stale when
-            // either the compactor flagged its `meta.devices[me].stale`, OR our
-            // own held-horizon backstop trips — `max(foreign cursor, own newest
-            // log)` below the dataset's GC high-water mark (`gc_horizon`),
-            // meaning the compactor DELETED pre-snapshot logs we never consumed.
-            //
-            // Why two signals: the per-device flag can miss (we may be absent
-            // from `meta.devices`, or a concurrent compactor's last-write-wins
-            // meta push clobbers the flag), and the backstop keys on
-            // `gc_horizon` not `snapshot_timestamp` so a device merely behind
-            // the snapshot but still able to replay the RETAINED logs isn't
-            // flagged, and a never-GC'd dataset (`gc_horizon == None → MIN_UTC`)
-            // never trips (a fresh OR legacy single-device dataset can't wedge).
-            // The HELD horizon (not the bare foreign cursor) keeps a caught-up
-            // device whose own logs are the newest from being flagged.
-            //
-            // Rather than bail with `StaleDevice` and make the user click
-            // Fortfahren, we AUTO-RESUME inline: re-pull the snapshot, replay
-            // our own pending logs over it (offline edits preserved), clear the
-            // flag, then continue the round normally. The user never sees a
-            // "device offline too long" prompt. Only when the auto-resume
-            // FAILS (e.g. offline, or an unsupported platform) do we latch +
-            // surface `StaleDevice`, so the next round retries and the manual
-            // resume dialog stays as a fallback.
-            let flagged_stale = meta
-                .devices
-                .get(self.local_device_id.as_str())
-                .is_some_and(|entry| entry.stale);
-            // An unreadable horizon must not decide this. Flooring would make
-            // the backstop trip and re-onboard the device; treating it as "not
-            // stale" leaves the flag from meta.json, which the peer computed
-            // from what this device last published.
-            let backstop = match self.held_horizon() {
-                Ok(horizon) => snapshot_backstop_trips(horizon, meta),
+        // §19.10 stale detection + AUTO-RESUME. A device is stale when
+        // either the compactor flagged its `meta.devices[me].stale`, OR our
+        // own held-horizon backstop trips — `max(foreign cursor, own newest
+        // log)` below the dataset's GC high-water mark (`gc_horizon`),
+        // meaning the compactor DELETED pre-snapshot logs we never consumed.
+        //
+        // Why two signals: the per-device flag can miss (we may be absent
+        // from `meta.devices`, or a concurrent compactor's last-write-wins
+        // meta push clobbers the flag), and the backstop keys on
+        // `gc_horizon` not `snapshot_timestamp` so a device merely behind
+        // the snapshot but still able to replay the RETAINED logs isn't
+        // flagged, and a never-GC'd dataset (`gc_horizon == None → MIN_UTC`)
+        // never trips (a fresh OR legacy single-device dataset can't wedge).
+        // The HELD horizon (not the bare foreign cursor) keeps a caught-up
+        // device whose own logs are the newest from being flagged.
+        //
+        // Rather than bail with `StaleDevice` and make the user click
+        // Fortfahren, we AUTO-RESUME inline: re-pull the snapshot, replay
+        // our own pending logs over it (offline edits preserved), clear the
+        // flag, then continue the round normally. The user never sees a
+        // "device offline too long" prompt. Only when the auto-resume
+        // FAILS (e.g. offline, or an unsupported platform) do we latch +
+        // surface `StaleDevice`, so the next round retries and the manual
+        // resume dialog stays as a fallback.
+        let flagged_stale = meta
+            .devices
+            .get(self.local_device_id.as_str())
+            .is_some_and(|entry| entry.stale);
+        // An unreadable horizon must not decide this. Flooring would make
+        // the backstop trip and re-onboard the device; treating it as "not
+        // stale" leaves the flag from meta.json, which the peer computed
+        // from what this device last published.
+        let backstop = match self.held_horizon() {
+            Ok(horizon) => snapshot_backstop_trips(horizon, &meta),
+            Err(err) => {
+                warn!(
+                    ?err,
+                    "couldn't read this device's horizon; not tripping the backstop"
+                );
+                false
+            }
+        };
+        if flagged_stale || backstop {
+            match self.hooks.resume_from_stale(adapter.as_ref()).await {
+                Ok(applied) => {
+                    info!("§19.10: device was stale; auto-resumed via snapshot re-pull");
+                    recovered.push(applied);
+                    // Drop any prior latch — the resume cleared the flag,
+                    // advanced our cursor past `gc_horizon`, and pushed an
+                    // updated meta, so the rest of the round proceeds as a
+                    // caught-up device.
+                    self.clear_stale_device();
+                    resumed = true;
+                }
                 Err(err) => {
                     warn!(
                         ?err,
-                        "couldn't read this device's horizon; not tripping the backstop"
+                        "§19.10 auto-resume failed; surfacing StaleDevice for retry",
                     );
-                    false
-                }
-            };
-            if flagged_stale || backstop {
-                match self.hooks.resume_from_stale(adapter.as_ref()).await {
-                    Ok(applied) => {
-                        info!("§19.10: device was stale; auto-resumed via snapshot re-pull");
-                        recovered.push(applied);
-                        // Drop any prior latch — the resume cleared the flag,
-                        // advanced our cursor past `gc_horizon`, and pushed an
-                        // updated meta, so the rest of the round proceeds as a
-                        // caught-up device.
-                        self.clear_stale_device();
-                        resumed = true;
-                    }
-                    Err(err) => {
-                        warn!(
-                            ?err,
-                            "§19.10 auto-resume failed; surfacing StaleDevice for retry",
-                        );
-                        *self
-                            .stale_device_since
-                            .lock()
-                            .expect("stale_device_since mutex poison") =
-                            Some(meta.snapshot_timestamp);
-                        return Err(sync_core::SyncError::StaleDevice {
-                            snapshot_at: meta.snapshot_timestamp.to_rfc3339(),
-                        });
-                    }
-                }
-            }
-
-            // §19.7 encryption gate. The dataset is end-to-end encrypted but
-            // this device isn't in E2E mode — i.e. another device flipped
-            // encryption on after we onboarded in plaintext. Refuse the round
-            // BEFORE the push step: our adapter is plain, so pushing would
-            // write readable logs into the encrypted dataset (corrupting it /
-            // leaking plaintext), and fetched logs are ciphertext we can't
-            // apply. `EncryptionRequired` latches as `last_error_code =
-            // encryption_required`, which the frontend turns into the §19.7
-            // "enter the dataset passphrase to adopt encryption" prompt
-            // (desktop `adopt_remote_encryption`). The pref is the source of
-            // truth for "am I encrypting"; it flips true the moment this device
-            // enables or adopts E2E, clearing this gate.
-            if meta.e2e_enabled && !self.store.e2e_enabled() {
-                return Err(sync_core::SyncError::EncryptionRequired);
-            }
-
-            self.reread_after_parser_change();
-
-            // DESIGN-sync-snapshot-coverage.md (Toni, 2026-10-30): a device
-            // whose record is not exact catches up once over every log file
-            // still present — it joined or resumed from a snapshot before
-            // this, and a file it skipped by name may hold events it never
-            // applied, on any device. The stale resume above already did. A
-            // failure leaves the device as it was; the next round retries.
-            if !resumed && !self.coverage_exact() && self.catch_up_due() {
-                if let Err(err) = self
-                    .store
-                    .set_pref(SYNC_CATCH_UP_TRIED_AT_PREF_KEY, &Utc::now().to_rfc3339())
-                {
-                    warn!(?err, "couldn't record the catch-up attempt");
-                }
-                match self.hooks.catch_up(adapter.as_ref()).await {
-                    Ok(applied) => {
-                        info!("caught up once over every log file");
-                        recovered.push(applied);
-                    }
-                    Err(err) => warn!(
-                        ?err,
-                        "catch-up over every log file failed; trying again in an hour",
-                    ),
+                    *self
+                        .stale_device_since
+                        .lock()
+                        .expect("stale_device_since mutex poison") = Some(meta.snapshot_timestamp);
+                    return Err(sync_core::SyncError::StaleDevice {
+                        snapshot_at: meta.snapshot_timestamp.to_rfc3339(),
+                    });
                 }
             }
         }
-        if resumed {
-            round_meta = None;
+
+        // §19.7 encryption gate. The dataset is end-to-end encrypted but
+        // this device isn't in E2E mode — i.e. another device flipped
+        // encryption on after we onboarded in plaintext. Refuse the round
+        // BEFORE the push step: our adapter is plain, so pushing would
+        // write readable logs into the encrypted dataset (corrupting it /
+        // leaking plaintext), and fetched logs are ciphertext we can't
+        // apply. `EncryptionRequired` latches as `last_error_code =
+        // encryption_required`, which the frontend turns into the §19.7
+        // "enter the dataset passphrase to adopt encryption" prompt
+        // (desktop `adopt_remote_encryption`). The pref is the source of
+        // truth for "am I encrypting"; it flips true the moment this device
+        // enables or adopts E2E, clearing this gate.
+        if meta.e2e_enabled && !self.store.e2e_enabled() {
+            return Err(sync_core::SyncError::EncryptionRequired);
         }
+
+        self.reread_after_parser_change();
+
+        // DESIGN-sync-snapshot-coverage.md (Toni, 2026-10-30): a device
+        // whose record is not exact catches up once over every log file
+        // still present — it joined or resumed from a snapshot before
+        // this, and a file it skipped by name may hold events it never
+        // applied, on any device. The stale resume above already did. A
+        // failure leaves the device as it was; the next round retries.
+        if !resumed && !self.coverage_exact() && self.catch_up_due() {
+            if let Err(err) = self
+                .store
+                .set_pref(SYNC_CATCH_UP_TRIED_AT_PREF_KEY, &Utc::now().to_rfc3339())
+            {
+                warn!(?err, "couldn't record the catch-up attempt");
+            }
+            match self.hooks.catch_up(adapter.as_ref()).await {
+                Ok(applied) => {
+                    info!("caught up once over every log file");
+                    recovered.push(applied);
+                }
+                Err(err) => warn!(
+                    ?err,
+                    "catch-up over every log file failed; trying again in an hour",
+                ),
+            }
+        }
+        let round_meta = (!resumed).then_some(&meta);
 
         let mut report = SyncRoundReport {
             took_dataset: resumed,
@@ -901,7 +898,7 @@ impl SyncOrchestrator {
 
         // 1. Push pending logs.
         match self
-            .push_pending(adapter.as_ref(), round_meta.as_ref(), hold.below)
+            .push_pending(adapter.as_ref(), round_meta, hold.below)
             .await
         {
             Ok(count) => report.pushed_logs = count,
@@ -1078,7 +1075,7 @@ impl SyncOrchestrator {
             Ok(horizon) => {
                 if let Err(err) = self
                     .hooks
-                    .heartbeat(adapter.as_ref(), horizon, round_meta.as_ref())
+                    .heartbeat(adapter.as_ref(), horizon, round_meta)
                     .await
                 {
                     warn!(?err, "meta.json heartbeat failed");
@@ -1111,7 +1108,7 @@ impl SyncOrchestrator {
         // goes the other way).
         match self
             .compactor
-            .should_compact(adapter.as_ref(), round_meta.as_ref())
+            .should_compact(adapter.as_ref(), round_meta)
             .await
         {
             Ok(true) => {
@@ -1208,18 +1205,15 @@ impl SyncOrchestrator {
         // pushes nothing into an encrypted dataset, a locked-out build
         // nothing at all. And its meta, to name the pending files first.
         let frozen = self.freeze_leftovers_cutoff();
-        let meta = adapter.fetch_meta().await?;
-        let mut hold = self.first_hold(frozen);
-        if let Some(meta) = &meta {
-            sync_core::ensure_compatible(meta, &self.hooks.app_version())?;
-            if encryption_gate && meta.e2e_enabled && !self.store.e2e_enabled() {
-                return Err(sync_core::SyncError::EncryptionRequired);
-            }
-            self.name_pending(adapter.as_ref(), Some(meta), &self.pending_names().await)
-                .await;
-            hold = self.settle_leftovers(adapter.as_ref(), meta, frozen).await;
+        let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
+        sync_core::ensure_compatible(&meta, &self.hooks.app_version())?;
+        if encryption_gate && meta.e2e_enabled && !self.store.e2e_enabled() {
+            return Err(sync_core::SyncError::EncryptionRequired);
         }
-        self.push_pending(adapter.as_ref(), meta.as_ref(), hold.below)
+        self.name_pending(adapter.as_ref(), Some(&meta), &self.pending_names().await)
+            .await;
+        let hold = self.settle_leftovers(adapter.as_ref(), &meta, frozen).await;
+        self.push_pending(adapter.as_ref(), Some(&meta), hold.below)
             .await
     }
 

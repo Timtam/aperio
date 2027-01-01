@@ -190,6 +190,9 @@ impl SyncHost<'_> {
     /// `encryption_key_mismatch` one that a key left over here does not open; `passphrase`
     /// answers both, and `decryption_failed` is a wrong one.
     ///
+    /// Where no dataset is, one begins with what this device holds, encrypted where a
+    /// `passphrase` is given.
+    ///
     /// Nothing is written down before the target answered and the version and the encryption
     /// fit, so a refusal leaves the device syncing where it did.
     pub async fn select(&self, account_id: &str, passphrase: Option<&str>) -> Done<()> {
@@ -204,11 +207,18 @@ impl SyncHost<'_> {
         if let Some(meta) = &meta {
             sync_core::ensure_compatible(meta, self.onboarding.app_version())?;
         }
-        let key = match &meta {
-            Some(meta) if meta.e2e_enabled => {
-                Some(self.key_for(&plain, meta, filled(passphrase)).await?)
+        let (adapter, key) = match &meta {
+            None => {
+                let (adapter, key, _) = self.begun(plain, None, passphrase).await?;
+                (adapter, key)
             }
-            _ => None,
+            Some(meta) => {
+                let key = match meta.e2e_enabled {
+                    true => Some(self.key_for(&plain, meta, filled(passphrase)).await?),
+                    false => None,
+                };
+                (wrapped(plain, key), key)
+            }
         };
         match &key {
             Some(key) => self.keep_key(key)?,
@@ -218,12 +228,16 @@ impl SyncHost<'_> {
                 let _ = self.prefs().delete(PREF_E2E_ENABLED);
             }
         }
-        self.orchestrator.configure(wrapped(plain, key));
+        self.orchestrator.configure(adapter);
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
         if key.is_some() {
-            // The credentials kept here are not told: they are stamped with now, and those the
-            // dataset holds may be newer. It gets them with the next change or snapshot.
             self.flag_encrypted()?;
+            // Of a dataset that was there the credentials kept here are not told: they are
+            // stamped with now, and those it holds may be newer. It gets them with the next
+            // change or snapshot.
+            if meta.is_none() {
+                self.tell_credentials();
+            }
         }
         Ok(())
     }
@@ -353,22 +367,30 @@ impl SyncHost<'_> {
         passphrase: Option<&str>,
     ) -> Done<OnboardingReport> {
         let plain = self.described(target)?;
-        let (key, params) = match filled(passphrase).map(minted).transpose()? {
-            Some((key, params)) => (Some(key), Some(params)),
-            None => (None, None),
-        };
-        let adapter = wrapped(plain, key);
         let _hold = self.orchestrator.hold_rounds().await?;
-        let report = self
-            .onboarding
-            .adopt_local(adapter.as_ref(), filled(device_name), params)
-            .await?;
+        let (adapter, key, report) = self.begun(plain, device_name, passphrase).await?;
         self.orchestrator.configure(adapter);
         self.written_down(target, key)?;
         if key.is_some() {
             self.tell_credentials();
         }
         Ok(report)
+    }
+
+    /// A dataset with what this device holds, and how to reach it from now on.
+    async fn begun(
+        &self,
+        plain: Arc<dyn SyncAdapter>,
+        device_name: Option<&str>,
+        passphrase: Option<&str>,
+    ) -> Done<(Arc<dyn SyncAdapter>, Option<Key>, OnboardingReport)> {
+        let (key, params) = filled(passphrase).map(minted).transpose()?.unzip();
+        let adapter = wrapped(plain, key);
+        let begun = self
+            .onboarding
+            .adopt_local(adapter.as_ref(), filled(device_name), params);
+        let report = begun.await?;
+        Ok((adapter, key, report))
     }
 
     /// The account row, its credentials, the pointer at it, and the key.
@@ -424,8 +446,6 @@ impl SyncHost<'_> {
     /// `meta.json` last: until then the dataset is a plain one. An end before that leaves it
     /// half encrypted and still called plain, which the next round here repairs. The other
     /// devices join with the passphrase afterwards ([`Self::adopt_encryption`]).
-    ///
-    /// A target without a dataset gets one, encrypted from the start.
     pub async fn enable_encryption(&self, passphrase: &str) -> Done<Rewritten> {
         let passphrase = named(passphrase, "passphrase")?;
         // No round beside this. One that began with the plain adapter would write the
@@ -437,26 +457,13 @@ impl SyncHost<'_> {
         if e2e_enabled(self.db) {
             return Err(taken());
         }
-        let meta = plain.fetch_meta().await?;
+        let mut meta = sync_core::dataset_meta(plain.as_ref()).await?;
         // Another device was first: its passphrase counts, not a new key.
-        if meta.as_ref().is_some_and(|meta| meta.e2e_enabled) {
+        if meta.e2e_enabled {
             return Err(taken());
         }
         let (key, params) = minted(passphrase)?;
         let encrypting = wrapped(Arc::clone(&plain), Some(key));
-        let Some(mut meta) = meta else {
-            self.onboarding
-                .adopt_local(encrypting.as_ref(), None, Some(params))
-                .await?;
-            self.keep_key(&key)?;
-            self.go_on_with(encrypting);
-            self.flag_encrypted()?;
-            self.tell_credentials();
-            return Ok(Rewritten {
-                logs_rewritten: 0,
-                snapshot_rewritten: true,
-            });
-        };
         let mut done = Rewritten::default();
         for log in plain.fetch_new_logs(&DeviceCursor::epoch()).await? {
             encrypting.push_log(&log).await?;
@@ -812,10 +819,7 @@ fn opened_by(passphrase: Option<&str>, meta: &MetaJson) -> Done<Key> {
 
 /// The `meta.json` of an encrypted dataset; for a plain one there is `nothing` to do.
 async fn encrypted_meta(adapter: &Arc<dyn SyncAdapter>, nothing: &str) -> Done<MetaJson> {
-    let meta = adapter
-        .fetch_meta()
-        .await?
-        .ok_or_else(|| Refusal::new("not_found", "remote has no meta.json"))?;
+    let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
     if !meta.e2e_enabled {
         let message = format!("dataset is not encrypted; {nothing}");
         return Err(Refusal::new("not_configured", message));
