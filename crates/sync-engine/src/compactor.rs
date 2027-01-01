@@ -73,7 +73,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration as ChronoDuration, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use sync_core::{
-    DeviceCursor, DeviceId, DeviceRecord, LogFile, LogFileName, MetaJson, SyncAdapter, SyncResult,
+    DeviceCursor, DeviceId, DeviceRecord, LogFile, LogFileName, SyncAdapter, SyncResult,
 };
 use tracing::{debug, info, warn};
 
@@ -1020,7 +1020,7 @@ mod tests {
     use crate::test_support::{FakeSecrets, FakeStore};
     use async_trait::async_trait;
     use std::sync::Mutex;
-    use sync_core::{LogFile, LogFileName, Snapshot};
+    use sync_core::{LogFile, LogFileName, MetaJson, Snapshot};
     use tempfile::TempDir;
 
     /// In-memory fake adapter used by the compactor tests. Tracks
@@ -1225,7 +1225,8 @@ mod tests {
             adapter.snapshot.lock().unwrap().is_none(),
             "no snapshot may be published on an unreadable horizon",
         );
-        assert!(adapter.meta.lock().unwrap().is_none());
+        let meta = adapter.meta.lock().unwrap().clone().unwrap();
+        assert!(!meta.has_real_snapshot());
     }
 
     #[tokio::test]

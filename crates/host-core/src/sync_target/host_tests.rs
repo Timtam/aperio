@@ -436,11 +436,12 @@ async fn an_account_without_a_dataset_gets_one() {
         let second = Device::new();
         second.joins(folder.path(), passphrase).await.unwrap();
         assert!(second.has("FromBefore"));
-        let held = second.secrets.retrieve(&work, password).ok();
-        assert_eq!(held.as_deref(), encrypts.then_some("hunter2"));
 
         device.round().await.unwrap();
         assert_eq!(readable(folder.path(), "FromBefore"), !encrypts);
+        second.round().await.unwrap();
+        let held = second.secrets.retrieve(&work, password).ok();
+        assert_eq!(held.as_deref(), encrypts.then_some("hunter2"));
     }
 }
 
@@ -463,13 +464,14 @@ async fn a_dataset_that_is_gone_is_missed() {
     assert_eq!(device.state(), (true, false));
 }
 
-/// Merging with a dataset takes what its snapshot holds too: the log files of it may be gone.
+/// Choosing an account with a dataset takes what its snapshot holds too: the log files with it
+/// may be gone. What the device had stays, and goes there.
 #[tokio::test]
 async fn merging_takes_what_only_the_snapshot_holds() {
     let (folder, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let first = Device::new();
     first.makes("Old");
-    first.starts(folder.path(), None).await;
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
     first.round().await.unwrap();
     for log in std::fs::read_dir(folder.path().join("log")).unwrap() {
         std::fs::remove_file(log.unwrap().path()).unwrap();
@@ -477,12 +479,16 @@ async fn merging_takes_what_only_the_snapshot_holds() {
     let device = Device::new();
     device.starts(elsewhere.path(), None).await;
     device.makes("Own");
-    device.round().await.unwrap();
     device.knows(folder.path());
-    device.selects(None).await.unwrap();
+    assert_eq!(device.selects(None).await, Err("encryption_required"));
+    assert!(!device.has("Old"));
+    device.selects(Some(PASSPHRASE)).await.unwrap();
+    assert!(device.has("Own") && device.has("Old"));
+    assert_eq!(device.state(), (true, true));
+
     device.round().await.unwrap();
-    assert!(device.has("Own"), "what was here stays");
-    assert!(device.has("Old"), "what is there comes");
+    first.round().await.unwrap();
+    assert!(first.has("Own"));
 }
 
 /// The target, but when told it refuses `meta.json`, or stops at the snapshot until it is

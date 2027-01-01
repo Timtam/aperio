@@ -191,7 +191,9 @@ impl SyncHost<'_> {
     /// answers both, and `decryption_failed` is a wrong one.
     ///
     /// Where no dataset is, one begins with what this device holds, encrypted where a
-    /// `passphrase` is given.
+    /// `passphrase` is given. One this device is not on yet is taken over as [`Self::accept`]
+    /// does: the rounds read its changes alone, and older ones are only in its snapshot. What
+    /// this device holds stays.
     ///
     /// Nothing is written down before the target answered and the version and the encryption
     /// fit, so a refusal leaves the device syncing where it did.
@@ -217,7 +219,11 @@ impl SyncHost<'_> {
                     true => Some(self.key_for(&plain, meta, filled(passphrase)).await?),
                     false => None,
                 };
-                (wrapped(plain, key), key)
+                let adapter = wrapped(plain, key);
+                if !self.onboarding.takes_part(meta) {
+                    self.joined(&adapter, key, None).await?;
+                }
+                (adapter, key)
             }
         };
         match &key {
@@ -339,21 +345,33 @@ impl SyncHost<'_> {
             _ => None,
         };
         let adapter = wrapped(plain, key);
+        let report = self.joined(&adapter, key, device_name).await?;
+        self.orchestrator.configure(adapter);
+        self.written_down(target, key)?;
+        Ok(report)
+    }
+
+    /// The dataset behind `adapter`, taken in, and this device registered in it.
+    async fn joined(
+        &self,
+        adapter: &Arc<dyn SyncAdapter>,
+        key: Option<Key>,
+        device_name: Option<&str>,
+    ) -> Done<OnboardingReport> {
         // The snapshot's credentials are only taken in under the flag; without it every
         // account would ask for its password again.
-        if key.is_some() {
+        let flags = key.is_some() && !e2e_enabled(self.db);
+        if flags {
             self.flag_encrypted()?;
         }
         let joined = self
             .onboarding
             .accept_remote(adapter.as_ref(), filled(device_name));
         let report = joined.await.inspect_err(|_| {
-            if key.is_some() {
+            if flags {
                 let _ = self.prefs().delete(PREF_E2E_ENABLED);
             }
         })?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
         Ok(report)
     }
 

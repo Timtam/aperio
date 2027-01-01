@@ -605,6 +605,29 @@ fn a_sync_that_could_not_begin_begins_with_its_account() {
     assert_eq!(device.status()["configured"], true);
 }
 
+/// A folder that is gone is missed, not begun anew: a drive may be unplugged. What was
+/// changed meanwhile goes out once it is back.
+#[test]
+fn a_folder_that_is_gone_is_missed() {
+    let [folder, elsewhere] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let away = elsewhere.path().join("away");
+    std::fs::rename(folder.path(), &away).unwrap();
+    let event = a.make_event("Meanwhile");
+    wait_for_pending(&a.dir);
+    assert_eq!(a.round().unwrap_err().code, "not_found");
+    assert_eq!(a.status()["last_error_code"], "not_found");
+
+    if folder.path().exists() {
+        std::fs::remove_dir(folder.path()).expect("nothing was written there");
+    }
+    std::fs::rename(&away, folder.path()).unwrap();
+    a.round().unwrap();
+    b.round().unwrap();
+    assert!(a.status()["last_error_code"].is_null());
+    assert_eq!(b.has_event(&event), 1);
+}
+
 /// Where another device switched the encryption on, a round is refused, the
 /// status says why, and it goes on once the passphrase is given.
 #[test]

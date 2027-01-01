@@ -1557,18 +1557,6 @@ impl SyncOrchestrator {
         }
     }
 
-    /// The hold a round or a push starts with, before settling refines it.
-    fn first_hold(&self, frozen: Result<Option<LeftoversCutoff>, ()>) -> LeftoverHold {
-        match frozen {
-            Ok(None) => LeftoverHold::SETTLED,
-            Ok(Some(cutoff)) => LeftoverHold {
-                below: Some(cutoff.older_before()),
-                cutoff_frozen: true,
-            },
-            Err(()) => self.unfrozen_hold(),
-        }
-    }
-
     /// Whether settling the leftovers may try again now
     /// ([`SYNC_LEFTOVERS_TRIED_AT_PREF_KEY`]): no try failed, or the last
     /// failed more than [`CATCH_UP_RETRY`] ago. A mark that does not read

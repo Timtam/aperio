@@ -274,6 +274,11 @@ impl OnboardingService {
         Ok(self.summarise_devices(&sync_core::dataset_meta(adapter).await?))
     }
 
+    /// Whether this device has a record in the dataset of `meta`.
+    pub fn takes_part(&self, meta: &MetaJson) -> bool {
+        meta.device(&self.local_device_id).is_some()
+    }
+
     /// Drop another device's registry entry.
     ///
     /// ## What the user is actually doing
@@ -2001,6 +2006,7 @@ mod tests {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
+        adapter.install_meta(MetaJson::fresh("1.0.0"));
         let now = Utc::now();
         svc.heartbeat_meta(&adapter, now, None).await.unwrap();
         assert!(!after_self(&adapter).await.exact);

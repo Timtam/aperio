@@ -1408,7 +1408,7 @@
           "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?",
           "yes": "Beitreten",
           "mergeTitle": "Mit diesem Datensatz zusammenführen?",
-          "mergeMessage": "Bei {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
+          "mergeMessage": "Bei {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
           "mergeYes": "Verbinden",
           "snapshot": "Snapshot vom {{time}}",
           "neverCompacted": "noch nicht kompaktiert",

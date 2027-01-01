@@ -1410,7 +1410,7 @@
           "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",
           "yes": "Join",
           "mergeTitle": "Merge with this dataset?",
-          "mergeMessage": "There is already an Aperio dataset at {{account}} ({{details}}). This device merges its data with it on the next sync; the other devices get it too. Connect anyway?",
+          "mergeMessage": "There is already an Aperio dataset at {{account}} ({{details}}). This device merges its data with it; the other devices get it too. Connect anyway?",
           "mergeYes": "Connect",
           "snapshot": "snapshot from {{time}}",
           "neverCompacted": "never compacted",

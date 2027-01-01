@@ -198,7 +198,7 @@ async fn an_account_is_merged_with_the_dataset_there() {
     assert!(text.starts_with("Bei Local liegt bereits"), "{text}");
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
-    assert!(!merged.joined, "it merges with the next round");
+    assert!(!merged.joined, "it merges");
 }
 
 /// Where a dataset was, a new one begins only after a question: the old one may come back.
