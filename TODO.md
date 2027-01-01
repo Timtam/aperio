@@ -1872,6 +1872,43 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   wird niemand. Seit PR 10a fragt Aperio vorher. Mit WebDAV `MOVE` messen, ob
   iCloud dabei still bleibt, und dann alle Termine im selben Konto so
   verschieben.
+- [ ] **Die Tablet-App in den Vellum-Katalog aufnehmen** (Toni, 2027-01-01,
+  „später“). Vellum ist die Paketverwaltung des reMarkable, reManager zeigt
+  denselben Katalog (<https://github.com/vellum-dev/vellum>, Regeln in der
+  README dort). Ein Programm ist dort ein Ordner mit einem Rezept
+  (`VELBUILD`); Vellum baut und signiert das Paket selbst. Erst nach der
+  ersten Veröffentlichung (A11, 7-6).
+  - [ ] Probe in der CI von `aperio-cal/remarkable`: das Rezept in Vellums
+    eigener Bauumgebung bauen (`ghcr.io/toltec-dev/rust:v4.0`). Sie übersetzt
+    auf einem PC für das Tablet, unsere CI bisher nur auf einem ARM-Rechner.
+    Ungeprüft sind dabei der C-Code in SQLite und `ring` und ob die
+    Rust-Fassung dort (nightly von Herbst 2025) für Aperio reicht.
+  - [ ] Das Rezept holt den Quelltext mit git samt Untermodul: Im
+    Quellarchiv, das GitHub anbietet, fehlt `core`. `vnsee-qtfb` im Katalog
+    macht es so. Ein fertig gebautes Programm nehmen die Betreuer ungern, ein
+    eigenes Quellarchiv mit anderem Inhalt als im Repository haben sie bei
+    einem anderen Programm beanstandet.
+  - [ ] Im Rezept stehen: nur `aarch64`; die anderen Modelle ausgeschlossen,
+    solange `app/manifest.json` auf das Move eingestellt ist (oder vorher
+    entscheiden, ob Aperio auch dort laufen soll); `appload` als Bedingung,
+    die Systemfassung prüft AppLoad schon selbst. Beim Entfernen bleiben die
+    Daten in `/home/root/.local/share/aperio`, nur `vellum purge`
+    (`VELLUM_PURGE=1`) löscht sie.
+  - [ ] Eingereicht wird von Toni: Vellum nimmt Anfragen nur von Menschen an,
+    schließt solche, deren Beschreibung eine KI geschrieben hat, und will
+    keine KI als Mitautor in den Commits. Ob das Rezept selbst mit KI
+    vorbereitet sein darf, steht dort nicht eindeutig; vorher fragen.
+    Jede neue Version ist wieder eine kleine Anfrage.
+  ↳ Ohne den Katalog ginge es auch: das Paket selbst bauen und signieren, den
+  öffentlichen Schlüssel auf das Tablet legen, `vellum add <datei>.apk`.
+- [ ] **Liste der Lizenzen der verwendeten Bibliotheken** für Desktop, Handy
+  und Tablet (Nebenbefund der Vellum-Recherche, 2027-01-01): Keine der drei
+  Apps liefert eine mit, es gibt auch keine auf der Website. MIT, BSD und
+  Apache verlangen, dass ihr Hinweis mit dem gebauten Programm weitergegeben
+  wird. Die Liste soll beim Bauen aus den Lockfiles entstehen (Rust-Kisten,
+  bei Desktop und Handy auch die npm-Pakete). Offen ist, womit sie erzeugt
+  wird und wo man sie in den Apps findet; eine Seite „Über Aperio“ gibt es
+  bisher nicht.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Thunderbird-Integration — optional, via CalDAV möglich (§25)
