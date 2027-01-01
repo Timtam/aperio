@@ -518,13 +518,16 @@ mod tests {
         };
         let (bo, cy) = (named("Bo", "x@x.org", "1"), named("Cy", "x@x.org", "2"));
         assert!(same(&[bo.clone(), cy.clone()], &[cy.clone(), bo.clone()]));
-        assert!(!same(&[bo.clone(), cy.clone()], &[bo.clone()]));
-        assert!(same(&[bo.clone()], &[named("Bo B", "bo@x.org", "1")]));
+        assert!(!same(&[bo.clone(), cy.clone()], std::slice::from_ref(&bo)));
+        assert!(same(
+            std::slice::from_ref(&bo),
+            &[named("Bo B", "bo@x.org", "1")]
+        ));
         // Whoever was typed is known by the address.
-        assert!(same(&[bo.clone()], &[named("", "X@x.org", "")]));
+        assert!(same(std::slice::from_ref(&bo), &[named("", "X@x.org", "")]));
         assert!(!same(&[bo], &[named("Bo", "", "")]));
         let (dee, eve) = (named("Dee", "", "3"), named("Eve", "", ""));
-        assert!(same(&[dee.clone()], &[named("Dee", "", "")]));
+        assert!(same(std::slice::from_ref(&dee), &[named("Dee", "", "")]));
         assert!(!same(&[dee], &[eve]));
         assert!(!ContactField::Members.same(&ada(), &with(&[|c| c.members = Some(Vec::new())])));
     }
