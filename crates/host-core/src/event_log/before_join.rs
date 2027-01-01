@@ -738,6 +738,7 @@ mod tests {
         // An older version, and a migration that would stop what goes before it.
         run("ALTER TABLE tasks DROP COLUMN moved_from;
              ALTER TABLE sync_conflicts DROP COLUMN remote_moved;
+             DROP TABLE heeded_requests;
              PRAGMA user_version = 75;");
         keep(&db.shared()).unwrap();
         run("DROP TABLE before_join_day_markers;

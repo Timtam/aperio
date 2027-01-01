@@ -641,6 +641,31 @@ fn to_save(edited: &Value, task: Option<&Value>) -> Value {
     json!({ "form": form, "task": task, "subtasks": [], "today": "2026-06-01" })
 }
 
+/// A tick on the widget, handed over once more under the same id.
+#[test]
+fn a_tick_is_known_by_its_id() {
+    let (_dir, host) = open_host();
+    let list = make_list(&host, "Home");
+    host.ask(
+        "set_user_pref",
+        json!({ "key": "tasks.checkoffMode", "value": "cycle" }),
+    )
+    .unwrap();
+    let mut task = make_task(&host, &list, "Milch");
+    for (tick, status) in [
+        ("tick-1", "in_progress"),
+        ("tick-1", "in_progress"),
+        ("tick-2", "completed"),
+    ] {
+        let change =
+            json!({ "task": task, "today": "2026-06-01", "by": "widget", "request": tick });
+        host.ask("change_task_status", json!({ "change": change }))
+            .unwrap();
+        task = tasks_in(&host, &list)[0].clone();
+        assert_eq!(task["status"], status, "{tick}");
+    }
+}
+
 /// Nothing is made that could not be found again, and the reason is said.
 #[test]
 fn a_task_needs_a_title_and_a_list() {

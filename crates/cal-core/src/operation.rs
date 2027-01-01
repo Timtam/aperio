@@ -205,7 +205,7 @@ impl SavedBy {
     }
 }
 
-/// Who asks for something new, and as what.
+/// Who asks for something new or for another status, and as what.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct Asked {
@@ -213,7 +213,8 @@ pub struct Asked {
     #[cfg_attr(feature = "ts-export", ts(as = "Option<SavedBy>", optional))]
     pub by: SavedBy,
     /// The id (a UUID) of a request that is kept until it was heard what became of it, as
-    /// one asked of Siri is. Asked for again under the same id, nothing more is created.
+    /// one asked of Siri is, or a tick on the widget. Asked for again under the same id,
+    /// nothing more is created or changed.
     #[serde(default)]
     pub request: Option<String>,
 }

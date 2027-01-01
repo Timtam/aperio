@@ -740,7 +740,7 @@ async fn a_status_that_waits_for_a_moving_task_holds_up_no_other() {
             task: old[1].clone(),
             status: Some(TaskStatus::Completed),
             today,
-            by: SavedBy::You,
+            asked: Asked::default(),
         };
         crate::task_status::change_status(&host, change).await
     };

@@ -38,9 +38,8 @@ pub struct StatusChange {
     pub status: Option<TaskStatus>,
     /// The day it is where it was pressed.
     pub today: NaiveDate,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<SavedBy>", optional))]
-    pub by: SavedBy,
+    #[serde(flatten)]
+    pub asked: Asked,
 }
 
 /// A subtask to create under a task that stands, as both shells hand it in.
@@ -102,7 +101,8 @@ pub struct StatusesWritten {
 }
 
 /// Change the status of a task, and those of its family with it. An error is one before
-/// any of it was written.
+/// any of it was written. Asked for once more under the same id ([`Asked::request`]), it
+/// changes nothing: the task may be at its next turn by then.
 pub async fn change_status(
     host: &TaskWriteHost<'_>,
     change: StatusChange,
@@ -111,9 +111,20 @@ pub async fn change_status(
         mut task,
         status,
         today,
-        by,
+        asked: Asked { by, request },
     } = change;
     let mut family = Family::alone(host, (&task.list_id, &task.id), today, by).await?;
+    if let Some(request) = request {
+        if host.operations.is_heeded(&request) {
+            let now = family.task(&task.id).unwrap_or(&task);
+            return Ok(StatusChanged {
+                status: now.status,
+                others: 0,
+                written: StatusesWritten::default(),
+            });
+        }
+        family.request = Some(request);
+    }
     let status = status.unwrap_or_else(|| {
         let mode = family.settings.checkoff_mode;
         next_status(mode, task.status, family.keeps_in_progress)
@@ -300,6 +311,8 @@ pub(crate) struct Family<'a> {
     keeps_in_progress: bool,
     today: NaiveDate,
     by: SavedBy,
+    /// What its statuses are written for, where that may be asked once more.
+    request: Option<String>,
     /// Held until its statuses are written ([`Self::alone`]).
     turn: Option<Turn>,
 }
@@ -355,6 +368,7 @@ impl<'a> Family<'a> {
             account,
             today,
             by,
+            request: None,
             turn: None,
         }
     }
@@ -416,6 +430,7 @@ impl<'a> Family<'a> {
         let mut written = StatusesWritten::default();
         let mut waiting = Waiting::of(self, pressed);
         let mut me = None;
+        let mut request = self.request.as_deref();
         let now = Utc::now();
         for write in plan {
             let Some(before) = self.task(&write.task_id) else {
@@ -434,6 +449,11 @@ impl<'a> Family<'a> {
                 may_wait: waiting.may(&write.task_id),
                 by: self.by,
             };
+            // Before it goes out: where Aperio ends meanwhile, nobody knows whether it
+            // arrived.
+            if let Some(request) = request.take() {
+                self.host.operations.heed(request);
+            }
             match update_task(self.host, save).await {
                 Ok(saved) => written.saved.push(saved),
                 Err(err) => {

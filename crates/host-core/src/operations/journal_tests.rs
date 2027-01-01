@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::*;
+use crate::db::DbHandle;
 
 /// What a build of each [`VERSION`] wrote, every field of it filled. One that was released is
 /// never edited: where it is not read any more, the version goes up, [`Kept::read`] lifts the
@@ -57,4 +58,18 @@ fn what_every_version_wrote_is_read() {
         reads::<Event>(&build.event, Kind::EditEvent, Kind::DeleteEvent);
         reads::<BookedMeeting>(&build.meeting, Kind::EditMeeting, Kind::DeleteMeeting);
     }
+}
+
+/// A request is known for as long as its file may still lie there.
+#[test]
+fn a_request_is_known_for_thirty_days() {
+    let db = DbHandle::open_in_memory().unwrap();
+    let day = 24 * 60 * 60 * 1000;
+    let known = |request: &str| db.with_read_conn(|c| is_heeded(c, request)).unwrap();
+    let heeds = |request: &str, now: i64| db.with_conn(|c| heed(c, request, now)).unwrap();
+    heeds("first", 0);
+    heeds("second", 29 * day);
+    assert!(known("first") && known("second") && !known("third"));
+    heeds("third", 31 * day);
+    assert!(!known("first") && known("second") && known("third"));
 }

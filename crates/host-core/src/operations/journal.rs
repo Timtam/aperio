@@ -35,7 +35,8 @@ const VERSION: u32 = 1;
 /// book, or one event of a calendar.
 pub(super) type Container = (Subject, String, Option<String>);
 
-/// How long it is known what became of a name Aperio gave.
+/// How long it is known what became of a name Aperio gave, and which requests were carried
+/// out.
 const NAMES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// How many changes that arrived stay in the list.
@@ -1027,6 +1028,26 @@ pub(super) fn photo_of(c: &Connection, id: &str) -> DbResult<Option<ContactPhoto
     Ok(photo.optional()?)
 }
 
+/// From when on what is kept for [`NAMES_KEPT`] is too old at `now`.
+fn too_old(now: i64) -> i64 {
+    now.saturating_sub(i64::try_from(NAMES_KEPT.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// What `request` asked for goes out now.
+pub(super) fn heed(c: &Connection, request: &str, now: i64) -> DbResult<()> {
+    let forget = "DELETE FROM heeded_requests WHERE heeded_at_ms < ?1";
+    c.execute(forget, [too_old(now)])?;
+    let keep = "INSERT OR REPLACE INTO heeded_requests (request, heeded_at_ms) VALUES (?1, ?2)";
+    c.execute(keep, params![request, now])?;
+    Ok(())
+}
+
+/// Whether what `request` asked for went out already.
+pub(super) fn is_heeded(c: &Connection, request: &str) -> DbResult<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM heeded_requests WHERE request = ?1)";
+    Ok(c.query_row(sql, [request], |r| r.get(0))?)
+}
+
 /// The item Aperio named `name` stands as `item` in the container `place` (account and
 /// list).
 pub(super) fn name_became(
@@ -1036,13 +1057,12 @@ pub(super) fn name_became(
     item: &str,
     now: i64,
 ) -> DbResult<()> {
-    let old = now.saturating_sub(i64::try_from(NAMES_KEPT.as_millis()).unwrap_or(i64::MAX));
     // By its name the new part of a split series is found until the old one is cut.
     c.execute(
         "DELETE FROM own_names WHERE named_at_ms < ?1 AND name NOT IN (
             SELECT json_extract(tail_json, '$.event.id') FROM series_splits
              WHERE tail_json IS NOT NULL)",
-        [old],
+        [too_old(now)],
     )?;
     c.execute(
         "INSERT OR REPLACE INTO own_names (name, account_id, list_id, item_id, named_at_ms)

@@ -64,13 +64,26 @@ impl Fixture {
     }
 
     async fn press(&self, task: &Task, status: Option<TaskStatus>) -> StatusChanged {
+        self.asks(task, status, Asked::default()).await
+    }
+
+    async fn asks(&self, task: &Task, status: Option<TaskStatus>, asked: Asked) -> StatusChanged {
         let change = StatusChange {
             task: task.clone(),
             status,
             today: today(),
-            by: SavedBy::You,
+            asked,
         };
         change_status(&self.host(), change).await.unwrap()
+    }
+
+    /// A tick on the widget, by the name its file has.
+    async fn ticks(&self, task: &Task, tick: &str) -> StatusChanged {
+        let asked = Asked {
+            by: SavedBy::Widget,
+            request: Some(tick.into()),
+        };
+        self.asks(task, None, asked).await
     }
 
     pub(crate) async fn completes(&self, task: &Task) -> StatusesWritten {
@@ -248,6 +261,107 @@ async fn a_press_on_the_check_box_leads_where_the_settings_say() {
     assert_eq!(f.press(&trip, None).await.status, TaskStatus::Completed);
     f.says("tasks.checkoffMode", "cycle");
     assert_eq!(f.press(&trip, None).await.status, TaskStatus::InProgress);
+}
+
+/// The phone hands a tick on the widget over once more where Aperio ended before its file was
+/// gone. The task has gone on by then.
+#[tokio::test]
+async fn a_tick_handed_over_once_more_counts_once() {
+    let f = Fixture::new();
+    f.says("tasks.checkoffMode", "cycle");
+    let trip = open("trip", None);
+    f.has("L1", std::slice::from_ref(&trip));
+    let begun = f.ticks(&trip, "tick-1").await;
+    assert_eq!(became(&begun.written.saved), ["trip InProgress"]);
+    let trip = begun.written.saved[0].clone();
+    let again = f.ticks(&trip, "tick-1").await;
+    assert_eq!(again.status, TaskStatus::InProgress);
+    assert!(again.written.saved.is_empty() && again.written.own_failure.is_none());
+    assert_eq!(became(&f.sent()), ["trip InProgress"]);
+    let next = f.ticks(&trip, "tick-2").await;
+    assert_eq!(became(&next.written.saved), ["trip Completed"]);
+}
+
+/// The same with the next turn of a repeating task: it is that one's row by then.
+#[tokio::test]
+async fn a_tick_handed_over_once_more_leaves_the_next_turn() {
+    let f = Fixture::new();
+    let daily = serde_json::json!({"frequency": "daily", "interval": 1});
+    let shown = Task {
+        scheduled_date: Some(today()),
+        recurrence: Some(serde_json::from_value(daily).unwrap()),
+        ..open("water", None)
+    };
+    f.has("L1", std::slice::from_ref(&shown));
+    f.ticks(&shown, "tick-1").await;
+    let next = Task {
+        scheduled_date: today().succ_opt(),
+        ..shown
+    };
+    f.has("L1", std::slice::from_ref(&next));
+    assert_eq!(f.ticks(&next, "tick-1").await.status, TaskStatus::Open);
+    assert_eq!(f.sent().len(), 1);
+    f.ticks(&next, "tick-2").await;
+    assert_eq!(f.sent()[1].scheduled_date, next.scheduled_date);
+}
+
+/// Nor does it count twice where the first is still to go out, or Aperio ended while it was
+/// on its way.
+#[tokio::test]
+async fn a_tick_counts_once_while_the_first_is_not_through() {
+    let f = Fixture::new();
+    f.says("tasks.checkoffMode", "cycle");
+    let trip = open("trip", None);
+    f.has("L1", std::slice::from_ref(&trip));
+    f.is_offline(true);
+    let waits = f.ticks(&trip, "tick-1").await;
+    assert_eq!(became(&waits.written.saved), ["trip InProgress waits"]);
+    let trip = waits.written.saved[0].clone();
+    assert!(f.ticks(&trip, "tick-1").await.written.saved.is_empty());
+
+    let f = Fixture::new();
+    f.says("tasks.checkoffMode", "cycle");
+    let pack = open("pack", None);
+    f.has("L1", std::slice::from_ref(&pack));
+    {
+        let mut tick = std::pin::pin!(f.ticks(&pack, "tick-1"));
+        // As far as to its request.
+        assert!(futures::poll!(&mut tick).is_pending());
+    }
+    // Its id was kept before that went out.
+    let again = f.ticks(&pack, "tick-1").await;
+    assert_eq!(became(&again.written.saved), [""; 0]);
+    assert!(f.sent().is_empty(), "{:?}", f.sent());
+}
+
+#[tokio::test]
+async fn a_tick_in_a_list_of_this_device_counts_once() {
+    let f = Fixture::new();
+    f.says("tasks.checkoffMode", "cycle");
+    let trip = f.keeps(&f.local_list("Home"), "Trip", None);
+    let begun = f.ticks(&trip, "tick-1").await;
+    assert_eq!(became(&begun.written.saved), ["Trip InProgress"]);
+    let trip = begun.written.saved[0].clone();
+    assert!(f.ticks(&trip, "tick-1").await.written.saved.is_empty());
+    let next = f.ticks(&trip, "tick-2").await;
+    assert_eq!(became(&next.written.saved), ["Trip Completed"]);
+}
+
+/// One that came to nothing may be handed over once more.
+#[tokio::test]
+async fn a_tick_that_changed_nothing_is_not_used_up() {
+    let f = Fixture::new();
+    let done = row("trip", None, TaskStatus::Completed);
+    f.has("L1", std::slice::from_ref(&done));
+    let host = f.host();
+    let asked = || Asked {
+        by: SavedBy::Widget,
+        request: Some("tick-1".into()),
+    };
+    f.asks(&done, Some(TaskStatus::Completed), asked()).await;
+    assert!(!host.operations.is_heeded("tick-1"));
+    f.asks(&done, Some(TaskStatus::Open), asked()).await;
+    assert!(host.operations.is_heeded("tick-1"));
 }
 
 /// One that is begun is on today, where its list says so and its account keeps that it was

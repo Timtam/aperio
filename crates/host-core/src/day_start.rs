@@ -10,7 +10,7 @@ use cal_core::day_start::{
 };
 use cal_core::failure_words::{failure_of_writes, write_failed, Failure, WritesStep};
 use cal_core::message::Message;
-use cal_core::operation::{is_leaving, SavedBy};
+use cal_core::operation::{is_leaving, Asked, SavedBy};
 use cal_core::outcome::{Outcome, Stands};
 use cal_core::settings::Settings;
 use cal_core::task_change::TaskChange;
@@ -526,7 +526,7 @@ impl DayStarts<'_> {
                 task,
                 status: Some(TaskStatus::Completed),
                 today: self.today,
-                by: SavedBy::You,
+                asked: Asked::default(),
             };
             // One after the other: tasks above them go by what is done below.
             match change_status(&self.tasks.writes, press).await {

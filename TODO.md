@@ -112,7 +112,7 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
 
 ### A5 · Benachrichtigungs-Aktionen (§14.3)
 - [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
-- [ ] Handler: snooze (neu planen), mark-done, open-from-notification
+- [ ] Handler: snooze (neu planen), mark-done, open-from-notification. „Erledigt“ nennt dem Kern eine eigene Kennung je Druck (`Asked::request`), wie ein Haken im Widget: Endet Aperio dabei, zählt er sonst beim nächsten Start noch einmal
 - Einstieg: `desktop/src-tauri/src/toast.rs` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (unten), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
 - [ ] **macOS/Linux: Klick auf die Benachrichtigung öffnet nichts** (dort
   bleibt das Plugin ohne Klick-Haken; `tauri-plugin-notification` ab 2.6 hat
@@ -999,16 +999,19 @@ Vorschläge sind nicht aufgenommen.
       Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
       verworfene Abhaken noch nachgesehen wird.
 
-- [ ] **Im Widget abgehakt, und Aperio endet, bevor es die Datei leert: Der
-      Tipp gilt noch einmal** (Nebenbefund aus Stufe 7-5, gelesen 2026-12-24):
-      Eine erledigte Aufgabe wird übersprungen. Zählt der Haken aber durch die
-      Zustände (offen, in Arbeit, erledigt), geht er einen Schritt weiter, und
-      bei einer sich wiederholenden Aufgabe kann der nächste Durchgang gleich
-      mit abgehakt werden (`drainQueuedActions` in
-      mobile/src/state/queuedActions.ts). Ein Anlegen über Siri erkennt der
-      Kern seit 7-5 an der Kennung des Auftrags wieder (`Asked::request`); das
-      Abhaken bräuchte dasselbe: die Kennung des Tipps im Journal merken und
-      einen zweiten mit ihr übergehen.
+- [ ] **Im Widget abgehakt, gezählt wird der Durchgang, der beim Auftrag dran
+      ist, nicht der gezeigte** (gelesen 2027-01-01): Der Tipp nennt nur die
+      Aufgabe. Hat ein anderes Gerät den gezeigten Durchgang einer sich
+      wiederholenden Aufgabe schon erledigt und steht das Widget noch auf dem
+      alten Stand, erledigt der Tipp den nächsten. Trüge er den Tag der Zeile,
+      könnte der Kern ihn ablehnen wie einen zweiten Druck in der App
+      (`change_status`); das braucht Swift und Kotlin.
+
+- [ ] **Eine eigene, sich wiederholende Aufgabe abzuhaken und ihren nächsten
+      Durchgang anzulegen sind zwei Schritte** (gelesen 2027-01-01): Endet
+      Aperio genau dazwischen, hört die Aufgabe auf, sich zu wiederholen
+      (`update_task_with_spawn` in crates/adapter-local/src/tasks.rs). Beides
+      gehört in eine Transaktion.
 
 - [x] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
       Editor in einen anderen Kalender** (Prüfrunde 3 von #356): Rückfrage und

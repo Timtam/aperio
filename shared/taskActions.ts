@@ -6,7 +6,7 @@ import type { FamilyMove } from './generated/FamilyMove';
 import type { FamilyTarget } from './generated/FamilyTarget';
 import type { NewTask } from './generated/NewTask';
 import type { Said } from './generated/Said';
-import type { SavedBy } from './generated/SavedBy';
+import type { Asked } from './generated/Asked';
 import type { Stands } from './generated/Stands';
 import type { TaskChange } from './generated/TaskChange';
 import type { TaskDone } from './generated/TaskDone';
@@ -52,8 +52,9 @@ type Save = Omit<TaskToSave, 'today'>;
 /** Each of them says what became of it and never rejects; `null` where a question was left
  *  without an answer, so nothing happened. */
 export interface TaskActions {
-  /** Give a task a status, or press its check box where none is named. */
-  press(task: Task, status?: TaskStatus, by?: SavedBy): Promise<TaskTold>;
+  /** Give a task a status, or press its check box where none is named. `asked` by somebody
+   *  who may ask once more: under the same id it counts once. */
+  press(task: Task, status?: TaskStatus, asked?: Asked): Promise<TaskTold>;
   /** Plan it, send it to the backlog, or give it another priority. */
   change(task: Task, change: TaskChange): Promise<TaskTold>;
   addSubtask(parent: Task, title: string): Promise<TaskTold>;
@@ -95,8 +96,12 @@ export function taskActions(t: Translate, language: string): TaskActions {
     return made;
   };
   return {
-    press: (task, status, by) =>
-      done(hostCall('change_task_status', { change: { task, status, by, today: todayIsoKey() } })),
+    press: (task, status, asked) =>
+      done(
+        hostCall('change_task_status', {
+          change: { task, status, today: todayIsoKey(), ...asked },
+        }),
+      ),
     change: (task, change) =>
       done(hostCall('change_task', { change: { task, ...change, today: todayIsoKey() } })),
     addSubtask: (parent, title) =>
