@@ -404,7 +404,7 @@ fn exceptions_of(
         tail_tzid: tzid.map(str::to_owned),
         deleted: plan.deleted.clone(),
         standing: plan.standing.clone(),
-        old_start: asked.whole.then_some(*cut),
+        old_start: asked.whole.then(|| slot(*cut, &old.clock(device), device)),
     });
     answer.exceptions
 }
@@ -420,12 +420,17 @@ fn slots_between(
     occurrences_between(series, device, from, to)
         .unwrap_or_default()
         .into_iter()
-        .map(|at| TailSlot {
-            at,
-            day: clock.day(at),
-            device_day: device.wall(at).date(),
-        })
+        .map(|at| slot(at, &clock, device))
         .collect()
+}
+
+/// `at` and the days it falls on, by `clock` and on the device's calendar.
+fn slot(at: DateTime<Utc>, clock: &SeriesClock<'_>, device: Zone) -> TailSlot {
+    TailSlot {
+        at,
+        day: clock.day(at),
+        device_day: device.wall(at).date(),
+    }
 }
 
 /// What a whole series is written with as a new one: moved to another calendar, or copied,
