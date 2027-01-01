@@ -1050,7 +1050,7 @@
         "tail_tzid": "Europe/Berlin",
         "tail_rule": "FREQ=WEEKLY;BYDAY=TU",
         "deleted": ["2026-09-07T07:00:00.000Z"],
-        "old_start": "2026-08-19T07:00:00.000Z"
+        "old_start": { "at": "2026-08-19T07:00:00.000Z", "day": "2026-08-19", "device_day": "2026-08-19" }
       },
       "expected": {
         "exceptions": ["2026-09-08T07:00:00.000Z"],

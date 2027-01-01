@@ -217,6 +217,35 @@ fn a_series_moves_with_the_date_of_the_occurrence_that_was_edited() {
     assert_eq!(saved.opened.start, series.start);
 }
 
+/// Begun on a Monday, repeated on Wednesdays, and the Monday is deleted: other apps would
+/// show it again on its new day.
+#[test]
+fn a_first_date_beside_its_rule_stays_deleted() {
+    let begun = "2026-08-03 08:00";
+    for (as_row, calendar) in [(false, "c1"), (true, "c1"), (false, "c2")] {
+        let mut series = mondays();
+        let repeat = series.recurrence.as_mut().unwrap();
+        repeat.rrule = "FREQ=WEEKLY;BYDAY=WE".into();
+        let rows = if as_row {
+            vec![deleted(begun)]
+        } else {
+            repeat.exceptions = vec![at(begun)];
+            Vec::new()
+        };
+        let slot = "2026-08-05 08:00";
+        let shown = date(&series, slot);
+        let edited = EditedEvent {
+            calendar_id: calendar.into(),
+            ..at_time(untouched(&shown), "2026-08-06 08:00")
+        };
+        let saved = on(&edited, &shown, Some(slot)).whole(&series, &rows);
+        let (start, rrule, gone) = repeats(&saved.unwrap().event);
+        assert_eq!(start, "2026-08-04 08:00");
+        assert_eq!(rrule, "FREQ=WEEKLY;BYDAY=TH");
+        assert_eq!(gone, ["2026-08-04 08:00"], "{as_row} {calendar}");
+    }
+}
+
 #[test]
 fn a_rule_that_cannot_move_is_refused_in_words() {
     let mut series = mondays();

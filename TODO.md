@@ -1317,22 +1317,15 @@ Vorschläge sind nicht aufgenommen.
       erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
       sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
       `sync_error` liest `forbidden` weiter als Anmeldefehler.
-- [ ] **Neuer Beginn verliert die Löschung eines ersten Termins neben der
-      Regel.** Eine Serie, deren Beginn nicht auf ihrer eigenen Regel liegt
-      (an einem Montag angelegt, wiederholt mittwochs; Anbieter zeigen den
-      Montag), deren erster Termin gelöscht ist, verliert diese Löschung,
-      wenn der Editor sie mit neuem Beginn, neuer Ganztägig-Wahl oder einer
-      Regel von einem anderen Beginn schreibt (198), mit oder ohne
-      Kalenderwechsel: `tailSeriesFor` platziert die Löschungen über die
-      Plätze, die `expandAll` erzeugt, und der Kern (`cal_core::expansion`)
-      erzeugt einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
-      eine Löschung ohne alten Platz fallen. Im neuen Kalender oder nach dem
-      Speichern ist der gelöschte Montag wieder da. Abhilfe: beim Ganzen ab
-      dem eigenen Beginn (`whole`) den Beginn als ersten Platz beider Serien
-      mitgeben. Verschieben, Kopieren und Duplizieren betrifft es nicht
-      (#126: dort bleibt jede Löschung, wo sie ist). Gefunden in der dritten
-      Prüfrunde von #126 (2026-10-18), älter als #126.
-
+- [ ] **Der erste Tag einer Serie, der nicht auf ihrer Regel liegt.** An einem
+      Montag angelegt, wiederholt mittwochs: Aperio zeigt den Montag nie und
+      erinnert nicht an ihn, und der Editor lässt das ohne Hinweis zu. Google
+      und iCloud zeigen ihn vermutlich. „Dieser und alle folgenden“ vom ersten
+      Mittwoch an nimmt ihn dort unbemerkt mit. Erst an beiden Anbietern
+      messen (auch, ob sie eine Ausnahme auf einem solchen Beginn achten),
+      dann entscheiden, ob Aperio ihn zeigt oder beim Speichern fragt. Eine
+      gelöschte erste Serienstelle kommt seit dem 1.1.2027 nicht mehr wieder,
+      wenn die Serie mit neuem Beginn geschrieben wird.
 
 - [ ] **Kopierknopf im Konflikt-Bildschirm des Handys.** Der
       Konflikt-Bildschirm auf dem Handy

@@ -784,23 +784,35 @@ impl<'a> ClockMove<'a> {
 
     /// Every exception moved by `shift` in wall time, as every occurrence
     /// moves: one that cancels an occurrence moves with it onto the new
-    /// clock, one that cancels nothing stays as written. A moved one in a
+    /// clock, one that cancels nothing stays as written. One on the start
+    /// goes with it besides, to `start_after`: the start may lie off its rule,
+    /// and be shown by other apps, or stay where its occurrence moves away
+    /// from — unless a later occurrence came to stand there. A moved one in a
     /// time the new clock skips refuses.
-    fn move_exceptions(&self, shift: Duration) -> Result<Vec<String>, ClockChangeRefusal> {
+    fn move_exceptions(
+        &self,
+        shift: Duration,
+        start_after: DateTime<Utc>,
+    ) -> Result<Vec<String>, ClockChangeRefusal> {
         let mut moved: Vec<String> = Vec::new();
         for text in &self.question.exceptions {
             let at = DateTime::parse_from_rfc3339(text)
                 .map_err(|_| ClockChangeRefusal::Unreadable)?
                 .with_timezone(&Utc);
-            let nominals = self.cancelled(at);
-            let texts = if nominals.is_empty() {
-                vec![text.clone()]
-            } else {
-                nominals
-                    .into_iter()
-                    .map(|nominal| instant_on(self.after_zone, nominal + shift).map(instant_text))
-                    .collect::<Result<Vec<_>, _>>()?
-            };
+            let mut texts = (self.cancelled(at).into_iter())
+                .map(|nominal| instant_on(self.after_zone, nominal + shift).map(instant_text))
+                .collect::<Result<Vec<_>, _>>()?;
+            // What stood where the start does now, before the move.
+            let stood = self.after_zone.wall(start_after) - shift;
+            if at == self.start && (texts.is_empty() || stood < self.wall_before) {
+                texts.push(if start_after == at {
+                    text.clone()
+                } else {
+                    instant_text(start_after)
+                });
+            } else if texts.is_empty() {
+                texts.push(text.clone());
+            }
             for text in texts {
                 if !moved.contains(&text) {
                     moved.push(text);
@@ -873,7 +885,7 @@ impl<'a> ClockMove<'a> {
                 Err(reason) => return refused(reason),
             },
         };
-        match self.move_exceptions(shift) {
+        match self.move_exceptions(shift, start_after) {
             Ok(exceptions) => ClockChangeAnswer::Changed {
                 rrule: self.with_end(rule, start_after, shift),
                 start: start_text,
@@ -953,7 +965,7 @@ pub fn series_clock_change(question: &ClockChangeQuestion) -> Option<SeriesClock
         let shift = series.rule_shift();
         match start_after {
             Err(reason) => refused(reason),
-            Ok(start_after) => match series.move_exceptions(shift) {
+            Ok(start_after) => match series.move_exceptions(shift, start_after) {
                 Ok(exceptions) => ClockChangeAnswer::Changed {
                     rrule: series.with_end(rrule.to_string(), start_after, shift),
                     start: if moves_back {
@@ -1272,6 +1284,59 @@ mod tests {
         };
         assert_eq!(start, "2026-11-02T23:00:00Z");
         assert!(rrule.starts_with("FREQ=WEEKLY;BYDAY=TU;"), "{rrule}");
+    }
+
+    /// A deleted start off its rule is no occurrence, but other apps show it.
+    #[test]
+    fn an_exception_on_a_start_off_its_rule_goes_with_the_start() {
+        let mut q = question(
+            "FREQ=WEEKLY;BYDAY=WE",
+            "2026-11-02T08:00:00Z",
+            Some("Europe/Berlin"),
+            Some("Europe/Berlin"),
+        );
+        // The second names nothing at all.
+        q.exceptions = vec!["2026-11-02T08:00:00Z".into(), "2026-11-03T08:00:00Z".into()];
+        let series = ClockMove::read(&q).expect("a series");
+        for (start, goes_to) in [
+            (StartMove::Shift, "2026-11-02T09:00:00Z"),
+            (StartMove::Keep, "2026-11-02T08:00:00Z"),
+        ] {
+            let ClockChangeAnswer::Changed { exceptions, .. } =
+                series.moved_by(Duration::minutes(60), start)
+            else {
+                panic!("a move");
+            };
+            assert_eq!(exceptions, [goes_to, "2026-11-03T08:00:00Z"]);
+        }
+    }
+
+    /// The start stays at its instant, on a Monday in New York, and its occurrence moves on.
+    /// The deletion holds for both. The other way a later occurrence comes to stand there.
+    #[test]
+    fn a_deleted_start_stays_deleted_where_its_occurrence_moves_away() {
+        let deleted = |rrule: &str, start: &str, from: &str, to: &str| {
+            let mut q = question(rrule, start, Some(from), Some(to));
+            q.exceptions = vec![start.into()];
+            let change = series_clock_change(&q).expect("a change");
+            let ClockChangeAnswer::Changed {
+                start, exceptions, ..
+            } = change.as_rule
+            else {
+                panic!("a move");
+            };
+            (start, exceptions)
+        };
+        let weekdays = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+        let (tuesday, wednesday) = ("2026-11-03T00:00:00Z", "2026-11-04T00:00:00Z");
+        let (start, exceptions) = deleted(weekdays, tuesday, "Asia/Tokyo", "America/New_York");
+        assert_eq!(start, tuesday);
+        assert_eq!(exceptions, [wednesday, tuesday]);
+
+        let evening = "2026-11-03T23:00:00Z";
+        let (start, exceptions) = deleted(weekdays, evening, "America/New_York", "Asia/Tokyo");
+        assert_eq!(start, evening);
+        assert_eq!(exceptions, ["2026-11-02T23:00:00Z"]);
     }
 
     #[test]

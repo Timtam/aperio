@@ -288,6 +288,28 @@ fn a_moved_series_takes_the_rule_of_its_copy_along() {
     assert_eq!(texts(deleted), ["2026-08-11 09:00"]);
 }
 
+/// Also where the copy begins beside its own rule, on a Monday that is deleted.
+#[test]
+fn a_deleted_start_of_a_copy_beside_its_rule_stays_deleted() {
+    let was = mondays(json!({}));
+    let a_day_later = change(
+        Reach::Whole,
+        &was,
+        starts(was.clone(), "2026-08-04 08:00", 30),
+    );
+    let own = Event {
+        recurrence: Some(EventRecurrence {
+            rrule: "FREQ=WEEKLY;BYDAY=WE;COUNT=10".into(),
+            exceptions: vec![at("2026-08-03 08:00")],
+        }),
+        ..copy(was.clone())
+    };
+    let now = over(gets(&a_day_later, &own, &[]));
+    assert_eq!(rule(&now), "FREQ=WEEKLY;BYDAY=TH;COUNT=10");
+    let deleted = &now.recurrence.unwrap().exceptions;
+    assert_eq!(texts(deleted), ["2026-08-04 08:00"]);
+}
+
 /// A copy that began a week later is moved as far, not to the start of the other.
 #[test]
 fn a_series_that_began_on_another_day_moves_by_the_same_distance() {

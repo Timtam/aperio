@@ -431,6 +431,85 @@ fn a_whole_series_moves_with_all_that_was_deleted() {
     assert_eq!(edit.written().1, ["2026-08-03 09:00"]);
 }
 
+/// Wednesdays begun on a Monday, which is deleted: no occurrence of its rule, but what
+/// other apps show.
+fn begun_beside_its_rule(gone: &[&str]) -> GivenRow {
+    repeating("FREQ=WEEKLY;BYDAY=WE", "2026-08-03 08:00").without(gone)
+}
+
+const BEGUN: &str = "2026-08-03 08:00";
+
+/// The whole series from its start, put to `to`.
+fn all_of<'a>(master: &'a GivenRow, to: &'a str) -> Edit<'a> {
+    Edit {
+        whole: true,
+        ..Edit::new(master, BEGUN, to)
+    }
+}
+
+/// It goes with the start, and takes no occurrence of the rule along that nobody deleted.
+#[test]
+fn a_deleted_start_beside_its_rule_stays_deleted() {
+    for (gone, to, rule, left) in [
+        (
+            &[BEGUN][..],
+            "2026-08-04 08:00",
+            "TH",
+            &["2026-08-04 08:00"][..],
+        ),
+        (&[BEGUN], "2026-08-03 09:00", "WE", &["2026-08-03 09:00"]),
+        // The Wednesday two days later is a Monday now: it stays.
+        (&[BEGUN], "2026-08-01 08:00", "MO", &["2026-08-01 08:00"]),
+        (
+            &[BEGUN, "2026-08-19 08:00"],
+            "2026-08-04 08:00",
+            "TH",
+            &["2026-08-04 08:00", "2026-08-20 08:00"],
+        ),
+    ] {
+        let series = begun_beside_its_rule(gone);
+        let (rrule, exceptions) = all_of(&series, to).written();
+        assert_eq!(rrule, format!("FREQ=WEEKLY;BYDAY={rule}"), "{to}");
+        assert_eq!(exceptions, left, "{to}");
+    }
+    let series = begun_beside_its_rule(&[BEGUN]);
+    let of_days = Edit {
+        all_day: true,
+        ..all_of(&series, "2026-08-02 22:00")
+    };
+    assert_eq!(of_days.written().1, ["2026-08-02 22:00"]);
+    // As a provider lists it that keeps a row for what is deleted.
+    let (series, rows) = (begun_beside_its_rule(&[]), [cancelled(BEGUN)]);
+    let edit = Edit {
+        rows: &rows,
+        ..all_of(&series, "2026-08-04 08:00")
+    };
+    assert_eq!(edit.written().1, ["2026-08-04 08:00"]);
+}
+
+/// On its rule the start is an occurrence like any other: deleted where that day was.
+#[test]
+fn a_start_put_on_its_rule_is_deleted_on_its_day_only() {
+    let series = begun_beside_its_rule(&[BEGUN]);
+    let written = |to, rule| {
+        let mut edit = all_of(&series, to).setting(Some(rule));
+        // Set back to what it was after it had moved with the date.
+        edit.rule.as_mut().unwrap().touched = true;
+        edit.written().1
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(written("2026-08-05 08:00", "FREQ=WEEKLY;BYDAY=WE"), none);
+    let both = "FREQ=WEEKLY;BYDAY=MO,WE";
+    assert_eq!(written("2026-08-03 09:00", both), ["2026-08-03 09:00"]);
+}
+
+#[test]
+fn a_start_that_leaves_its_rule_stays_deleted() {
+    let series = repeating("FREQ=WEEKLY;BYDAY=MO", BEGUN).without(&[BEGUN]);
+    let edit = all_of(&series, "2026-08-03 09:00").setting(Some("FREQ=WEEKLY;BYDAY=WE"));
+    assert_eq!(edit.written().1, ["2026-08-03 09:00"]);
+}
+
 /// 18:00 is nearer to the next midnight: the exception would have deleted the next day.
 #[test]
 fn a_deleted_evening_is_its_own_day_once_the_series_is_all_day() {

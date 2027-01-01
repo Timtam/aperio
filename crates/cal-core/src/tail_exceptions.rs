@@ -54,6 +54,11 @@
 //! is saving — unless the whole series is rewritten from its own start
 //! (`old_start`, decision 198), whose first occurrence may stay deleted.
 //!
+//! Such a start may lie off its rule: begun on a Monday, repeated on Wednesdays. It is no
+//! occurrence here, but other apps show it, so a deletion can name it. It goes with the
+//! start while the new one lies off its rule too, and otherwise stays on its day like any
+//! other.
+//!
 //! [`crate::series_tail`] expands both series and hands over each occurrence with the
 //! day it falls on, on its series' own clock and on the device's calendar. What is
 //! decided here: which old occurrence a deletion names, by place or by day, and what is
@@ -113,7 +118,7 @@ pub struct TailExceptionsQuestion {
     /// may stay deleted. `None` where the first old slot is the cut, and the first
     /// occurrence of the new series the one being saved.
     #[cfg_attr(test, serde(default))]
-    pub old_start: Option<DateTime<Utc>>,
+    pub old_start: Option<TailSlot>,
 }
 
 /// How the deleted occurrences went over to the new series.
@@ -331,12 +336,12 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
     // first occurrences are the first places either way.
     let first_of_tail = question.tail.first();
     let tail_on_rule = first_of_tail.is_some_and(|it| same_tail(it.at, question.tail_start));
-    let aligned = match question.old_start {
+    let aligned = match &question.old_start {
         None => tail_on_rule,
         Some(old_start) => {
             let first = question.old_slots.first();
             first_of_tail.is_some()
-                && tail_on_rule == first.is_some_and(|it| same_old(it.at, old_start))
+                && tail_on_rule == first.is_some_and(|it| same_old(it.at, old_start.at))
         }
     };
     // A day on the clock both series repeat on, or the device's when they have
@@ -390,17 +395,27 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
     let mut exceptions = question.standing.clone();
     let mut dropped = Vec::new();
     for deleted in &question.deleted {
+        let first = question.old_start.as_ref();
+        let first = first.filter(|it| same_old(it.at, *deleted));
+        let goes_with_the_start = first.is_some() && !tail_on_rule;
+        if goes_with_the_start {
+            exceptions.push(question.tail_start);
+        }
         let mut slots = question.old_slots.iter();
         let place = slots.position(|slot| same_old(slot.at, *deleted));
-        let target = place.and_then(|place| match carried_by {
-            TailCarry::Place => question.tail.get(place),
-            TailCarry::Day => on_its_day(&question.old_slots[place]),
-        });
+        let target = match (place, carried_by) {
+            (Some(place), TailCarry::Place) => question.tail.get(place),
+            (Some(place), TailCarry::Day) => on_its_day(&question.old_slots[place]),
+            // Another occurrence on that day is one nobody deleted.
+            (None, _) if goes_with_the_start => None,
+            (None, _) => first.and_then(on_its_day),
+        };
         // Never the occurrence that is being saved, which a whole series rewritten from
         // its own start does not name.
         let is_saved = |at| question.old_start.is_none() && same_tail(at, question.tail_start);
         match target {
             Some(found) if !is_saved(found.at) => exceptions.push(found.at),
+            _ if goes_with_the_start => {}
             _ => dropped.push(*deleted),
         }
     }
@@ -915,14 +930,14 @@ mod tests {
         let mut q = question(mondays(0), mondays(1), &["2026-09-07T07:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
-        q.old_start = Some(at("2026-08-19T07:00:00.000Z"));
+        q.old_start = Some(slot("2026-08-19T07:00:00.000Z", "2026-08-19"));
         q.tail_start = at("2026-08-20T07:00:00.000Z");
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
         assert_eq!(answer.exceptions, all(["2026-09-08T07:00:00.000Z"]));
 
         // One on its rule and one off it do not line up.
-        q.old_start = Some(at("2026-08-24T07:00:00.000Z"));
+        q.old_start = Some(slot("2026-08-24T07:00:00.000Z", "2026-08-24"));
         assert_eq!(tail_exceptions(&q).carried_by, TailCarry::Day);
     }
 
@@ -933,7 +948,7 @@ mod tests {
         let mut q = question(mondays(0), mondays(1), &["2026-08-24T07:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
-        q.old_start = Some(at("2026-08-24T07:00:00.000Z"));
+        q.old_start = Some(slot("2026-08-24T07:00:00.000Z", "2026-08-24"));
         assert_eq!(
             tail_exceptions(&q).exceptions,
             all(["2026-08-25T07:00:00.000Z"])
