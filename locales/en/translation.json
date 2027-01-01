@@ -2004,6 +2004,14 @@
         "alwaysOccurrenceMessage": "You organize \"{{title}}\". Deleting this occurrence cancels it. {{sentence}}",
         "alwaysThisAndFutureMessage": "You organize \"{{title}}\". Deleting cancels this and all following occurrences. {{sentence}}"
       },
+      "moveChoice": {
+        "title": "Move event?",
+        "message": "You organize \"{{title}}\". Should the attendees be told that you move it?",
+        "tell": "Move & notify attendees",
+        "silently": "Move without notifying",
+        "always": "{{sentence}} Move \"{{title}}\"?",
+        "move": "Move"
+      },
       "birthdayTitle": "Birthday",
       "birthdayAge": "Turns {{age}} years old",
       "birthdayHint": "Birthdays come from your contacts. Edit the contact in your address book to change the date.",

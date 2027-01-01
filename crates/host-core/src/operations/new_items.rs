@@ -1337,10 +1337,12 @@ impl Operations {
 
     /// The new item `id` was created in another container instead, as the item `to` of that
     /// (its account, its list and the id): that takes the place of what this one was to.
+    /// `told` says whether its guests were invited to it there.
     pub(crate) fn went_elsewhere<T: Waits>(
         &self,
         (account, list, id): (&str, &str, &str),
         to: (&str, &str, &str),
+        told: bool,
     ) {
         let dropped = self.db.with_immediate_tx(|tx| {
             let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
@@ -1352,7 +1354,7 @@ impl Operations {
             // One that was turned away there meanwhile takes the place of nothing yet.
             match creation(&there).filter(|new| new.state != OperationState::Landed) {
                 Some(new) => replaced::goes_with(tx, &op.id, &new.id)?,
-                None => replaced::goes_on::<T>(tx, &op.id, now_ms())?,
+                None => replaced::goes_on_elsewhere::<T>(tx, &op.id, told, now_ms())?,
             }
             drop_new(tx, op)?;
             Ok(places)

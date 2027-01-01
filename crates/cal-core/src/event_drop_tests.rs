@@ -280,7 +280,7 @@ fn only_what_can_go_there_is_offered() {
         let ids = question.choices.iter().map(|choice| choice.id.clone());
         ids.collect::<Vec<_>>()
     };
-    let asks = ask_along("Standup", None);
+    let asks = ask_along("Standup", None, true);
     assert_eq!(choices(&asks), ["occurrence", "series"]);
     assert!(say("de", &asks.text).contains("die ganze Serie verschieben?"));
 
@@ -288,7 +288,7 @@ fn only_what_can_go_there_is_offered() {
     let moved = place("2026-06-09", None).moved_series(&second, &second, false, zone(BERLIN));
     let why = moved.unwrap_err();
     assert_eq!(why, ShiftRefusal::OrdinalWeekday);
-    let asks = ask_along("Standup", Some(why));
+    let asks = ask_along("Standup", Some(why), false);
     assert_eq!(choices(&asks), ["occurrence"]);
     assert!(say("de", &asks.text).contains("gezählten Wochentag"));
     let stays = stays_words("Standup", why);

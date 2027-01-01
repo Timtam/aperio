@@ -16,6 +16,7 @@ export const brought = (text: string, more: Partial<EventBrought> = {}): Step<Ev
   said: words(text),
   stands: 'whole',
   event: null,
+  to_send: [],
   ...more,
 });
 

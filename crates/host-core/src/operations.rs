@@ -543,10 +543,9 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
-    /// The deletions the provider left undone when it answered a save with `self`, made from
-    /// `before` where that is known: for each the item as it stands there again, and whether
-    /// somebody may be told that it goes.
-    fn left_undone(&self, _before: Option<&Self>) -> Vec<(Self, bool)> {
+    /// The deletions the provider left undone when it answered the save `saved` with `self`.
+    /// `None` where no change was kept for that.
+    fn left_undone(&self, _saved: Option<&Operation<Change<Self>>>) -> Vec<Undone<Self>> {
         Vec::new()
     }
 
@@ -1147,6 +1146,16 @@ pub(crate) enum Stopped {
     Done(Box<Task>),
     /// It cannot be done any more.
     Fails(Error),
+}
+
+/// A deletion its provider left undone ([`Waits::left_undone`]).
+pub(crate) struct Undone<T> {
+    /// The item as it stands there again.
+    pub item: T,
+    /// Its guests may be told that it goes.
+    pub tells: bool,
+    /// They are told by your word on the save, and you are not asked about it again.
+    pub is_agreed: bool,
 }
 
 /// A change of the journal for as long as its request is on its way from here.
@@ -3418,10 +3427,13 @@ impl<T: Waits> Operation<Change<T>> {
 
 impl Operations {
     /// Whether the mail of `op` may go out: you agreed to it in the list, or with the
-    /// save that sends it just now.
+    /// save that sends it just now. Where Aperio tells somebody by itself, that follows from
+    /// a mail that went out: an occurrence is off whose new event they were invited to. What
+    /// you are asked about for something else names its mail all the same.
     fn has_word<C>(&self, op: &Operation<C>) -> bool {
         let agreed = self.agreed.lock().expect("agreed changes poison");
-        op.mail == Some(MailConsent::Given) || agreed.contains_key(&op.id)
+        let follows = op.by_itself && op.tells && op.state != OperationState::Question;
+        op.mail == Some(MailConsent::Given) || follows || agreed.contains_key(&op.id)
     }
 
     /// Who gets mail with `op`, now that its provider has `row`, and may only with your

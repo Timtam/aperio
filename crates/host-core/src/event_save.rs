@@ -566,10 +566,16 @@ impl<'a> EventWriteHost<'a> {
     /// by now: delete this original. `Some` where it is still there. Whoever asks holds its
     /// turn.
     ///
-    /// A move is no cancellation: nobody is mailed. Nor does the request name a version, as
-    /// an original kept for a change made meanwhile would stand beside the event. Sent only
-    /// later, it does: you may have changed the original by then because you want it.
-    async fn delete_original(&self, from: (&str, &str), id: &str) -> Option<OriginalLeft> {
+    /// A move is no cancellation, and its guests are mailed only with `tells`. Nor does the
+    /// request name a version, as an original kept for a change made meanwhile would stand
+    /// beside the event. Sent only later, it does: you may have changed the original by then
+    /// because you want it.
+    async fn delete_original(
+        &self,
+        from: (&str, &str),
+        id: &str,
+        tells: bool,
+    ) -> Option<OriginalLeft> {
         let (account, calendar) = from;
         if account == LOCAL_ID {
             let original = ItemRef::new(calendar, id);
@@ -587,7 +593,7 @@ impl<'a> EventWriteHost<'a> {
         self.operations.item_left::<Event>(account, calendar, id);
         let how = Meant {
             by: SavedBy::Aperio,
-            tells: false,
+            tells,
         };
         let begun = self.begin(account, (calendar, id), (Next::Delete, how), None, true);
         match begun {
@@ -630,7 +636,8 @@ impl<'a> EventWriteHost<'a> {
         };
         // An occurrence nobody changed on its own is skipped by its series.
         let has_row = event_versions::cached(self.cache, account, calendar, id).is_some();
-        let deleted = event_versions::remove(ext.as_ref(), &original, has_row, false);
+        let tells = provider_may_cancel(self.cache, account, calendar, id, sent.tells());
+        let deleted = event_versions::remove(ext.as_ref(), &original, has_row, tells);
         let err = match deleted.await {
             Ok(()) | Err(Error::NotFound(_)) => {
                 self.operations.item_saved::<Event>(sent, None);
@@ -1177,6 +1184,7 @@ async fn create_elsewhere(
     let operations = host.operations;
     let colour = Colour::of(&event, before.as_ref());
     let before = before.map(|before| as_named(before, &event.id));
+    let invites = event.send_invitations;
     let alone = operations.event_here_alone((source, previous), &event, before.as_ref());
     let (event, tells) = alone.map_err(unread)?.ok_or_else(|| {
         let why = host.not_there_yet(source, (previous, &event.id));
@@ -1187,7 +1195,7 @@ async fn create_elsewhere(
     let with_it = still_in(&event, &changed).cloned().collect();
     let mut new = event_write::event_at_target(&event, with_it, source != target);
     // Nobody was told of it so far.
-    new.send_invitations = tells || event.send_invitations;
+    new.send_invitations = tells || invites;
     event_write::guard_create(&mut new);
     calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, calendar)?;
     // What this one was to take the place of may have changed there since. The new one goes on
@@ -1214,12 +1222,15 @@ async fn create_elsewhere(
     // Where it fails, it waits where it was.
     let may_wait = may_wait.then(Asked::default);
     let place = (target, calendar);
+    let tells = new.send_invitations;
     let (created, _) = create_new(host, place, new, may_wait, of, &mut None).await?;
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
     host.keep_colours(&created, &colour, &apart);
-    operations.went_elsewhere::<Event>((source, previous, &event.id), (target, to.0, to.1));
+    let told = tells && calendar_facts::tells_guests(host.registry, host.cache, &created);
+    let was = (source, previous, event.id.as_str());
+    operations.went_elsewhere::<Event>(was, (target, to.0, to.1), told);
     host.kept(previous);
     Ok(created)
 }
@@ -1594,7 +1605,7 @@ async fn copy_and_delete(
     let place = (source, previous);
     created.original_left_in = match deletion {
         Some(sent) => host.send_deletion(place, &id, &sent).await,
-        None => host.delete_original(place, &id).await,
+        None => host.delete_original(place, &id, false).await,
     };
     drop(turn);
     Ok(created)

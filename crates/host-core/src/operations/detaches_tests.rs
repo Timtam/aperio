@@ -7,8 +7,8 @@ use chrono::TimeZone;
 use super::occurrences::{midnight, of_days, standup, FAR, SEVENTEENTH, TENTH};
 use super::*;
 use crate::event_save::{
-    detach_occurrence, settle_event, split_series, update_event, Detach, EventCreate, EventSave,
-    SeriesSplit, SeriesSplitOutcome,
+    delete_event, detach_occurrence, settle_event, split_series, update_event, Detach, EventCreate,
+    EventSave, SeriesSplit, SeriesSplitOutcome,
 };
 
 impl Fixture {
@@ -23,13 +23,22 @@ impl Fixture {
         occurrence: DateTime<Utc>,
         title: &str,
     ) -> cal_core::Result<Event> {
+        self.detaches_as(series, occurrence, new(title)).await
+    }
+
+    async fn detaches_as(
+        &self,
+        series: &str,
+        occurrence: DateTime<Utc>,
+        event: cal_core::NewEvent,
+    ) -> cal_core::Result<Event> {
         let detach = Detach {
             calendar_id: CAL.into(),
             series: series.into(),
             occurrence,
             event: EventCreate {
                 calendar_id: CAL.into(),
-                event: new(title),
+                event,
                 use_calendar_defaults: false,
                 may_wait: true,
                 asked: Default::default(),
@@ -265,6 +274,205 @@ async fn one_whose_guests_get_a_file_does_not_wait() {
     assert_eq!(failed.landed(), Landed::Never);
     assert_eq!(f.states(), []);
     assert!(f.left_empty().is_empty());
+}
+
+/// "Standup" with a guest, in a calendar whose provider mails them.
+fn standup_with_a_guest(has_row: bool) -> Fixture {
+    let f = standup(has_row);
+    f.diary.elsewhere("Standup", guest);
+    if has_row {
+        f.diary.elsewhere(&moved_occurrence().id, guest);
+    }
+    f.reads_all();
+    f.listed_as(|calendar| calendar.supports_scheduling = true);
+    f
+}
+
+/// "Retro" with `guests`, who are mailed.
+fn retro_for(guests: &[&str]) -> cal_core::NewEvent {
+    cal_core::NewEvent {
+        attendees: guests.iter().map(|it| (*it).to_owned()).collect(),
+        send_invitations: true,
+        ..new("Retro")
+    }
+}
+
+/// The guests it invites hear that the slot is off as well, with the one word of yours that
+/// they are mailed. Where it invites nobody, or nobody is in it, nobody hears of that either.
+#[tokio::test]
+async fn the_guests_of_one_that_waits_hear_that_its_slot_is_off() {
+    let silent = cal_core::NewEvent {
+        send_invitations: false,
+        ..retro_for(&["ada@example.com"])
+    };
+    for (event, invites) in [
+        (retro_for(&["ada@example.com"]), true),
+        (silent, false),
+        (retro_for(&[]), false),
+    ] {
+        let f = standup_with_a_guest(false);
+        f.offline();
+        let detached = f.detaches_as("Standup", at("10T08:00"), event).await;
+        detached.unwrap();
+        f.diary.asked();
+        let mut asked = f.later().await;
+        if invites {
+            assert!(
+                !asked.iter().any(|it| it.starts_with("create")),
+                "{asked:?}"
+            );
+            f.agrees();
+            asked = f.later().await;
+        }
+        let told = if invites { ", told" } else { "" };
+        let skipped = format!("skip Standup on 2026-08-10{told}");
+        assert_eq!(asked.last(), Some(&skipped), "{asked:?}");
+        assert_eq!(f.states(), [OperationState::Landed; 2]);
+    }
+}
+
+/// You delete it again while nobody knows whether it arrived, and its guests are not to hear
+/// of that: then they do not hear of its slot either.
+#[tokio::test]
+async fn what_you_say_of_its_deletion_counts_for_its_slot() {
+    let lost = || Error::Network("timed out".into());
+    for answer in [Answer::Lost(lost()), Answer::Fails(lost())] {
+        let f = standup_with_a_guest(false);
+        f.answers(answer);
+        let event = retro_for(&["ada@example.com"]);
+        let shown = f.detaches_as("Standup", at("10T08:00"), event).await;
+        let shown = shown.unwrap();
+        assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
+        f.deletes(&shown.id).await.unwrap();
+        f.diary.asked();
+        let asked = f.later().await;
+        assert!(!asked.iter().any(|it| it.contains("told")), "{asked:?}");
+        assert_eq!(f.how_many("Retro"), 0);
+        assert_eq!(f.skipped(), [at("10T08:00")], "{asked:?}");
+    }
+}
+
+/// They are to hear of the deletion, though nobody told them of the event: you are asked
+/// before either mail goes out.
+#[tokio::test]
+async fn a_slot_that_goes_with_a_silent_event_asks_for_its_mail() {
+    let f = standup_with_a_guest(false);
+    f.answers(Answer::Lost(Error::Network("timed out".into())));
+    let silent = cal_core::NewEvent {
+        send_invitations: false,
+        ..retro_for(&["ada@example.com"])
+    };
+    let shown = f.detaches_as("Standup", at("10T08:00"), silent).await;
+    let shown = shown.unwrap();
+    let gone = delete_event(&f.host(), &shown.id, Some(CAL), true, true, None).await;
+    gone.unwrap();
+    f.diary.asked();
+    f.later().await;
+    let asked = f.later().await;
+    assert!(!asked.iter().any(|it| it.contains("told")), "{asked:?}");
+    assert!(f.skipped().is_empty());
+    f.agrees();
+    f.later().await;
+    assert_eq!(f.skipped(), [at("10T08:00")]);
+}
+
+/// It still waits, and goes to another calendar instead: its guests hear that the slot is off
+/// only where they are invited to it there, whatever was to happen before.
+#[tokio::test]
+async fn the_guests_of_one_that_went_elsewhere_hear_of_its_slot_where_they_are_invited() {
+    for (was, is, invites) in [
+        (true, true, false),
+        (true, true, true),
+        (false, true, true),
+        (false, false, true),
+    ] {
+        let f = standup_with_a_guest(false);
+        let calendar = |id: &str, invites| {
+            let mut calendar = crate::cache::tests::calendar(id);
+            calendar.supports_scheduling = invites;
+            calendar
+        };
+        let calendars = [calendar(CAL, true), calendar("cal-b", invites)];
+        f.store.cache.replace_calendars(ACC, &calendars).unwrap();
+        f.offline();
+        let event = cal_core::NewEvent {
+            send_invitations: was,
+            ..retro_for(&["ada@example.com"])
+        };
+        let shown = f.detaches_as("Standup", at("10T08:00"), event).await;
+        f.diary.asked();
+        let there = |row: &mut Event| {
+            row.calendar_id = "cal-b".into();
+            row.send_invitations = is;
+        };
+        f.saves(&shown.unwrap().id, there).await.unwrap();
+        let mut asked = f.diary.asked();
+        for _ in 0..3 {
+            for change in f.listed() {
+                f.operations.decide(&change.id, true).unwrap();
+            }
+            asked.extend(f.later().await);
+        }
+        let told = if is && invites { ", told" } else { "" };
+        let skipped = format!("skip Standup on 2026-08-10{told}");
+        let skips: Vec<_> = asked.iter().filter(|it| it.starts_with("skip")).collect();
+        assert_eq!(skips, [&skipped], "{was} {is} {invites}: {asked:?}");
+    }
+}
+
+/// Somebody else changed the occurrence meanwhile. The question about it says that its guests
+/// get a cancellation, and with your word they do.
+#[tokio::test]
+async fn a_question_about_its_slot_names_the_mail() {
+    let f = standup_with_a_guest(true);
+    f.offline();
+    let event = retro_for(&["ada@example.com"]);
+    let detached = f.detaches_as("Standup", at("10T08:00"), event).await;
+    detached.unwrap();
+    f.later().await;
+    f.agrees();
+    f.diary.elsewhere(&moved_occurrence().id, title("Theirs"));
+    f.later().await;
+    let listed = f.listed().into_iter();
+    let asks: Vec<_> = listed
+        .filter(|c| c.state == OperationState::Question)
+        .collect();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].mails, Some(MailTo::Guests));
+    assert!(!asks[0].asks_for_mail);
+    f.operations.decide(&asks[0].id, true).unwrap();
+    let asked = f.later().await;
+    let deleted = format!("delete {} in {CAL}, told", moved_occurrence().id);
+    assert_eq!(asked.last(), Some(&deleted), "{asked:?}");
+}
+
+/// Exchange makes a changed occurrence an event of its own where it may not stand in its
+/// series. What is left of it there is deleted later, and guests who were invited to the
+/// event hear that, by your one word on the save.
+#[tokio::test]
+async fn guests_hear_that_an_occurrence_set_apart_is_off() {
+    for tells in [true, false] {
+        let diary = Diary {
+            sets_apart: true,
+            ..Diary::default()
+        };
+        let f = Fixture::with(diary, &[moved_occurrence()]);
+        f.diary.elsewhere(&moved_occurrence().id, guest);
+        f.reads_all();
+        f.listed_as(|calendar| calendar.supports_scheduling = true);
+        let told = |row: &mut Event| {
+            row.title = "Retro".into();
+            row.send_invitations = tells;
+        };
+        let saved = f.saves(&moved_occurrence().id, told).await.unwrap();
+        assert!(saved.original_left_in.is_some());
+        f.diary.asked();
+        let asked = f.later().await;
+        let told = if tells { ", told" } else { "" };
+        let deleted = format!("delete {} in {CAL}{told}", moved_occurrence().id);
+        assert_eq!(asked.last(), Some(&deleted), "{asked:?}");
+        assert!(f.states().iter().all(|state| !state.is_open()));
+    }
 }
 
 /// Two occurrences of one series, each an event of its own.

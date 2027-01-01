@@ -785,7 +785,7 @@ async fn create_elsewhere(
     }
     let created = host.local.create_contact(&contact.list_id, new).await?;
     let to = (LOCAL_ID, contact.list_id.as_str(), created.id.as_str());
-    operations.went_elsewhere::<Contact>((place.0, place.1, &id), to);
+    operations.went_elsewhere::<Contact>((place.0, place.1, &id), to, false);
     host.notice.contacts_changed();
     Ok(created)
 }

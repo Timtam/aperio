@@ -27,7 +27,9 @@ pub struct Detach {
 ///
 /// An error leaves the series whole. Once the event stands there is none: asked again, it
 /// would be created twice. [`Event::original_left_in`] says where the slot is still there
-/// and whether Aperio tries again; that is no cancellation, so nobody is mailed.
+/// and whether Aperio tries again. Guests the event invites hear that the slot is off, as
+/// they would have both otherwise; those invited by file by the file that is offered then.
+/// Nobody is mailed else.
 ///
 /// Where the event cannot be created now it waits, and so does the slot: the occurrence is
 /// not shown any more, and goes once the event stands ([`Replaces`]).
@@ -53,6 +55,8 @@ pub async fn detach_occurrence(
     drop(turn);
     host.still_here(&account, (&calendar, &named))?;
     let left = as_it_stands(host, (&account, &calendar), &named, occurrence)?;
+    let by_file = left.as_ref().is_some_and(|left| left.invites_by_file);
+    let tells = create.event.send_invitations && !by_file;
     // Without its occurrence nothing would take the slot out once the event stands, and
     // where that could not wait by itself, neither can the event: guests invited by file
     // are told of the gap once it is there.
@@ -96,7 +100,7 @@ pub async fn detach_occurrence(
         let place = (account.as_str(), calendar.as_str());
         match deletion {
             Some(sent) => host.send_deletion(place, &slot, &sent).await,
-            None => host.delete_original(place, &slot).await,
+            None => host.delete_original(place, &slot, tells).await,
         }
     };
     drop(turn);

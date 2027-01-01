@@ -11,17 +11,19 @@
 //! the last of those stands in the other list: until then it is left to the change that
 //! creates that one (migration 0072), and stays for good where you take that back.
 
+use cal_core::attendee::MailTo;
 use cal_core::event_change::EventChange;
 use cal_core::operation::{
     changed, Change, MailConsent, Next, OperationKind, OperationState, Subject, TaskChange,
 };
-use cal_core::Event;
+use cal_core::{series_master_id, Event};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::HashSet;
 
 use super::items::{keep_behind, Joins};
 use super::journal::{self, AnyOperation, Operation};
 use super::list::SeriesSince;
+use super::new_items::deleted_since;
 use super::{split, whole_of, Waits};
 use crate::cache::prefix_end;
 use crate::db::DbResult;
@@ -733,12 +735,66 @@ fn is_seen<T: Waits>(tx: &Connection, id: i64, seen: &T) -> DbResult<()> {
 }
 
 /// The new item of the change `op` stands: what it takes the place of is to be deleted, and
-/// so is what was left to it. Aperio does that by itself, and it is no cancellation, so
-/// nobody is told.
+/// so is what was left to it. Aperio does that by itself, and its guests hear of it only
+/// where it calls something off ([`called_off`]).
 pub(super) fn goes_on<T: Waits>(tx: &Connection, op: &str, now: i64) -> DbResult<()> {
+    all_go::<T>(tx, op, || called_off::<T>(tx, op), now)
+}
+
+/// [`goes_on`] where that new item was created somewhere else instead: what counts is whether
+/// its guests were mailed from there (`told`).
+pub(super) fn goes_on_elsewhere<T: Waits>(
+    tx: &Connection,
+    op: &str,
+    told: bool,
+    now: i64,
+) -> DbResult<()> {
+    all_go::<T>(tx, op, || Ok((true, told)), now)
+}
+
+fn all_go<T: Waits>(
+    tx: &Connection,
+    op: &str,
+    slot: impl Fn() -> DbResult<(bool, bool)>,
+    now: i64,
+) -> DbResult<()> {
     split::new_part_stands(tx, op, now)?;
     let items = of_change::<T>(tx, op)?;
-    go(tx, Some(op), items, |it| over(tx, it, (true, false), now))
+    go(tx, Some(op), items, |it| {
+        let how = how_goes(&it, &slot)?;
+        over(tx, it, how, now)
+    })
+}
+
+/// How `it` goes once its new one stands: as `slot` says where it is an occurrence whose new
+/// event that is, as its guests would have both otherwise. Anything else only goes somewhere
+/// else, which is no cancellation.
+fn how_goes<T>(
+    it: &Replaced<T>,
+    slot: impl Fn() -> DbResult<(bool, bool)>,
+) -> DbResult<(bool, bool)> {
+    match it.own && series_master_id(&it.item) != it.item {
+        true => slot(),
+        false => Ok((true, false)),
+    }
+}
+
+/// How an occurrence goes whose new event the change `op` created: whether Aperio does that by
+/// itself, and whether the guests hear of it. They do where they were invited to the event.
+/// Where you deleted that meanwhile, they hear as much of this as you said then; you are asked
+/// about the mail where the event had sent none.
+fn called_off<T: Waits>(tx: &Connection, op: &str) -> DbResult<(bool, bool)> {
+    let Some(op) = journal::get::<Change<T>>(tx, op)? else {
+        return Ok((true, false));
+    };
+    // A word about mail is none where nobody is left to get it.
+    let mails = match &op.change {
+        Some(change) if op.tells => op.mailed(tx, &change.base, true)?,
+        _ => None,
+    };
+    let invited = mails == Some(MailTo::Guests);
+    let tells = deleted_since(tx, &op)?.map_or(invited, |deletion| deletion.tells);
+    Ok((invited || !tells, tells))
 }
 
 /// The changes that what is kept as `ids` was left to create nothing any more, as you deleted
@@ -936,7 +992,10 @@ pub(super) fn goes_at_once<T: Waits>(
         // Nothing waits to be told anybody: it is deleted where it is.
         return is_over(tx, it.id).map(|()| None);
     }
-    sent_from_here(tx, it, holder, now)
+    match how_goes(&it, || called_off::<T>(tx, op))? {
+        (true, tells) => sent_from_here(tx, it, tells, holder, now),
+        asks => over(tx, it, asks, now).map(|()| None),
+    }
 }
 
 /// The new task of the change `op` stands, and whoever created it deletes the originals that
@@ -955,17 +1014,18 @@ pub(super) fn goes_later<T: Waits>(
         if it.account == LOCAL_ID || !(it.own || its(&it)) {
             return over(tx, it, (true, false), now);
         }
-        sent.extend(sent_from_here(tx, it, holder, now)?);
+        sent.extend(sent_from_here(tx, it, false, holder, now)?);
         Ok(())
     })?;
     Ok(sent)
 }
 
 /// `it` is kept here no longer: its deletion, on its way from `holder`. `None` where that joins
-/// other changes of it.
+/// other changes of it. `tells`: its guests are to be told.
 fn sent_from_here<T: Waits>(
     tx: &Connection,
     it: Replaced<T>,
+    tells: bool,
     holder: &str,
     now: i64,
 ) -> DbResult<Option<Operation<Change<T>>>> {
@@ -974,13 +1034,13 @@ fn sent_from_here<T: Waits>(
     let is_alone = !ops.iter().any(|op| op.state.is_open());
     match it.seen.clone().filter(|_| is_alone) {
         Some(seen) => {
-            let mut op = deletion(&it, seen, (true, false), now);
+            let mut op = deletion(&it, seen, (true, tells), now);
             op.queued = false;
             op.send_by(holder);
             journal::put(tx, &op)?;
             Ok(Some(op))
         }
-        None => delete(tx, it, (true, false), now).map(|()| None),
+        None => delete(tx, it, (true, tells), now).map(|()| None),
     }
 }
 

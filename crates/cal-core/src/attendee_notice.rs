@@ -8,6 +8,7 @@
 //! [`mail_with`](crate::attendee::mail_with).
 
 use crate::message::{key, Message, Sentence};
+use crate::question::{Ahead, Answers, Choices, Question, Sure};
 use crate::{Calendar, Event};
 
 /// Who tells the guests.
@@ -158,6 +159,65 @@ pub fn change_notice_words(
         _ => return None,
     };
     Some(by_service(base, calendar).into())
+}
+
+/// Whether the guests hear of it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Guests {
+    Leave,
+    Tell,
+}
+
+impl Choices for Guests {
+    const QUESTION: &'static str = "guests";
+    const ALL: &'static [Self] = &[Self::Leave, Self::Tell];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Leave => "leave",
+            Self::Tell => "tell",
+        }
+    }
+}
+
+/// Whether the guests of `event` are told that it goes to another time, or the question
+/// before it does. An editor says it beside the guests; whoever drags an event sees none.
+/// Where the provider tells them by itself it asks whether the event is to go at all: no
+/// mail can be taken back.
+pub fn tells_of_move(
+    calendar: Option<&NoticeCalendar>,
+    event: &NoticeEvent,
+    answers: &Answers,
+) -> Result<bool, Question> {
+    let notice = cancellation_notice(calendar, event);
+    let is_settled = match notice {
+        AttendeeNotice::Offer => Guests::answered(answers).is_some(),
+        AttendeeNotice::Always => Sure::answered(answers).is_some(),
+        _ => true,
+    };
+    if is_settled {
+        return Ok(notice.tells(Guests::answered(answers) == Some(Guests::Tell)));
+    }
+    let of = |word: &str| key(format!("dialogs.event.moveChoice.{word}"));
+    let title = of("title");
+    let question = match change_notice_words(calendar, notice) {
+        Some(who) => {
+            let text = of("always").with("title", event.title.as_str());
+            Sure::ask(title, text.with("sentence", who)).or(Sure.choice(of("move")))
+        }
+        None => Guests::ask(title, of("message").with("title", event.title.as_str()))
+            .or(Guests::Tell.choice(of("tell")))
+            .or(Guests::Leave.choice(of("silently"))),
+    };
+    Err(Question {
+        then: Some(Ahead::default()),
+        ..question
+    })
+}
+
+/// Whether [`tells_of_move`] asks before `event` goes to another time.
+pub fn asks_of_move(calendar: Option<&NoticeCalendar>, event: &NoticeEvent) -> bool {
+    tells_of_move(calendar, event, &Answers::new()).is_err()
 }
 
 /// What a deletion says of who hears of it, where that is not yours to choose: the
@@ -380,6 +440,54 @@ mod tests {
         assert_ne!(question, quiet);
         assert_eq!(asked(meeting()), None);
         assert_eq!(invitation_move_question(None, &elsewhere()), None);
+    }
+
+    /// Dragging an event asks what an editor says beside its guests.
+    #[test]
+    fn an_event_with_guests_is_not_moved_behind_their_backs() {
+        let asks = |calendar: &NoticeCalendar, event: &NoticeEvent, answers: &[(&str, &str)]| {
+            let answers = answers
+                .iter()
+                .map(|(id, one)| ((*id).into(), (*one).into()));
+            tells_of_move(Some(calendar), event, &answers.collect())
+        };
+        let ids = |question: &Question| {
+            let choices = question.choices.iter().map(|choice| choice.id.clone());
+            (question.id.clone(), choices.collect::<Vec<_>>())
+        };
+        let offers = calendar(|_| ());
+
+        let question = asks(&offers, &meeting(), &[]).unwrap_err();
+        assert_eq!(
+            ids(&question),
+            ("guests".into(), vec!["tell".into(), "leave".into()])
+        );
+        let text = say("de", &question.text);
+        assert!(text.contains("„Quartalsrunde"), "{text}");
+        assert!(question.then.is_some(), "nothing is asked after it");
+        assert_eq!(asks(&offers, &meeting(), &[("guests", "tell")]), Ok(true));
+        assert_eq!(asks(&offers, &meeting(), &[("guests", "leave")]), Ok(false));
+
+        // Where that is not yours to choose, whether it goes at all is.
+        let question = asks(&always(), &meeting(), &[]).unwrap_err();
+        assert_eq!(ids(&question), ("sure".into(), vec!["yes".into()]));
+        let text = say("de", &question.text);
+        assert!(
+            text.contains("iCloud") && text.ends_with("verschieben?"),
+            "{text}"
+        );
+        assert_eq!(asks(&always(), &meeting(), &[("sure", "yes")]), Ok(true));
+
+        let by_file = NoticeEvent {
+            invites_by_file: true,
+            ..meeting()
+        };
+        let alone = NoticeEvent::default();
+        for event in [silenced(meeting()), elsewhere(), by_file, alone] {
+            assert_eq!(asks(&always(), &event, &[]), Ok(false), "{event:?}");
+            assert!(!asks_of_move(Some(&always()), &event));
+        }
+        assert!(asks_of_move(Some(&always()), &meeting()));
     }
 
     /// What is said before a write and who then gets mail are one rule.
