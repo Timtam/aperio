@@ -14,7 +14,7 @@ fn edit(task: &Task, edited: Task) -> TaskEdit {
         task: task.clone(),
         edited,
         status_chosen: false,
-        without_times: false,
+        held_by: None,
         days_only_moved: false,
         subtasks: Vec::new(),
         today: today(),

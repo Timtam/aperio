@@ -137,6 +137,10 @@ pub struct SnapshotDump {
     /// so it can go in last without ordering hazards.
     #[serde(default)]
     pub event_local_reminders: Vec<cal_core::EventLocalReminders>,
+    /// The reminders of tasks whose list does not store them (migration 0079), here for the
+    /// same reason.
+    #[serde(default)]
+    pub task_local_reminders: Vec<cal_core::TaskLocalReminders>,
 }
 
 /// A group that was dissolved, and the moment it was.
@@ -167,6 +171,7 @@ impl LocalAdapter {
             event_group_tombstones: self.dump_event_group_tombstones_for_snapshot()?,
             suggestion_declines: self.dump_suggestion_declines_for_snapshot()?,
             event_local_reminders: self.dump_event_local_reminders_for_snapshot()?,
+            task_local_reminders: self.dump_task_local_reminders_for_snapshot()?,
         })
     }
 
@@ -512,6 +517,30 @@ impl LocalAdapter {
         Ok(told.collect())
     }
 
+    /// Read the reminders Aperio keeps for tasks, but none of a task that is not created yet.
+    pub fn dump_task_local_reminders_for_snapshot(
+        &self,
+    ) -> cal_core::Result<Vec<cal_core::TaskLocalReminders>> {
+        let conn = self.db().lock().expect("db mutex poisoned");
+        let sql = "SELECT list_id, task_id, reminders, updated_at FROM task_local_reminders";
+        let mut stmt = conn.prepare(sql).map_err(map_sql_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                let encoded: String = row.get(2)?;
+                Ok(cal_core::TaskLocalReminders {
+                    list_id: row.get(0)?,
+                    task_id: row.get(1)?,
+                    reminders: serde_json::from_str(&encoded).unwrap_or_default(),
+                    updated_at: row.get(3)?,
+                })
+            })
+            .map_err(map_sql_err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(map_sql_err)?;
+        let told = rows.into_iter().filter(|row| !is_own_name(&row.task_id));
+        Ok(told.collect())
+    }
+
     /// Read every decline, but none that names an event that is not created yet.
     pub fn dump_suggestion_declines_for_snapshot(
         &self,
@@ -700,6 +729,15 @@ impl LocalAdapter {
                         ?err,
                         "snapshot apply: local reminders failed",
                     );
+                    report.failed += 1;
+                }
+            }
+        }
+        for row in &dump.task_local_reminders {
+            match self.upsert_task_local_reminders_from_sync(row) {
+                Ok(()) => report.applied += 1,
+                Err(err) => {
+                    warn!(list_id = %row.list_id, ?err, "snapshot apply: task reminders failed");
                     report.failed += 1;
                 }
             }
@@ -1122,6 +1160,13 @@ mod tests {
                 updated_at: at.into(),
             })
             .unwrap();
+            src.upsert_task_local_reminders_from_sync(&cal_core::TaskLocalReminders {
+                list_id: "work".into(),
+                task_id: event.into(),
+                reminders: Vec::new(),
+                updated_at: at.into(),
+            })
+            .unwrap();
         }
 
         let dump = src.dump_for_snapshot().unwrap();
@@ -1129,6 +1174,7 @@ mod tests {
         assert_eq!(dump.event_groups[0].members.len(), 2);
         assert_eq!(dump.suggestion_declines.len(), 1);
         assert_eq!(dump.event_local_reminders.len(), 1);
+        assert_eq!(dump.task_local_reminders.len(), 1);
         let told = serde_json::to_string(&dump).unwrap();
         assert!(!told.contains("aperio-new-"), "{told}");
     }
@@ -1307,6 +1353,7 @@ mod tests {
             event_group_tombstones: vec![],
             suggestion_declines: vec![],
             event_local_reminders: vec![],
+            task_local_reminders: vec![],
         };
         let dst = make_adapter();
         let first = dst.apply_snapshot_dump(&dump).unwrap();

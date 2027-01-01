@@ -19,10 +19,9 @@ import type { SoundConfig } from "./SoundConfig";
  */
 export type CalendarRow = { account_id: string, recurrence_capabilities: RecurrenceCapabilities, 
 /**
- * What the calendar keeps of an event's reminders beyond those before
- * the start, from its adapter's manifest
- * ([`crate::builtin_adapters::reminder_capabilities_for_account`]). A
- * birthday calendar keeps everything: its reminders never leave Aperio.
+ * What the calendar keeps of an event's reminders, from its adapter's manifest
+ * ([`crate::builtin_adapters::reminder_capabilities_for_account`]). Those of a birthday
+ * calendar never leave Aperio.
  */
 reminder_capabilities: ReminderCapabilities, 
 /**

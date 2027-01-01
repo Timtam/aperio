@@ -206,6 +206,27 @@ async fn what_its_calendar_does_not_keep_is_asked_once() {
     assert_eq!(words, "Chor hinzugefügt.");
 }
 
+/// A reminder its calendar has already is none that is lost. One that comes to it is.
+#[tokio::test]
+async fn a_reminder_that_stands_there_is_not_asked_about_again() {
+    let by_mail = |minutes_before| Reminder {
+        kind: ReminderKind::Email { minutes_before },
+        sound: None,
+    };
+    let standup = Event {
+        reminders: vec![by_mail(10)],
+        ..event("ev-1", "cal-a")
+    };
+    let office = Office::holding(std::slice::from_ref(&standup), Provider::default());
+    let another = of(&standup, |it| it.reminders.push(by_mail(60)));
+    let question = office.asks_first(&another).await;
+    let text = say("de", &question.text);
+    assert!(text.contains("Eine Erinnerung per E-Mail"), "{text}");
+    let (words, _) = office.saved(&of(&standup, renamed), &[]).await;
+    assert_eq!(words, "Plenum gespeichert.");
+    assert_eq!(office.written().reminders, [by_mail(10)]);
+}
+
 #[tokio::test]
 async fn an_event_is_written_over_what_was_opened() {
     let standup = event("ev-1", "cal-a");

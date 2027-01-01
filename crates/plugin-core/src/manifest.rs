@@ -37,7 +37,7 @@ use std::path::Path;
 use cal_core::pace::LONGEST_GAP_MS;
 use cal_core::task_form::TaskListTakes;
 use cal_core::task_repeat::RepeatTakes;
-use cal_core::{KeepsReminders, RecurrenceFrequency};
+use cal_core::RecurrenceFrequency;
 use serde::{Deserialize, Serialize};
 
 use crate::account_schema::AccountSchema;
@@ -57,42 +57,6 @@ fn all_frequencies() -> Vec<RecurrenceFrequency> {
 
 fn yes() -> bool {
     true
-}
-
-/// What a calendar adapter keeps of an event's reminders beyond one before
-/// or at the start, which every calendar provider keeps (TODO B7 222). The
-/// editors offer a kind only where it arrives, and where it is
-/// written anyway — a copy, an import, an attached default — the adapter
-/// leaves it out rather than fail the write.
-///
-/// Every flag defaults to `false`, the opposite of
-/// [`RecurrenceCapabilities`]: a provider that refuses such a reminder fails
-/// the whole create, so an absent manifest must not unlock it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct ReminderCapabilities {
-    /// Keeps a reminder AFTER the start ("10 minutes after the start"; RFC
-    /// 5545 a positive `TRIGGER`), and with it an all-day reminder at a clock
-    /// time on the day itself ("On the day, 09:00"). CalDAV and iCloud do,
-    /// and Aperio's own store; Google, Exchange and Outlook count only
-    /// minutes before the start.
-    #[serde(default)]
-    pub after_start: bool,
-    /// Keeps a reminder relative to the END ("5 minutes before the end"; RFC
-    /// 5545 `TRIGGER;RELATED=END`). CalDAV and iCloud do, and Aperio's own
-    /// store; Google, Exchange and Outlook count every reminder from the
-    /// start, and the phone's calendar keeps no reminders at all.
-    #[serde(default)]
-    pub before_end: bool,
-    /// Keeps only ONE reminder before or at the start of an event — Exchange
-    /// and Outlook store a single "minutes before" reminder, 0 included, and
-    /// the adapter writes the first such one it is handed and leaves out the
-    /// rest. The editors, moving, copying and importing appointments, and the
-    /// calendar settings ask before a second one is written (Toni, 2026-11-30:
-    /// "Zweite Exchange-Erinnerung"). `false` where the manifest says nothing:
-    /// an unknown adapter is never asked about.
-    #[serde(default)]
-    pub one_before_start: bool,
 }
 
 /// Which recurrence shapes a calendar adapter can faithfully
@@ -154,6 +118,11 @@ pub struct RecurrenceCapabilities {
     /// UNTIL end mode ("until a date").
     #[serde(default = "yes")]
     pub until: bool,
+    /// A task keeps a repeat Aperio goes on with by itself: counted from its completion, by
+    /// way of the backlog, or on fixed dates. No source stores such a rule. It travels beside
+    /// the task where there is a place for it, so this is `false` only where there is none.
+    #[serde(default = "yes")]
+    pub on_demand: bool,
     /// The adapter creates a series with deleted occurrences without them, and
     /// removes them again one by one after it, in steps that can take up to
     /// half a minute (decisions 202, 227): the provider does not take them with
@@ -205,6 +174,7 @@ impl Default for RecurrenceCapabilities {
             monthly_day_of_month: true,
             count: true,
             until: true,
+            on_demand: true,
             deletions_in_steps: false,
             ends_by_date: false,
             takes_changed_occurrences: false,
@@ -242,6 +212,8 @@ pub enum MemberAddMethod {
 // now (`cal_core::TaskAssignment`): the rule that trims a task's assignees to
 // it is the core's, and the manifest keeps naming the same three values.
 pub use cal_core::TaskAssignment;
+// What a calendar or a list keeps of reminders is asked by the core's own rules.
+pub use cal_core::ReminderCapabilities;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -388,6 +360,10 @@ pub struct TaskCapabilities {
     /// silently on save.
     #[serde(default)]
     pub recurrence: RecurrenceCapabilities,
+    /// What the source keeps of a task's reminders; the start is when the task is due.
+    /// Absent: none, and what it does not keep Aperio keeps itself (`cal_core::apart`).
+    #[serde(default = "ReminderCapabilities::none")]
+    pub reminders: ReminderCapabilities,
 }
 
 impl Default for TaskCapabilities {
@@ -412,15 +388,7 @@ impl Default for TaskCapabilities {
             member_add_by: MemberAddMethod::Search,
             task_assignment: TaskAssignment::None,
             recurrence: RecurrenceCapabilities::default(),
-        }
-    }
-}
-
-impl From<&ReminderCapabilities> for KeepsReminders {
-    fn from(can: &ReminderCapabilities) -> Self {
-        Self {
-            after_start: can.after_start,
-            before_end: can.before_end,
+            reminders: ReminderCapabilities::none(),
         }
     }
 }
@@ -437,6 +405,7 @@ impl From<&RecurrenceCapabilities> for RepeatTakes {
             fifth_weekday: can.fifth_weekday,
             count: can.count,
             until: can.until,
+            on_demand: can.on_demand,
         }
     }
 }

@@ -316,11 +316,13 @@ fn reminders_a_calendar_does_not_keep_are_counted_for_each_event() {
         after_start,
         from_end,
         beyond_first,
+        ..RemindersLost::default()
     };
-    let keeps = |after_start, from_end, one_before_start| RemindersKept {
+    let keeps = |after_start, before_end, only_one| ReminderCapabilities {
         after_start,
-        from_end,
-        one_before_start,
+        before_end,
+        only_one,
+        ..ReminderCapabilities::default()
     };
     assert_eq!(
         reminders_lost(events(), keeps(true, true, false)),
@@ -332,9 +334,44 @@ fn reminders_a_calendar_does_not_keep_are_counted_for_each_event() {
     );
     assert_eq!(
         reminders_lost(events(), keeps(true, true, true)),
-        lost(0, 0, 1),
-        "one before the start for each event"
+        lost(0, 0, 3),
+        "one for each event"
     );
+    let all = reminders_lost(events(), ReminderCapabilities::none());
+    assert_eq!((all.all, all.count()), (5, 5));
+}
+
+/// Each kind a calendar leaves out is one of its own in the question.
+#[test]
+fn every_kind_of_reminder_is_lost_by_its_name() {
+    let others: Vec<Reminder> = serde_json::from_value(json!([
+        { "kind": { "type": "relative", "minutes_before": 0 } },
+        { "kind": { "type": "absolute", "at": "2026-08-10T08:00:00Z" } },
+        { "kind": { "type": "app_start" } },
+        { "kind": { "type": "email", "minutes_before": 10 } },
+    ]))
+    .unwrap();
+    let only_late = ReminderCapabilities {
+        after_start: true,
+        ..ReminderCapabilities::none()
+    };
+    let lost = reminders_lost([others.as_slice()], only_late);
+    let each = |is_lost: bool| {
+        let names = lost.each().into_iter();
+        let names = names.filter(|(_, count)| (*count > 0) == is_lost);
+        names.map(|(name, _)| name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        each(true),
+        ["beforeStart", "fixedTime", "appStart", "email"]
+    );
+    let said = reminder_reasons(lost, "Arbeit");
+    let text = say("de", &Message(said));
+    assert!(
+        text.contains("Zeitpunkt") && text.contains("E-Mail"),
+        "{text}"
+    );
+    assert!(!lost.can_stay_here(), "Aperio sends no mail");
 }
 
 /// The question in words, with its button and whether that takes something away.

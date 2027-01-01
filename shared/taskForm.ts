@@ -3,7 +3,15 @@
 
 import { coreRule } from './core';
 import { typedDayKey } from './dateKey';
-import type { Task, TaskForm, TaskFormChange, TaskFormFilled, TaskFormShown, TaskList } from './types';
+import type {
+  RemindersOf,
+  Task,
+  TaskForm,
+  TaskFormChange,
+  TaskFormFilled,
+  TaskFormShown,
+  TaskList,
+} from './types';
 
 const takesOf = (lists: readonly TaskList[], id: string) =>
   lists.find((list) => list.id === id)?.task_capabilities ?? null;
@@ -63,6 +71,12 @@ export const taskFormShown = (
     takes: takesOf(lists, form.list_id),
     stored: task && { completed_at: task.completed_at, takes: takesOf(lists, task.list_id) },
   });
+
+/** Whose its reminders are: what the list does not keep of them, Aperio keeps itself. */
+export const taskFormReminding = (form: TaskForm, lists: readonly TaskList[]): RemindersOf => {
+  const keeps = takesOf(lists, form.list_id)?.reminders;
+  return keeps ? { of: 'task', keeps } : { of: 'task' };
+};
 
 /** The whole number a field holds, once it is one between `least` and `most`. */
 export const numberTyped = (text: string, least: number, most: number): number | null =>

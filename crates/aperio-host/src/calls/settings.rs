@@ -203,7 +203,7 @@ impl Host {
         // Nothing goes into the events of one that can only be read.
         let calendar = calendar.filter(|row| !row.inner.read_only);
         Ok(calendar
-            .and_then(|row| ask_defaults(&row.inner.name, row.keeps_of_reminders(), now, to)))
+            .and_then(|row| ask_defaults(&row.inner.name, row.reminder_capabilities, now, to)))
     }
 
     fn set_sound(

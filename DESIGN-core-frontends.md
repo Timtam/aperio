@@ -336,7 +336,8 @@ Der Editor hält ein `TaskForm` und gibt es dem Kern, wo mehr geschieht, als das
 
 - `task_form` macht das Formular aus einer Aufgabe, aus einem leeren Anfang oder aus einem Titel mit Tag. `task_form_with` ändert ein Feld, das andere mitnimmt: Eine andere Liste lässt den Abschnitt und die Personen zurück (und gibt sie wieder, wenn du zurückwechselst), ohne Uhrzeit gibt es kein Ende, ohne Deadline keine Erinnerung an sie, ein Ende „Bis Datum“ beginnt mit einem Datum.
 - `task_form_shown` sagt, was der Editor zeigt: welche Felder die Liste behält, wie viele Personen eine Aufgabe haben kann, was am Rhythmus nicht geht, und warum sich die Liste nicht wechseln lässt. Der Desktop graut aus, was nicht geht, das Handy lässt es weg.
-- Was der Editor nicht zeigt, bleibt in derselben Liste, wie es war. Google Tasks und Todoist etwa führen manche Wiederholung nur in den Notizen der Aufgabe: Der Editor zeigt sie nicht, und das Speichern nimmt sie nicht weg. In eine andere Liste geht nur mit, was sie behält.
+- Was der Editor nicht zeigt, bleibt in derselben Liste, wie es war. Google Tasks und Todoist speichern selbst keine Wiederholung, der Editor bietet dort keine an. Eine, die Aperio weiterführt („Ab dem Abschluss“, „Im Backlog auftauchen“, „Feste Termine“), steht in den Notizen der Aufgabe: Die zeigt er, damit sie sich ändern und beenden lässt. Ob eine Liste auch so eine nicht behält, sagt `recurrence.on_demand` im Manifest (nur die Erinnerungen-App des iPhones).
+- Was eine andere Liste nicht behält, geht nicht still verloren: Speichern, Verschieben und Kopieren fragen einmal, für die Uhrzeiten und die Wiederholung der Aufgabe und ihrer Unteraufgaben zusammen (`cal_core::task_questions::ask_lost`). Bleibt von einer Wiederholung ein Teil, sagt die Frage, welcher. Nach einem Ja wird genau das geschrieben (`TaskListTakes::held`).
 - Gespeichert wird mit einem Aufruf (`save_task`), für eine neue Aufgabe wie für eine geänderte. Der Kern prüft, was fehlt, vergleicht mit der Aufgabe, wie sie geöffnet wurde, und schreibt nur den Unterschied. Eine Aufgabe aus dem schnellen Hinzufügen (`add_task`) geht denselben Weg.
 - Was jemand tippt, bleibt im Feld: Eine Zahl oder ein Datum zählt erst, wenn es ganz ist, und bis dahin gilt das vorige. Ein Jahr aus zwei Ziffern liest das Datumsfeld am Desktop als eines dieses Jahrhunderts, sobald man es verlässt.
 - Das Formular merkt sich nichts im Kern. Auch wen eine Aufgabe in der Liste hatte, aus der du sie gerade nimmst, steht im Formular selbst.
@@ -362,6 +363,7 @@ Termin, Aufgabe und Kalender-Einstellungen haben denselben Editor für Erinnerun
 - Die Standard-Erinnerungen eines Kalenders schreibt `set_default_reminders`. Der Host fragt nach, bevor eine angehängt wird, die dort nicht ankäme.
 - Bei der Oberfläche bleibt, was mit dem Tippen zu tun hat. „120 Minuten“ werden erst zu zwei Stunden, wenn du das Feld verlässt, und 00:00 als Uhrzeit, für den Kern der ganze Tag, lässt das Feld stehen, in dem du gerade tippst.
 - Eine entfernte Zeile wird angesagt, und der Fokus bleibt im Formular.
+- Bei einer Aufgabe gibt es jede Art in jeder Liste. Behält Aperio eine davon selbst, weil die Liste sie nicht speichert, sagt das ein Satz unter den Zeilen (`RemindersShown`); dafür nennt die Oberfläche, was die Liste behält (`RemindersOf::Task { keeps }`).
 
 ### 3.38 Das Formular eines Kontos
 

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { resolveEventColor } from './index';
 
 import type { Calendar, CalendarEvent, ColorLabel } from './index';
-import { DEFAULT_RECURRENCE_CAPABILITIES } from './testing/capabilities';
+import {
+  DEFAULT_RECURRENCE_CAPABILITIES,
+  DEFAULT_REMINDER_CAPABILITIES,
+} from './testing/capabilities';
 
 function calendar(id: string, hex: string | null): Calendar {
   return {
@@ -15,7 +18,7 @@ function calendar(id: string, hex: string | null): Calendar {
     default_sound: null,
     account_id: 'acc',
     recurrence_capabilities: DEFAULT_RECURRENCE_CAPABILITIES,
-    reminder_capabilities: { after_start: false, before_end: false, one_before_start: false },
+    reminder_capabilities: DEFAULT_REMINDER_CAPABILITIES,
     supports_scheduling: false,
     supports_event_color: false,
     always_notifies_attendees: false,

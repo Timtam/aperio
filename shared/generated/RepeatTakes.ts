@@ -17,4 +17,8 @@ relative_monthly: boolean, relative_yearly: boolean,
 /**
  * On "the fifth Wednesday" as well.
  */
-fifth_weekday: boolean, count: boolean, until: boolean, };
+fifth_weekday: boolean, count: boolean, until: boolean, 
+/**
+ * One Aperio goes on with by itself ([`recurrence_needs_extras`]).
+ */
+on_demand: boolean, };

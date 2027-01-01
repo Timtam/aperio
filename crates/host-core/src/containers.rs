@@ -28,6 +28,7 @@ use crate::registry::{
     account_not_routable, calendar_not_routable, contact_list_not_routable, task_list_not_routable,
     AdapterRegistry, LOCAL_ID,
 };
+use crate::task_reminders::forget_list;
 use crate::write_notice::WriteNotice;
 
 /// What a change of a container needs of the app.
@@ -150,6 +151,9 @@ impl ContainerHost<'_> {
             .cache
             .write_through_removal(&account, ContainerKind::TaskList, &gone);
         for id in gone {
+            if let Err(err) = self.db.with_conn(|c| forget_list(c, id)) {
+                tracing::warn!(%err, "the reminders of a deleted list stay");
+            }
             self.notice.external_list_removed(id);
         }
         if let Some(calendar) = twin {

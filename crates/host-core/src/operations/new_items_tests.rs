@@ -1441,3 +1441,6 @@ async fn a_check_off_moves_along() {
     assert_eq!(turns[1].1, TaskStatus::Open);
     assert_eq!(turns.len(), 2);
 }
+
+#[path = "kept_reminders_tests.rs"]
+mod kept_reminders;

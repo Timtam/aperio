@@ -91,7 +91,7 @@ const MAX_STEPS: usize = 100_000;
 /// The rule IF this task can be projected (module doc: deterministic, dated,
 /// scheduled, not terminal).
 fn expandable(task: &OccurrenceTask) -> Option<TaskRecurrence> {
-    if matches!(task.status, TaskStatus::Completed | TaskStatus::Cancelled) {
+    if task.status.is_over() {
         return None;
     }
     let rule = task.recurrence.as_ref()?;

@@ -137,7 +137,7 @@ pub(super) fn created_among<T: Waits>(rows: Vec<T>, created: &str) -> Option<T> 
 
 /// Whether the row `row` is what a provider answered `created` for: some name an item by
 /// the address it is kept at as well, once it is read (`{address}|{id}`).
-pub(super) fn stands_as(row: &str, created: &str) -> bool {
+pub(crate) fn stands_as(row: &str, created: &str) -> bool {
     let after = row.split_once('|').map(|(_, id)| id);
     native_id(row) == native_id(created) || after == Some(created)
 }

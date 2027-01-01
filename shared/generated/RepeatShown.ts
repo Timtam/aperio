@@ -11,4 +11,8 @@ export type RepeatShown = { frequencies: Array<FrequencyOffered>,
 /**
  * None where fixed dates count instead.
  */
-interval: IntervalShown | null, weekdays: FieldShown | null, day_of_month: FieldShown | null, ends: Array<EndOffered>, };
+interval: IntervalShown | null, weekdays: FieldShown | null, day_of_month: FieldShown | null, ends: Array<EndOffered>, 
+/**
+ * From its completion, to the backlog and on fixed dates.
+ */
+on_demand: FieldShown, };

@@ -20,11 +20,11 @@ use crate::event_log::EventLogWriter;
 use crate::meeting_successors::moved;
 use crate::meetings::{comes, goes_back};
 
-/// What became of an event Aperio named itself.
+/// What became of an item Aperio named itself.
 #[derive(Debug, PartialEq, Eq)]
-enum Became {
-    /// It stands in `calendar` as `id`.
-    Stands { calendar: String, id: String },
+pub(crate) enum Became {
+    /// It stands in `container` as `id`.
+    Stands { container: String, id: String },
     /// It is still to be created, or it was and the store does not have it yet.
     ToCome,
     /// It is not to come any more, or it has long been gone.
@@ -52,7 +52,18 @@ fn what_became_of(c: &Connection, name: &str) -> DbResult<Became> {
         None => created_event(c, &account, &calendar, &item)?
             .map(|series| format!("{}{slot}", series.id)),
     };
-    Ok(id.map_or(Became::ToCome, |id| Became::Stands { calendar, id }))
+    let container = calendar;
+    Ok(id.map_or(Became::ToCome, |id| Became::Stands { container, id }))
+}
+
+/// What became of the task Aperio named `name`. Where it stands, its key says which one it
+/// is; the store need not have it yet.
+pub(crate) fn what_became_of_a_task(c: &Connection, name: &str) -> DbResult<Became> {
+    Ok(match journal::place_of(c, name)? {
+        Some((_, container, id)) => Became::Stands { container, id },
+        None if journal::is_kept(c, name)? => Became::ToCome,
+        None => Became::Nothing,
+    })
 }
 
 /// The calendar and the id by which the event `id` goes now, where Aperio named it itself
@@ -63,7 +74,7 @@ pub(crate) fn event_by_now(c: &Connection, id: &str) -> Option<(String, String)>
         return None;
     }
     match what_became_of(c, id) {
-        Ok(Became::Stands { calendar, id }) => Some((calendar, id)),
+        Ok(Became::Stands { container, id }) => Some((container, id)),
         Ok(Became::ToCome | Became::Nothing) => None,
         Err(err) => {
             tracing::warn!(%err, "what became of a new event is unknown");
@@ -180,11 +191,11 @@ pub(crate) fn follow(db: &DbHandle, event_log: &EventLogWriter) -> bool {
     let mut one_stands = false;
     for (from, name, became) in became {
         match became {
-            Became::Stands { calendar, id } => {
+            Became::Stands { container, id } => {
                 if let Err(err) = db.with_conn(|c| comes(c, &name)) {
                     tracing::warn!(%err, "a meeting could not be told that its event stands");
                 }
-                links.goes_by((&from, &name), (&calendar, &id));
+                links.goes_by((&from, &name), (&container, &id));
                 one_stands = true;
             }
             Became::ToCome => {}

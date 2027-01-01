@@ -118,16 +118,11 @@ pub fn ask_save(loses: SaveLoses<'_>, then: Ahead) -> Option<Question> {
         }
     }
     let (own, theirs) = (loses.reminders, loses.of_changed);
-    let all = RemindersLost {
-        after_start: own.after_start + theirs.after_start,
-        from_end: own.from_end + theirs.from_end,
-        beyond_first: own.beyond_first + theirs.beyond_first,
-    };
-    reasons.extend(reminder_reasons(all, calendar));
+    reasons.extend(reminder_reasons(own + theirs, calendar));
     // Those of a changed occurrence cannot be kept by Aperio.
     match (own.count(), theirs.count()) {
         (0, _) => {}
-        _ if !loses.can_keep_reminders => {}
+        _ if !(loses.can_keep_reminders && own.can_stay_here()) => {}
         (count, 0) => reasons.push(anyway("keepInAperio").with("count", count)),
         _ => reasons.push(anyway("keepSeriesInAperio")),
     }

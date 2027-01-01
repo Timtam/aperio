@@ -13,6 +13,7 @@ import {
 } from '../index';
 
 import type { CalendarEvent, EventRepeat } from '../types';
+import { ALL_REMINDERS } from './capabilities';
 import { anEvent } from './items';
 
 /** Where the device is, wherever the tests run. */
@@ -50,9 +51,10 @@ export function aCalendar(more: Partial<FormCalendar> = {}): FormCalendar {
       fifth_weekday: true,
       count: true,
       until: true,
+      on_demand: true,
     },
     ends_by_date: false,
-    reminder_capabilities: { after_start: true, before_end: true },
+    reminder_capabilities: ALL_REMINDERS,
     supports_event_color: false,
     default_reminders: [],
     signature: null,

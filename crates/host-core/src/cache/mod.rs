@@ -39,6 +39,7 @@ use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::operations::{Operations, WaitingChanges};
 use crate::overrides::ContainerKind;
+use crate::task_reminders::Kept;
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 use cal_core::operation::OperationState;
 
@@ -1618,13 +1619,16 @@ impl CacheStore {
     }
 
     /// The tasks of a list as they are shown: the provider's rows with the
-    /// changes that wait laid over them ([`crate::operations`]). Both are read
+    /// changes that wait laid over them ([`crate::operations`]), and with the reminders
+    /// only Aperio has ([`crate::task_reminders`]). All is read
     /// at one moment, so a change that arrives meanwhile shows either way.
     pub(crate) fn shown_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
         self.db.with_read_conn(|c| {
             let tx = c.unchecked_transaction()?;
             let rows = task_rows(&tx, account, list)?;
-            Ok(WaitingChanges::of(&tx, account, list)?.laid_over(rows))
+            let shown = WaitingChanges::of(&tx, account, list)?.laid_over(rows);
+            let kept = Kept::of(&tx, list)?;
+            Ok(shown.into_iter().map(|row| kept.laid_over(row)).collect())
         })
     }
 
@@ -1663,11 +1667,15 @@ impl CacheStore {
     /// `rows`, read from the provider a moment ago, as they are shown. As they
     /// came where the changes that wait cannot be read.
     pub(crate) fn shown_over(&self, account: &str, list: &str, rows: Vec<Task>) -> Vec<Task> {
-        match self
-            .db
-            .with_read_conn(|c| WaitingChanges::of(c, account, list))
-        {
-            Ok(waiting) => waiting.laid_over(rows),
+        let laid = self.db.with_read_conn(|c| {
+            let waiting = WaitingChanges::of(c, account, list)?;
+            DbResult::Ok((waiting, Kept::of(c, list)?))
+        });
+        match laid {
+            Ok((waiting, kept)) => {
+                let rows = waiting.laid_over(rows).into_iter();
+                rows.map(|row| kept.laid_over(row)).collect()
+            }
             Err(err) => {
                 tracing::warn!(account, %err, "the changes that wait could not be read");
                 rows

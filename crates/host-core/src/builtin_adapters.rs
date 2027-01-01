@@ -254,19 +254,18 @@ fn open_sync_inner(
 /// What the built-in store's calendars keep of an event's reminders, from its
 /// own manifest: everything, since it stores reminders as they are.
 pub fn local_reminder_capabilities() -> plugin_core::ReminderCapabilities {
-    local_manifest().reminders.clone()
+    local_manifest().reminders
 }
 
-/// What the calendars of one account keep of an event's reminders beyond those
-/// before the start ([`PluginManifest::reminders`], TODO B7 222): the
+/// What the calendars of one account keep of an event's reminders
+/// ([`PluginManifest::reminders`], TODO B7 222): the
 /// built-in store's own manifest for [`crate::registry::LOCAL_ID`], the
 /// built-in manifests next (the device adapter), then the plugin that serves
 /// the account's kind. One answer for both hosts, so the desktop and the phone
 /// offer the same reminders.
 ///
-/// An account whose adapter is not known keeps nothing more — the default,
-/// and the safe answer: a provider that refuses such a reminder fails the
-/// whole write.
+/// An account whose adapter is not known keeps those before and at the start: a provider
+/// that refuses a reminder fails the whole write.
 pub fn reminder_capabilities_for_account(
     manager: &plugin_core::PluginManager,
     account_id: &str,
@@ -280,12 +279,12 @@ pub fn reminder_capabilities_for_account(
     };
     for manifest in builtin_manifests() {
         if manifest.adapter_kind.as_deref() == Some(kind.as_str()) {
-            return manifest.reminders.clone();
+            return manifest.reminders;
         }
     }
     manager
         .plugin_for_adapter_kind(kind.as_str())
-        .map(|p| p.manifest.reminders.clone())
+        .map(|p| p.manifest.reminders)
         .unwrap_or_default()
 }
 

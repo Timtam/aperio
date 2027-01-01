@@ -177,7 +177,7 @@ fn form_calendar(row: &CalendarRow) -> FormCalendar {
         stores_occurrence_exceptions: calendar.stores_occurrence_exceptions,
         recurrence: (&row.recurrence_capabilities).into(),
         ends_by_date: row.recurrence_capabilities.ends_by_date,
-        reminder_capabilities: (&row.reminder_capabilities).into(),
+        reminder_capabilities: row.reminder_capabilities,
         supports_event_color: calendar.supports_event_color,
         default_reminders: Vec::new(),
         signature: None,

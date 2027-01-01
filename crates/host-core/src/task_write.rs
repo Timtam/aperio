@@ -14,10 +14,11 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::operation::{is_own_name, Asked, Item, Next, PendingMark, SavedBy, Turns};
 use cal_core::spawn::note_moves;
-use cal_core::task_diff::{completes_a_turn, laid_over, TaskField};
+use cal_core::task_diff::{changed_task_fields, completes_a_turn, laid_over, TaskField};
 use cal_core::{
-    recurrence_needs_extras, Error, ErrorClass, ItemRef, Landed, NewTask, OriginalDeletion,
-    OriginalLeft, Task, TaskRecurrence, TaskStatus, TasksFeature, WriteRefusal,
+    recurrence_needs_extras, Error, ErrorClass, ItemRef, Landed, LeftOut, NewTask,
+    OriginalDeletion, OriginalLeft, ReminderCapabilities, Task, TaskPart, TaskRecurrence,
+    TaskStatus, TasksFeature, WriteRefusal, ASSIGNEES_STEP, PARENT_STEP, SECTION_STEP, STATUS_STEP,
 };
 use chrono::{DateTime, Utc};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
@@ -31,6 +32,7 @@ use crate::operations::{
     ItemSent, Meant, Operations, Replaces, Stopped, Turn,
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::task_reminders::{TakenOff, TaskReminders};
 use crate::write_notice::WriteNotice;
 
 /// What a task write needs from its host.
@@ -59,6 +61,52 @@ impl TaskWriteHost<'_> {
         self.registry
             .task_adapter(account)
             .ok_or_else(|| crate::registry::task_list_not_routable(list_id))
+    }
+
+    /// What Aperio keeps of the reminders of a task, as its list does not store them.
+    fn reminders(&self) -> TaskReminders<'_> {
+        TaskReminders {
+            db: self.db,
+            event_log: self.event_log,
+        }
+    }
+
+    /// What a task list keeps of reminders.
+    fn keeps(&self, list: &str) -> ReminderCapabilities {
+        let account = self.account_of(list);
+        self.operations.task_capabilities(&account).reminders
+    }
+
+    /// Keep what was `taken_off` the task that is `saved` now: as it is shown.
+    fn kept(&self, off: &TakenOff, saved: Task) -> Task {
+        if self.reminders().keep(off, &saved) {
+            // It rings by that from here on.
+            self.waits(&saved.list_id);
+        }
+        self.reminders().with_kept(saved)
+    }
+
+    /// What a save `done` leaves, whose task `of` names, with what was taken `off` that kept:
+    /// of one that failed too, where the task stands all the same.
+    fn kept_of<T>(
+        &self,
+        off: &TakenOff,
+        done: Result<T, Unfinished>,
+        of: impl FnOnce(&mut T) -> &mut Task,
+    ) -> cal_core::Result<T> {
+        match done {
+            Ok(mut done) => {
+                let saved = of(&mut done);
+                *saved = self.kept(off, saved.clone());
+                Ok(done)
+            }
+            Err(Unfinished { why, stands }) => {
+                if let Some(task) = stands {
+                    self.kept(off, *task);
+                }
+                Err(why)
+            }
+        }
     }
 
     /// A local change goes to the other devices through the sync log.
@@ -236,20 +284,77 @@ fn parent_to_come() -> Error {
 /// subtask of such a one waits for that in any case. One that is turned away stays in the
 /// list and says that, where nobody who asked could be told ([`SavedBy::is_told`]), and a
 /// request that asked for it before gets no second one ([`Asked::request`]).
+///
+/// A reminder the list does not store is kept by Aperio itself ([`crate::task_reminders`]).
 pub async fn create_task(
     host: &TaskWriteHost<'_>,
     list_id: &str,
     mut new: NewTask,
-    Asked { by, request }: Asked,
+    asked: Asked,
 ) -> cal_core::Result<Task> {
-    let account = host.account_of(list_id);
-    let operations = host.operations;
-    if request.is_some() {
-        let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
+    if let Some(request) = &asked.request {
+        let account = host.account_of(list_id);
+        let operations = host.operations;
+        let task = operations.new_task(&account, list_id, new.clone(), Some(request));
         if operations.was_asked_for(&task.id) {
             return Ok(task);
         }
     }
+    let keeps = host.keeps(list_id);
+    let off = host.reminders().taken_off_new(&mut new.reminders, keeps);
+    let created = create_there(host, list_id, new, (asked, off.is_news())).await;
+    host.kept_of(&off, created, |created| created)
+}
+
+/// Why a save stopped, and the task where it stands all the same: what Aperio keeps of it is
+/// kept then, as nobody would ask for it again.
+struct Unfinished {
+    why: Error,
+    stands: Option<Box<Task>>,
+}
+
+impl From<Error> for Unfinished {
+    fn from(why: Error) -> Self {
+        Self { why, stands: None }
+    }
+}
+
+impl Unfinished {
+    /// `why` something of `task` is not done, which stands.
+    fn at(task: Task, why: Error) -> Self {
+        let stands = Some(Box::new(task));
+        Self { why, stands }
+    }
+}
+
+/// Why a create is said to have failed that left `parts` of its task out. The people it is
+/// assigned to and its status are what was asked for, and a busy provider takes the rest
+/// later. Without its section or its parent it stands as it does where its provider leaves
+/// them out by itself.
+fn fails_by(parts: &[LeftOut]) -> Option<Error> {
+    parts.iter().find_map(|left| {
+        let step = match left.part {
+            TaskPart::Assignees => ASSIGNEES_STEP,
+            TaskPart::Status => STATUS_STEP,
+            TaskPart::Section => SECTION_STEP,
+            TaskPart::Parent => PARENT_STEP,
+        };
+        let why = Error::from(left.cause.clone()?);
+        let is_asked_for = matches!(left.part, TaskPart::Assignees | TaskPart::Status);
+        (is_asked_for || why.is_provider_busy()).then(|| why.after_landed(step))
+    })
+}
+
+/// [`create_task`] of what its list stores. Where Aperio `keeps` more of it, the task is asked
+/// for back once it stands, even if a part of it is missing: that is kept under its id.
+async fn create_there(
+    host: &TaskWriteHost<'_>,
+    list_id: &str,
+    mut new: NewTask,
+    (Asked { by, request }, keeps): (Asked, bool),
+) -> Result<Task, Unfinished> {
+    let account = host.account_of(list_id);
+    let operations = host.operations;
     if account == LOCAL_ID {
         // The store names the series itself.
         let created = host.local.create_task_sync(list_id, new)?;
@@ -275,12 +380,20 @@ pub async fn create_task(
             }
             // It would name a task that nobody but Aperio knows.
             ItemBegun::Goes { sent, .. } if has_to && !sent.is_kept() => {
-                return Err(parent_to_come());
+                return Err(parent_to_come().into());
             }
             ItemBegun::Goes { sent: goes, .. } => sent = Some(goes),
         }
     }
+    let asks_back = keeps && !new.keep_what_landed;
+    new.keep_what_landed |= asks_back;
     let mut created = ext.create_task(list_id, new).await;
+    let mut stands = None;
+    if let (true, Ok(task)) = (asks_back, &mut created) {
+        if let Some(why) = fails_by(&std::mem::take(&mut task.left_out)) {
+            stands = std::mem::replace(&mut created, Err(why)).ok();
+        }
+    }
     match (&mut created, &sent) {
         (Ok(created), Some(sent)) => {
             operations.new_saved(sent, created);
@@ -296,7 +409,10 @@ pub async fn create_task(
     }
     host.read_again(&account, list_id);
     host.notice.changed();
-    created
+    created.map_err(|why| Unfinished {
+        why,
+        stands: stands.map(Box::new),
+    })
 }
 
 /// An edited task to save.
@@ -330,6 +446,9 @@ pub struct TaskSave {
 ///   returned then says so (`pending`). So does a move whose copy a provider cannot take
 ///   now. One of a task no provider has yet is created in the other list instead
 ///   (`create_elsewhere`).
+/// - A reminder the list does not store is kept by Aperio itself, and told to the other
+///   devices ([`crate::task_reminders`]). Where a save changes nothing else, its provider
+///   hears nothing.
 pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::Result<Task> {
     let (mut saved, original) = save_and_leave(host, save, &Ahead::default()).await?;
     if let Some(original) = original {
@@ -342,24 +461,49 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
 /// task may be one of the family whose copies are kept `ahead`.
 pub(crate) async fn save_and_leave(
     host: &TaskWriteHost<'_>,
-    save: TaskSave,
+    mut save: TaskSave,
     ahead: &Ahead,
 ) -> cal_core::Result<(Task, Option<Original>)> {
     // The surface goes on with the row it showed.
     let was = save.task.was.clone();
-    let (saved, original) = Box::pin(save_task(host, save, ahead)).await?;
-    let saved = Task {
-        was: saved.was.or(was),
-        ..saved
+    // It may have been new when the surface read it, and stand since.
+    if is_own_name(&save.task.id) {
+        host.reminders().follow();
+    }
+    let list = &save.before.list_id;
+    let source = host.account_of(list);
+    let id = host
+        .operations
+        .named_now::<Task>(&source, list, &save.task.id);
+    (save.task.id, save.before.id) = (id.clone(), id);
+    let keeps = host.keeps(&save.task.list_id);
+    let both = (&mut save.task, &mut save.before);
+    let off = host.reminders().taken_off(both, keeps);
+    let done = match is_all(&off, &save) {
+        true => {
+            let task = save.task;
+            host.moves_first(&source, &task.list_id, &task.id).await?;
+            Ok((task, None))
+        }
+        false => Box::pin(save_task(host, save, ahead)).await,
     };
-    Ok((saved, original))
+    host.kept_of(&off, done, |(saved, _)| {
+        saved.was = saved.was.take().or(was);
+        saved
+    })
+}
+
+/// Whether `save` changes only what was taken `off` the task.
+fn is_all(off: &TakenOff, save: &TaskSave) -> bool {
+    let TaskSave { task, before, .. } = save;
+    off.is_news() && task.list_id == before.list_id && changed_task_fields(task, before).is_empty()
 }
 
 async fn save_task(
     host: &TaskWriteHost<'_>,
     save: TaskSave,
     ahead: &Ahead,
-) -> cal_core::Result<(Task, Option<Original>)> {
+) -> Result<(Task, Option<Original>), Unfinished> {
     let TaskSave {
         mut task,
         mut before,
@@ -376,9 +520,6 @@ async fn save_task(
     let previous = Some(before.list_id.clone()).filter(|previous| *previous != task.list_id);
     let list = previous.clone().unwrap_or_else(|| task.list_id.clone());
     let source = host.account_of(&list);
-    // They may have been new when the surface read them, and stand since.
-    task.id = host.operations.named_now::<Task>(&source, &list, &task.id);
-    before.id.clone_from(&task.id);
     note_moves(&mut task, &before);
     host.moves_first(&source, &list, &task.id).await?;
     before.parent_id = host.parent_now(&list, before.parent_id.take(), None);
@@ -405,7 +546,7 @@ async fn save_task(
         {
             // Aperio ended in that move, and what is left of it is still to follow. Or its
             // family is being moved, and its turn is still to come.
-            return Err(still_to_come());
+            return Err(still_to_come().into());
         }
         if source != LOCAL_ID || target != LOCAL_ID {
             let places = (&*source, &*target);
@@ -421,7 +562,13 @@ async fn save_task(
         host.still_here(LOCAL_ID, &list, &task.id)?;
         update_local(host, task, &before)?
     } else {
-        update_external(host, task, &before, &target, (may_wait, by)).await?
+        let edited = task.clone();
+        let saved = update_external(host, task, &before, &target, (may_wait, by)).await;
+        saved.map_err(|why| match why.landed() {
+            // You are asked to save it once more.
+            Landed::Never => why.into(),
+            _ => Unfinished::at(edited, why),
+        })?
     };
     Ok((saved, None))
 }
@@ -440,6 +587,16 @@ fn move_unknown() -> Error {
 /// sent later where the provider cannot take it now: `Some`, the task as it is shown until
 /// then (F1).
 pub async fn delete_task(
+    host: &TaskWriteHost<'_>,
+    id: String,
+    list: String,
+    may_wait: bool,
+) -> cal_core::Result<Option<Task>> {
+    let shown = delete_there(host, id, list, may_wait).await?;
+    Ok(shown.map(|task| host.reminders().with_kept(task)))
+}
+
+async fn delete_there(
     host: &TaskWriteHost<'_>,
     id: String,
     list: String,
@@ -469,7 +626,7 @@ pub async fn delete_task(
             host.waits(&list);
             return Ok(None);
         }
-        Begun::Named(id) => return Box::pin(delete_task(host, id, list, may_wait)).await,
+        Begun::Named(id) => return Box::pin(delete_there(host, id, list, may_wait)).await,
         Begun::Goes(sent) => sent,
     };
     match host.not_there_yet(&account, &list, &id) {
@@ -501,6 +658,7 @@ pub async fn delete_task(
         // What is gone already is what you wanted.
         Ok(()) | Err(Error::NotFound(_)) => {
             host.operations.saved(&account, &list, &id, None, sent);
+            host.reminders().forget(&list, &id);
             host.notice.external_list_written(&list);
             host.notice.changed();
             Ok(None)
@@ -549,7 +707,7 @@ async fn create_elsewhere(
     (source, previous): (&str, &str),
     target: &str,
     by: SavedBy,
-) -> cal_core::Result<Task> {
+) -> Result<Task, Unfinished> {
     let operations = host.operations;
     let not_alone = || {
         let gone = || Error::NotFound("the task to move is gone".into());
@@ -584,11 +742,12 @@ async fn create_elsewhere(
             completed_at: whole.completed_at,
             ..created.clone()
         },
-        before: created,
+        before: created.clone(),
         may_wait: false,
         by,
     };
-    Box::pin(update_task(host, done)).await
+    let done = Box::pin(update_task(host, done)).await;
+    done.map_err(|why| Unfinished::at(created, why))
 }
 
 /// What became of a move ([`move_across`]).
@@ -606,7 +765,7 @@ async fn completed_there(
     host: &TaskWriteHost<'_>,
     moved: Moved,
     (may_wait, by): (bool, SavedBy),
-) -> cal_core::Result<(Task, Option<Original>)> {
+) -> Result<(Task, Option<Original>), Unfinished> {
     let Moved {
         task,
         original,
@@ -621,7 +780,7 @@ async fn completed_there(
             completed_at,
             ..task.clone()
         },
-        before: task,
+        before: task.clone(),
         may_wait,
         by,
     };
@@ -632,7 +791,7 @@ async fn completed_there(
             if let Some(original) = &original {
                 original.stays(host);
             }
-            Err(err.after_others_landed("move"))
+            Err(Unfinished::at(task, err.after_others_landed("move")))
         }
     }
 }
@@ -835,17 +994,21 @@ pub(crate) fn keep_ahead(
     moves: Vec<(Task, &Task, String)>,
 ) -> cal_core::Result<Ahead> {
     let target = host.account_of(list);
+    let keeps = host.keeps(list);
     let copies = moves.into_iter().map(|(mut there, before, request)| {
+        let mut before = before.clone();
+        let both = (&mut there, &mut before);
+        let off = host.reminders().taken_off(both, keeps);
         name_the_series(&mut there.series_id, there.recurrence.as_ref());
-        note_moves(&mut there, before);
+        note_moves(&mut there, &before);
         let account = host.account_of(&before.list_id);
         let place = (account.as_str(), before.list_id.as_str());
-        let (there, original, done) = as_created(host, there, before, place);
+        let (there, original, done) = as_created(host, there, &before, place);
         let copy = NewTask::copy_of(&there);
         let copy = host
             .operations
             .new_task(&target, list, copy, Some(&request));
-        CopyAhead {
+        let copy = CopyAhead {
             done: done.map(|(status, completed_at)| Task {
                 status,
                 completed_at,
@@ -854,12 +1017,17 @@ pub(crate) fn keep_ahead(
             copy,
             request,
             account,
-            list: before.list_id.clone(),
+            list: before.list_id,
             original,
-        }
+        };
+        (copy, off)
     });
-    let copies: Vec<_> = copies.collect();
-    host.operations.keep_ahead(&target, &copies)
+    let (copies, offs): (Vec<_>, Vec<_>) = copies.unzip();
+    let ahead = host.operations.keep_ahead(&target, &copies)?;
+    for (copy, off) in copies.iter().zip(&offs) {
+        host.reminders().keep(off, &copy.copy);
+    }
+    Ok(ahead)
 }
 
 /// What a task was moved from that stands in another list by now. Nothing else is sent
@@ -972,6 +1140,7 @@ impl Original {
             // Somebody else may have deleted it meanwhile.
             Ok(()) | Err(Error::NotFound(_)) => {
                 operations.item_saved::<Task>(&sent, None);
+                host.reminders().forget(list, id);
                 host.notice.external_list_written(list);
                 return None;
             }

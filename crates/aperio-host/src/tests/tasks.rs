@@ -699,7 +699,7 @@ fn a_task_needs_a_title_and_a_list() {
 /// however the task comes there, and it goes without its times only then.
 #[test]
 fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
-    const WITHOUT: &[(&str, &str)] = &[("times", "without")];
+    const WITHOUT: &[(&str, &str)] = &[("lost", "without")];
     let (_dir, host) = open_host();
     let days = Lists::at(&host, "suite", &["G1"], false);
     let inbox = make_list(&host, "Inbox");
@@ -724,7 +724,7 @@ fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
         let asked = answer(&host, call, what, &payload, &[], false);
         assert_eq!(
             (&asked["step"], &asked["id"]),
-            (&json!("ask"), &json!("times"))
+            (&json!("ask"), &json!("lost"))
         );
         assert_eq!(days.sent(), [], "{call}");
         let done = go(&host, call, what, payload, WITHOUT);

@@ -327,7 +327,7 @@ impl Host {
         }
         // A default reminder rings by what was read of the calendars, and that was read
         // under the old one; so does a reminder kept only in Aperio.
-        if !report.settings_keys.is_empty() || report.event_reminders_touched {
+        if !report.settings_keys.is_empty() || report.reminders_touched {
             self.notice.reminders_changed();
         } else if report.applied > 0 {
             // An event, a task or a birthday that came may ring before what is planned.

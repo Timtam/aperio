@@ -15,6 +15,7 @@ never: Message | null,
  */
 brought: Array<Message>, rows: Array<ReminderRow>, 
 /**
- * What the choice of a place means, where it needs saying.
+ * What the choice of a place means, or that Aperio keeps some itself, where that needs
+ * saying.
  */
 hint: Message | null, };

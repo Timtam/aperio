@@ -702,6 +702,42 @@ impl LocalAdapter {
         Ok(())
     }
 
+    /// Store the reminders another device set for a task whose list does not store them
+    /// (migration 0079). The last writer wins on the whole list, as with those of an event.
+    pub fn upsert_task_local_reminders_from_sync(
+        &self,
+        row: &cal_core::TaskLocalReminders,
+    ) -> cal_core::Result<()> {
+        let conn = self.db().lock().expect("db mutex poisoned");
+        let key = row.sync_id();
+        let local: Option<String> = conn
+            .query_row(
+                "SELECT updated_at FROM task_local_reminders WHERE list_id = ? AND task_id = ?",
+                params![row.list_id, row.task_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(map_sql_err)?;
+        if local.is_some_and(|ours| !is_newer_claim((&row.updated_at, &key), (&ours, &key))) {
+            return Ok(());
+        }
+        conn.execute(
+            "INSERT INTO task_local_reminders (list_id, task_id, reminders, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(list_id, task_id) DO UPDATE SET
+                 reminders  = excluded.reminders,
+                 updated_at = excluded.updated_at",
+            params![
+                row.list_id,
+                row.task_id,
+                encode_json(&row.reminders)?,
+                row.updated_at,
+            ],
+        )
+        .map_err(map_sql_err)?;
+        Ok(())
+    }
+
     /// Record a dissolve mark that arrived in a snapshot.
     ///
     /// Separate from `delete_event_group_from_sync` because a snapshot's marks

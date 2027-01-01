@@ -207,6 +207,10 @@ fn rows_of(body: &AperioSnapshotBody) -> SyncResult<Vec<HeldRow>> {
         let at = written(&it.updated_at);
         row(all, SyncEvent::EventLocalRemindersSet, it.sync_id(), it, at)?;
     }
+    for it in &dump.task_local_reminders {
+        let at = written(&it.updated_at);
+        row(all, SyncEvent::TaskLocalRemindersSet, it.sync_id(), it, at)?;
+    }
     all.extend(body.settings.iter().map(|(key, value)| HeldRow {
         change: SyncEvent::SettingsUpdated(SettingsPayload::stored(key, value)),
         at: None,
@@ -264,6 +268,10 @@ pub(crate) fn links_of(change: &SyncEvent) -> Vec<Link> {
             ];
             (row, links)
         }
+        SyncEvent::TaskLocalRemindersSet(row) => (
+            row,
+            &[("list_id", "task_list", true), ("task_id", "task", true)],
+        ),
         _ => return Vec::new(),
     };
     let named = links.iter().filter_map(|&(field, kind, goes_along)| {

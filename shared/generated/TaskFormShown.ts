@@ -31,7 +31,7 @@ until: boolean,
  */
 reminder_days: Array<ReminderDays>, 
 /**
- * None where the list keeps none.
+ * None where the list keeps none, and the form has had none.
  */
 repeat: RepeatShown | null, 
 /**

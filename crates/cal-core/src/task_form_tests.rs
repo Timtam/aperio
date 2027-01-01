@@ -78,21 +78,48 @@ fn a_form_nobody_touched_changes_nothing() {
     }
 }
 
-/// Google and Todoist show no repeat, and keep one that goes to the backlog all the same.
+/// What another list does not keep of its repeat is asked about before it is lost.
 #[test]
 fn what_is_not_shown_stays_but_goes_to_no_other_list() {
     let mut form = on(odd());
     form.title = "Neu".into();
-    form.repeat = TaskRepeat::default();
     form.section_id = None;
     let was = task(odd());
     let saved = form.clone().over(&was, &keeps_little());
     assert_eq!(saved.title, "Neu");
-    assert_eq!(saved.recurrence, was.recurrence);
     assert_eq!(saved.section_id, was.section_id);
     let to = TaskFormChange::List { to: "M".into() };
     let moved = form.with(to).over(&was, &keeps_little());
-    assert_eq!((moved.recurrence, moved.section_id), (None, None));
+    assert_eq!(moved.section_id, None);
+    assert_eq!(moved.recurrence, was.recurrence);
+}
+
+/// Google and Todoist store no repeat, so none is offered there. One it has is shown, and
+/// its field stays when it is ended.
+#[test]
+fn a_repeat_can_be_ended_where_the_list_keeps_none() {
+    assert_eq!(shown(&new(), keeps_little()).repeat, None);
+    let on_demand = on(odd());
+    let it = shown(&on_demand, keeps_little()).repeat.unwrap();
+    assert!(it.frequencies.iter().all(|it| it.kept));
+    let mut plain = on_demand.clone();
+    plain.repeat.placement = crate::RecurrencePlacement::Schedule;
+    let it = shown(&plain, keeps_little()).repeat.unwrap();
+    assert!(it.frequencies.iter().all(|it| !it.kept));
+    assert!(it.on_demand.kept);
+
+    let ends = |form: TaskForm| {
+        form.with(TaskFormChange::Frequency {
+            to: None,
+            takes: Some(keeps_little()),
+        })
+    };
+    let ended = ends(plain);
+    assert!(shown(&ended, keeps_little()).repeat.is_some());
+    assert_eq!(ended.over(&task(odd()), &keeps_little()).recurrence, None);
+    let never = ends(new());
+    assert_eq!(shown(&never, keeps_little()).repeat, None);
+    assert!(!never.is_changed(&new(), &[]));
 }
 
 #[test]
@@ -136,7 +163,8 @@ fn a_new_one_has_what_its_list_keeps() {
     form.repeat.frequency = Some(RecurrenceFrequency::Daily);
     form.assignees = vec![person("a"), person("b")];
     let bare = form.clone().as_new(&keeps_little());
-    assert_eq!((bare.section_id, bare.recurrence), (None, None));
+    assert_eq!(bare.section_id, None);
+    assert!(bare.recurrence.is_some(), "it is asked about");
     let full = TaskListTakes {
         sections: true,
         task_assignment: TaskAssignment::Single,
@@ -290,7 +318,7 @@ fn a_field_is_there_where_the_list_keeps_it() {
     let form = on(odd());
     let little = shown(&form, keeps_little());
     assert!(!little.times && !little.until && !little.subtasks && !little.sections);
-    assert_eq!(little.repeat, None);
+    assert_eq!(shown(&new(), keeps_little()).repeat, None);
     // Whom another app wrote there is not shown, and not taken away.
     assert_eq!(ids(&little.assignees), ["a", "b"]);
     let spans = TaskListTakes {

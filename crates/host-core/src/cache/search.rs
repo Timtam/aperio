@@ -23,6 +23,7 @@ use super::event_rows::said_by_series;
 use super::{insert_event, insert_row, CacheStore};
 use crate::db::DbResult;
 use crate::operations::{changed_items, gives_way, Waits};
+use crate::task_reminders::laid_over_all;
 
 /// Same cap as the local search — beyond this the user should refine.
 const LIMIT: usize = 200;
@@ -96,7 +97,8 @@ impl CacheStore {
         }
         let status = "json_extract(e.payload, '$.status')";
         search.one_of(status, &filters.task_statuses);
-        self.db.with_conn(|c| search.shown(c))
+        self.db
+            .with_conn(|c| laid_over_all(c, search.shown::<Task>(c)?))
     }
 }
 
