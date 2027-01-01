@@ -25,11 +25,13 @@ use serde_json::{json, Value};
 pub const FILE: &str = "licences.json";
 
 /// The texts of licences some libraries name and do not bring along. `{holder}` is who wrote them.
-const TEXTS: [(&str, &str); 4] = [
+const TEXTS: [(&str, &str); 6] = [
     ("MIT", include_str!("../texts/MIT.txt")),
     ("Apache-2.0", include_str!("../texts/Apache-2.0.txt")),
+    ("BSD-2-Clause", include_str!("../texts/BSD-2-Clause.txt")),
     ("BSD-3-Clause", include_str!("../texts/BSD-3-Clause.txt")),
     ("MPL-2.0", include_str!("../texts/MPL-2.0.txt")),
+    ("BSL-1.0", include_str!("../texts/BSL-1.0.txt")),
 ];
 
 /// The libraries of an app.
@@ -46,12 +48,24 @@ struct Library {
     texts: Vec<String>,
 }
 
+/// A library named by hand.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Named {
+    name: String,
+    licence: String,
+    source: String,
+    holder: String,
+    /// What is said of it, where nobody here knows the text of its licence.
+    text: Option<String>,
+}
+
 impl List {
     /// The crates that go into `roots` built for `target`, from the workspace of `manifest`. What
     /// only helps to build them, and macros, stay behind.
     ///
     /// Our own crates are none. One that was taken over has licence files of its own, and what
-    /// else one brings along stands in its manifest:
+    /// else one brings along stands in its manifest. What Rust itself brings is among them.
     ///
     /// ```toml
     /// [[package.metadata.licences]]
@@ -62,7 +76,6 @@ impl List {
     /// ```
     pub fn crates(&mut self, manifest: impl AsRef<Path>, roots: &[&str], target: &str) {
         let manifest = manifest.as_ref();
-        again_after(&manifest.with_file_name("Cargo.lock"));
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let asked = Command::new(cargo)
             .args(["metadata", "--format-version", "1", "--locked"])
@@ -73,12 +86,25 @@ impl List {
         let why = String::from_utf8_lossy(&asked.stderr);
         assert!(asked.status.success(), "cargo metadata: {why}");
         let said: Metadata = serde_json::from_slice(&asked.stdout).expect("cargo metadata is read");
+        again_after(&said.workspace_root.join("Cargo.lock"));
         for package in said.used_by(roots) {
-            self.add_crate(package);
+            if package.source.is_none() {
+                // The lockfile does not say what a crate is needed for.
+                again_after(&package.manifest_path);
+            }
+            self.add_crate(package, roots.contains(&&*package.name));
         }
+        self.named([Named {
+            name: "Rust standard library".into(),
+            licence: "MIT OR Apache-2.0".into(),
+            source: "https://github.com/rust-lang/rust".into(),
+            holder: "The Rust Project contributors".into(),
+            text: None,
+        }]);
     }
 
-    fn add_crate(&mut self, package: &Package) {
+    /// `is_root`: it is a part of the app itself.
+    fn add_crate(&mut self, package: &Package, is_root: bool) {
         let folder = package
             .manifest_path
             .parent()
@@ -99,9 +125,11 @@ impl List {
             .source
             .as_ref()
             .is_none_or(|it| it.contains("/aperio-cal/"));
-        let mut files = licence_files(folder);
-        files.extend(package.license_file.iter().map(|it| folder.join(it)));
-        if is_ours && files.is_empty() {
+        let mut files = Files::of(folder, !is_ours);
+        if let Some(named) = &package.license_file {
+            files.add(folder.join(named));
+        }
+        if is_ours && (is_root || files.are_none()) {
             return;
         }
         let licence = package.license.clone().unwrap_or_default();
@@ -147,13 +175,13 @@ impl List {
             };
             let package: Value = serde_json::from_str(&package).expect("a package.json is read");
             let said = |key: &str| package[key].as_str().map(str::to_owned);
-            let (Some(name), false) = (said("name"), lock.packages[&place].link) else {
+            let Some(name) = said("name") else {
                 continue;
             };
             let licence = said("license").unwrap_or_default();
             let author = &package["author"];
             let holder = author.as_str().or_else(|| author["name"].as_str());
-            let files = licence_files(&folder.join(&place));
+            let files = Files::of(&folder.join(&place), true);
             let texts = texts_of(&name, &licence, files, holder.unwrap_or_default());
             let source = format!("https://www.npmjs.com/package/{name}");
             let version = said("version").unwrap_or_default();
@@ -162,21 +190,20 @@ impl List {
     }
 
     /// The libraries `file` names, which no lockfile does: a list of objects with `name`,
-    /// `licence`, `source` and `holder`.
+    /// `licence`, `source` and `holder`, and `text` for a licence without a text here.
     pub fn named_in(&mut self, file: impl AsRef<Path>) {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Named {
-            name: String,
-            licence: String,
-            source: String,
-            holder: String,
-        }
         let file = file.as_ref();
         again_after(file);
         let named: Vec<Named> = serde_json::from_str(&read(file)).expect("the list is read");
+        self.named(named);
+    }
+
+    fn named(&mut self, named: impl IntoIterator<Item = Named>) {
         for it in named {
-            let texts = texts_of(&it.name, &it.licence, Vec::new(), &it.holder);
+            let texts = match it.text {
+                Some(text) => vec![text],
+                None => texts_of(&it.name, &it.licence, Files::default(), &it.holder),
+            };
             self.add(&it.name, "", it.licence, Some(it.source), texts);
         }
     }
@@ -232,27 +259,48 @@ impl List {
 }
 
 /// `text` with the line breaks it has for its sense alone: a line goes on in the next one where
-/// the next word had no room in it.
+/// the next word had no room in it. Lines and boxes that were only drawn go: a screen reader
+/// would spell them out.
 fn unwrapped(text: &str) -> String {
-    let mut whole = String::new();
-    for paragraph in text.split("\n\n") {
-        let lines: Vec<&str> = paragraph.lines().map(str::trim).collect();
-        let width = |line: &&str| line.chars().count();
-        let room = lines.iter().map(width).max().unwrap_or_default();
-        let mut before = None;
-        for line in lines.iter().filter(|it| !it.is_empty()) {
+    let lines: Vec<&str> = text.lines().map(undrawn).collect();
+    let paragraphs = lines.split(|it| it.is_empty());
+    let paragraphs = paragraphs.filter(|it| !it.is_empty());
+    let whole = paragraphs.map(|lines| {
+        let width = |line: &str| line.chars().count();
+        let room = lines.iter().map(|it| width(it)).max().unwrap_or_default();
+        let mut whole = lines[0].to_owned();
+        for (before, line) in lines.iter().zip(&lines[1..]) {
             let word = line.split(' ').next().unwrap_or_default();
-            match before {
-                None if whole.is_empty() => {}
-                None => whole.push_str("\n\n"),
-                Some(last) if room > 50 && width(last) + 1 + width(&word) > room => whole.push(' '),
-                Some(_) => whole.push('\n'),
-            }
+            let is_full = room > 50 && width(before) + 1 + width(word) > room;
+            whole.push(if is_full && !begins(line) { ' ' } else { '\n' });
             whole.push_str(line);
-            before = Some(line);
         }
+        whole
+    });
+    whole.collect::<Vec<_>>().join("\n\n")
+}
+
+/// `line` out of the box it stands in; nothing where it says nothing.
+fn undrawn(line: &str) -> &str {
+    let line = line.trim();
+    let boxed = line.strip_prefix("* ").and_then(|it| it.strip_suffix(" *"));
+    let line = boxed.map_or(line, str::trim);
+    match line.chars().any(char::is_alphanumeric) {
+        true => line,
+        false => "",
     }
-    whole
+}
+
+/// Whether `line` is the first of something, however full the one before it is: of a notice, or
+/// of a point in a list.
+fn begins(line: &str) -> bool {
+    const WITH: [&str; 6] = ["copyright", "(c) ", "\u{a9}", "- ", "* ", "\u{2022}"];
+    let line = line.to_lowercase();
+    let word = line.split(' ').next().unwrap_or_default();
+    let point = word.strip_suffix(['.', ')']).unwrap_or_default();
+    let point = point.trim_start_matches('(');
+    let is_number = !point.is_empty() && point.chars().all(|it| it.is_ascii_digit());
+    is_number || point.chars().count() == 1 || WITH.iter().any(|it| line.starts_with(it))
 }
 
 /// Has cargo run the build script again once `file` changed.
@@ -265,8 +313,56 @@ fn read(file: &Path) -> String {
     String::from_utf8_lossy(&text).replace("\r\n", "\n")
 }
 
-/// The files in `folder` that say how it may be passed on.
-fn licence_files(folder: &Path) -> Vec<PathBuf> {
+/// The files that say how a library may be passed on.
+#[derive(Default)]
+struct Files {
+    /// Of the library itself.
+    own: Vec<PathBuf>,
+    /// Further in: of what it took over from others.
+    within: Vec<PathBuf>,
+}
+
+impl Files {
+    /// Those in `folder`. `whole`: wherever they are in it, and not only on top.
+    fn of(folder: &Path, whole: bool) -> Self {
+        let mut files = Self::default();
+        files.look_in(folder, whole, true, false);
+        files.own.sort();
+        files.within.sort();
+        files
+    }
+
+    /// `is_own`: what is there is of the library itself. `of_licences`: all of it is licences.
+    fn look_in(&mut self, folder: &Path, whole: bool, is_own: bool, of_licences: bool) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let is_one = is_of_licences(&name);
+            let path = entry.path();
+            // A package in there has a place of its own in the list.
+            if path.is_dir() && name != "node_modules" && (whole || is_one) {
+                self.look_in(&path, whole, is_own && is_one, is_one);
+            } else if path.is_file() && (is_one || of_licences) && !is_code(&name) {
+                match is_own {
+                    true => self.own.push(path),
+                    false => self.within.push(path),
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, file: PathBuf) {
+        if !self.own.contains(&file) && !self.within.contains(&file) {
+            self.own.push(file);
+        }
+    }
+
+    fn are_none(&self) -> bool {
+        self.own.is_empty() && self.within.is_empty()
+    }
+}
+
+/// Whether a file or a folder is called like one that says how something may be passed on.
+fn is_of_licences(name: &str) -> bool {
     const NAMES: [&str; 6] = [
         "licen",
         "copying",
@@ -275,42 +371,44 @@ fn licence_files(folder: &Path) -> Vec<PathBuf> {
         "copyright",
         "ofl",
     ];
-    const TEXTS: [&str; 4] = ["", "md", "txt", "markdown"];
-    let here = fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut files = Vec::new();
-    for entry in here {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if !NAMES.iter().any(|it| name.starts_with(it)) {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            let within = fs::read_dir(&path).into_iter().flatten().flatten();
-            files.extend(within.map(|it| it.path()).filter(|it| it.is_file()));
-        } else if name.rsplit_once('.').is_none_or(|(_, kind)| {
-            // `LICENSE-2.0` is no file of the kind `0`.
-            TEXTS.contains(&kind) || kind.chars().all(|it| it.is_ascii_digit())
-        }) {
-            files.push(path);
-        }
-    }
-    files.sort();
-    files
+    NAMES.iter().any(|it| name.starts_with(it))
+}
+
+/// Whether the file `name` is for a machine. What a text ends in can be anything, as in
+/// `LICENSE.MIT` and `LICENSE-2.0`.
+fn is_code(name: &str) -> bool {
+    const KINDS: [&str; 31] = [
+        "c", "cjs", "cpp", "css", "cts", "go", "h", "hbs", "hpp", "html", "java", "js", "json",
+        "jsx", "kt", "lock", "map", "mjs", "mts", "png", "py", "rs", "sh", "svg", "swift", "toml",
+        "ts", "tsx", "xml", "yaml", "yml",
+    ];
+    let kind = name.rsplit_once('.').map(|(_, kind)| kind);
+    kind.is_some_and(|it| KINDS.contains(&it))
 }
 
 /// The texts of a library, from its `files`. Of several licences to choose from MIT alone, where
-/// it stands by itself: it says the least. Without a file the known text of the one it names.
-fn texts_of(name: &str, licence: &str, mut files: Vec<PathBuf>, holder: &str) -> Vec<String> {
+/// it stands by itself: it says the least. What is of none of them stays, as it is about what the
+/// library took over. Without a file the known text of the one it names.
+fn texts_of(name: &str, licence: &str, mut files: Files, holder: &str) -> Vec<String> {
     let choice: Vec<&str> = licence.split(['/', ' ', '(', ')']).collect();
     let is_ours_to_choose = !choice.contains(&"AND") && choice.contains(&"MIT");
-    let of = |file: &PathBuf, what: &str| {
+    // As in `LICENSE-APACHE` for `Apache-2.0`.
+    let others = choice.iter().map(|it| it.to_lowercase());
+    let others = others.filter_map(|it| it.split('-').next().map(str::to_owned));
+    let others: Vec<String> = others
+        .filter(|it| !["", "mit", "or", "with"].contains(&&**it))
+        .collect();
+    let says = |file: &PathBuf, what: &dyn Fn(&str) -> bool| {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        name.to_lowercase().contains(what)
+        let name = name.to_lowercase();
+        name.split(|it: char| !it.is_alphanumeric()).any(what)
     };
-    if is_ours_to_choose && files.iter().any(|it| of(it, "mit")) {
-        files.retain(|it| of(it, "mit") || of(it, "notice") || of(it, "copyright"));
+    if is_ours_to_choose && files.own.iter().any(|it| says(it, &|word| word == "mit")) {
+        let is_other = |word: &str| others.iter().any(|it| word.starts_with(it));
+        files.own.retain(|it| !says(it, &is_other));
     }
-    let texts = files.iter().map(|it| unwrapped(&read(it)));
+    let files = files.own.iter().chain(&files.within);
+    let texts = files.map(|it| unwrapped(&read(it)));
     let texts: Vec<String> = texts.filter(|it| !it.is_empty()).collect();
     if !texts.is_empty() {
         return texts;
@@ -333,6 +431,7 @@ fn texts_of(name: &str, licence: &str, mut files: Vec<PathBuf>, holder: &str) ->
 /// What `cargo metadata` says, as far as it is asked here.
 #[derive(Deserialize)]
 struct Metadata {
+    workspace_root: PathBuf,
     packages: Vec<Package>,
     resolve: Resolve,
 }
@@ -429,13 +528,14 @@ struct Locked {
     optional_dependencies: HashMap<String, Value>,
     #[serde(default)]
     peer_dependencies: HashMap<String, Value>,
-    /// A folder of ours.
+    /// It stands for a folder of ours, which is at [`Self::resolved`].
     #[serde(default)]
     link: bool,
+    resolved: Option<String>,
 }
 
 impl Lock {
-    /// The places of what the app needs, in no order.
+    /// The places of what the app needs from others, in no order.
     fn used(&self, without: &[&str]) -> HashSet<String> {
         let mut open = vec![String::new()];
         let mut used = HashSet::new();
@@ -444,6 +544,10 @@ impl Lock {
                 continue;
             }
             let of = &self.packages[&place];
+            if of.link {
+                open.extend(of.resolved.clone());
+                continue;
+            }
             let needs = of
                 .dependencies
                 .keys()
@@ -453,7 +557,7 @@ impl Lock {
             let needs = needs.chain(peers).filter(|it| !without.contains(&&***it));
             open.extend(needs.filter_map(|name| self.place_of(name, &place)));
         }
-        used.remove("");
+        used.retain(|it| it.contains("node_modules/") && !self.packages[it].link);
         used
     }
 

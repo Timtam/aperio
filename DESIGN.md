@@ -3985,10 +3985,11 @@ dem ganzen Text ihrer Lizenz: Die meisten darf man nur mit ihrem Urhebervermerk 
 
 - **Die Liste entsteht beim Bauen** und gilt für genau dieses System. Das Build-Skript jeder App
   ruft `crates/licence-list` und fragt cargo und npm, was in die App kommt; was nur beim Bauen
-  hilft, bleibt weg. Was keiner der beiden kennt (Bibliotheken aus Gradle und CocoaPods), nennt
-  die App in einer Datei von Hand.
+  hilft, bleibt weg. Was keiner der beiden kennt (etwa Bibliotheken aus Gradle und CocoaPods),
+  nennt die App in einer Datei von Hand.
 - **Was eine Bibliothek selbst enthält** – die Zeitzonen der IANA, die Daten von CLDR –, steht im
-  Manifest der Crate, die es mitbringt (`package.metadata.licences`).
+  Manifest der Crate, die es mitbringt (`package.metadata.licences`). Bei fremden Bibliotheken
+  zählt jede Lizenzdatei, auch eine tief in ihren Ordnern: Sie gehört zu etwas Übernommenem.
 - **Eine Bibliothek ohne Lizenztext bricht den Build ab.** Nennt sie nur den Namen ihrer Lizenz,
   kommt deren Text aus `crates/licence-list/texts`.
 - Die App gibt das Ergebnis beim Öffnen mit (`Setup.licences`). `about` nennt die Bibliotheken
