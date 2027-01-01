@@ -4411,7 +4411,7 @@ Es gilt mit und ohne Sync-Ziel und ist auch ohne einstellbar. Unter `Synchronisa
 
 - Sync-Status dauerhaft in der Statusleiste sichtbar: `✓ Synchronisiert`, `↑ Wird hochgeladen…`, `⚠ Konflikt`, `✗ Keine Verbindung`
 - Angesagt wird, wenn der Stand nach einem Durchlauf ein anderer ist als davor, und Beginn und Ausgang eines Durchlaufs, den man selbst auslöst. Worte und Zeitpunkt kommen vom Kern (`DESIGN-core-frontends.md` 3.23); das Handy spricht nur, was eine Entscheidung braucht oder fehlgeschlagen ist
-- Ging nicht jede Änderung dieses Geräts hoch (voller Speicher, schreibgeschützter Ordner), heißt der Stand „Nicht alles hochgeladen“, mit dem Grund, und die Änderungen warten hier auf die nächste Runde. Als gelungen gilt nur eine Runde, die beides vollständig tat
+- Ging nicht jede Änderung oder nicht jeder eigene Klang dieses Geräts hoch (voller Speicher, schreibgeschützter Ordner), heißt der Stand „Nicht alles hochgeladen“, mit dem Grund, und was fehlt, wartet hier auf die nächste Runde. Angesagt wird das wie ein eigener Stand, auch nach einem Fehlschlag und davor. Als gelungen gilt nur eine Runde, die beides vollständig tat
 - Konflikte werden zusätzlich als Systembenachrichtigung gemeldet
 - Detailliertes Sync-Protokoll unter `Einstellungen → Synchronisation → Protokoll` einsehbar
 

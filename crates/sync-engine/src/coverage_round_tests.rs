@@ -18,9 +18,9 @@ use tempfile::TempDir;
 
 use crate::test_support::{FakeSecrets, FakeStore};
 use crate::{
-    ApplyReport, Compactor, EventLogApplier, SnapshotBuilder, SyncOrchestrator, SyncRoundHooks,
-    SyncStore, CATCH_UP_RETRY, SYNC_CATCH_UP_TRIED_AT_PREF_KEY, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
-    SYNC_UNREADABLE_LOGS_PREF_KEY,
+    ApplyReport, Compactor, EventLogApplier, Shortfall, SnapshotBuilder, SyncOrchestrator,
+    SyncRoundHooks, SyncStore, CATCH_UP_RETRY, SYNC_CATCH_UP_TRIED_AT_PREF_KEY,
+    SYNC_COVERAGE_EXACT_SINCE_PREF_KEY, SYNC_UNREADABLE_LOGS_PREF_KEY,
 };
 
 /// Counts catch-ups; a successful one marks the record exact, as the
@@ -33,6 +33,8 @@ struct RecordingHooks {
     heartbeats: Mutex<Vec<usize>>,
     /// Heartbeats and catch-ups, in the order they ran.
     order: Mutex<Vec<&'static str>>,
+    /// Why not every sound went up.
+    unsent_sounds: Mutex<Option<Shortfall>>,
 }
 
 #[async_trait::async_trait]
@@ -54,6 +56,10 @@ impl SyncRoundHooks for RecordingHooks {
         self.heartbeats.lock().unwrap().push(held);
         self.order.lock().unwrap().push("heartbeat");
         Ok(())
+    }
+
+    async fn sync_sound_assets(&self, _: &dyn SyncAdapter) -> SyncResult<Option<Shortfall>> {
+        Ok(self.unsent_sounds.lock().unwrap().clone())
     }
 
     async fn catch_up(&self, _adapter: &dyn SyncAdapter) -> SyncResult<ApplyReport> {
@@ -146,6 +152,7 @@ async fn device_booted(
         fail,
         heartbeats: Mutex::new(Vec::new()),
         order: Mutex::new(Vec::new()),
+        unsent_sounds: Mutex::default(),
     });
     let orchestrator = SyncOrchestrator::new(
         store,
@@ -1524,6 +1531,23 @@ async fn a_dataset_that_is_gone_gets_nothing_until_it_is_back() {
     let names = remote_logs(&adapter).await.into_iter();
     let names: Vec<_> = names.map(|(name, _)| name).collect();
     assert!(names.contains(&waiting.name.to_filename()), "{names:?}");
+}
+
+/// A sound that did not go up is missing at the others like a change.
+#[tokio::test]
+async fn a_round_whose_sounds_did_not_all_go_up_falls_short() {
+    let (_tmp, orchestrator, hooks, _adapter) = device(fresh_meta(), false).await;
+    let last = || hooks.store.get_pref(crate::SYNC_LAST_ROUND_PREF_KEY);
+    let full = Shortfall::from(SyncError::Io("disk full".into()));
+    *hooks.unsent_sounds.lock().unwrap() = Some(full.clone());
+    let round = orchestrator.sync_now().await.expect("round");
+    assert_eq!(round.not_sent, Some(full));
+    assert_eq!(last().unwrap(), None);
+
+    *hooks.unsent_sounds.lock().unwrap() = None;
+    let round = orchestrator.sync_now().await.expect("round");
+    assert_eq!(round.not_sent, None);
+    assert!(last().unwrap().is_some());
 }
 
 #[cfg(windows)]

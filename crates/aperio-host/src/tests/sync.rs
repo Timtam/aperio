@@ -17,7 +17,7 @@ const PASSPHRASE: &str = "correct horse battery";
 /// A device with a folder of its own. The folder goes last.
 pub(super) struct Device {
     pub host: Opened,
-    dir: tempfile::TempDir,
+    pub dir: tempfile::TempDir,
 }
 
 impl std::ops::Deref for Device {

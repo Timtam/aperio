@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cal_core::message::{key, Message};
-use cal_core::sync_failure::sync_failure;
+use cal_core::sync_failure::{sync_failure, NOT_SENT};
 use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
@@ -52,8 +52,9 @@ pub(crate) struct Rounds {
     /// The account this device syncs through has other credentials than it was opened with:
     /// the next round opens it anew.
     pub outdated: AtomicBool,
-    /// How the sync stood between the rounds, as was told last.
-    settled: Mutex<Option<SyncTone>>,
+    /// How the sync stood between the rounds, as was told last, and whether it then only
+    /// fell short of sending everything.
+    settled: Mutex<Option<(SyncTone, bool)>>,
 }
 
 impl Rounds {
@@ -69,14 +70,19 @@ impl Rounds {
         }
     }
 
-    /// Whether `tone` is another than the last one that lasted. Asked only while somebody
-    /// has the app in front: what is met while nobody has is news still for whoever comes.
-    fn is_news(&self, tone: SyncTone) -> bool {
-        if tone == SyncTone::Uploading {
+    /// Whether the sync stands otherwise than it last did for a while. Asked only while
+    /// somebody has the app in front: what is met while nobody has is news still for whoever
+    /// comes.
+    fn is_news(&self, standing: &SyncStanding) -> bool {
+        if standing.tone == SyncTone::Uploading {
             return false;
         }
+        // What is said comes from the tone: a conflict that waits is none the newer for it.
+        let falls_short = standing.tone == SyncTone::Error
+            && standing.status.last_error_code.as_deref() == Some(NOT_SENT);
+        let stands = (standing.tone, falls_short);
         let mut settled = self.settled.lock().expect("settled tone poisoned");
-        settled.replace(tone) != Some(tone)
+        settled.replace(stands) != Some(stands)
     }
 
     /// This device syncs through another place from now on, or with other credentials: a
@@ -299,7 +305,7 @@ impl Host {
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             return Ok(result?);
         }
-        self.rounds.streak.heard(&result);
+        self.rounds.streak.heard_sending(&result);
         SyncLogRepo::new(&self.db.shared()).push(trigger, &result, started.elapsed());
         self.teller.tell(HostEvent::SyncLog);
         self.tell_end(&front, false, None);
@@ -379,7 +385,7 @@ impl Host {
             true => self.front.is(),
             false => front.is(),
         };
-        let is_news = is_heard && self.rounds.is_news(standing.tone);
+        let is_news = is_heard && self.rounds.is_news(&standing);
         let said = match is_asked_for {
             true if standing.status.last_error_code.is_some() => standing.failure_said(),
             true => standing.announcement(),
@@ -394,7 +400,7 @@ impl Host {
     pub(crate) fn tell_sync(&self) {
         let standing = self.sync_standing();
         if self.front.is() {
-            self.rounds.is_news(standing.tone);
+            self.rounds.is_news(&standing);
         }
         self.tell_standing(standing, Message::default(), false, None);
     }

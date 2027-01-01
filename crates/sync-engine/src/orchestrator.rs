@@ -363,9 +363,10 @@ pub trait SyncRoundHooks: Send + Sync {
         round_meta: Option<&sync_core::MetaJson>,
     ) -> SyncResult<()>;
     /// Sync out-of-band sound assets (push local-only files, fetch
-    /// referenced-but-missing ones). Best-effort; default no-op.
-    async fn sync_sound_assets(&self, _adapter: &dyn SyncAdapter) -> SyncResult<()> {
-        Ok(())
+    /// referenced-but-missing ones), and why not all of this device's went up.
+    /// Best-effort; default no-op.
+    async fn sync_sound_assets(&self, _adapter: &dyn SyncAdapter) -> SyncResult<Option<Shortfall>> {
+        Ok(None)
     }
     /// §19.10 — recover a device that fell behind the GC horizon: re-pull the
     /// current `snapshot.json`, apply it, replay this device's own pending logs
@@ -1029,6 +1030,7 @@ impl SyncOrchestrator {
                     Err(err) => {
                         warn!(?err, "apply phase of sync round failed");
                         report.apply_failures += 1;
+                        report.not_fetched = Some(err.into());
                         applied_lengths.clear();
                         newest = cursor.last_seen_log;
                     }
@@ -1096,9 +1098,14 @@ impl SyncOrchestrator {
         // out-of-band from the event log. A platform hook owns the
         // algorithm (desktop: `sound_assets`). Best-effort: a failure here
         // doesn't sink the round, the next pass retries.
-        if let Err(err) = self.hooks.sync_sound_assets(adapter.as_ref()).await {
-            warn!(?err, "sound asset sync failed");
-        }
+        let unsent_sounds = match self.hooks.sync_sound_assets(adapter.as_ref()).await {
+            Ok(unsent) => unsent,
+            Err(err) => {
+                warn!(?err, "sound asset sync failed");
+                Some(err.into())
+            }
+        };
+        report.not_sent = report.not_sent.or(unsent_sounds);
 
         // 6. Evaluate compaction thresholds. We run
         // inline so the snapshot + log GC happens before the next
@@ -1273,10 +1280,7 @@ impl SyncOrchestrator {
                 };
             }
         };
-        let mut short = unread
-            .into_iter()
-            .find(|(name, _)| !held(name))
-            .map(|(_, err)| err.into());
+        let mut short = unread.into_iter().next().map(|(_, err)| err.into());
         let files: Vec<PendingFile> = files
             .into_iter()
             .filter(|file| !held(&file.log.name))

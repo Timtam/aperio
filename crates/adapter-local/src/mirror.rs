@@ -38,17 +38,16 @@
 //!
 //! ## Atomic writes
 //!
-//! `meta.json` and `snapshot.json` use the write-temp-then-rename
+//! Every file uses the write-temp-then-rename
 //! dance: a sibling `<name>.tmp` is written first, then renamed
 //! over the destination. Rename on the same filesystem is
 //! POSIX-atomic; on Windows we accept the slim race window
 //! between the unlink and the rename — sync conflicts there are
 //! already covered by the §19.3 conflict-resolution path.
 //!
-//! Log files don't use the temp-rename pattern because their
-//! filenames embed the device id + timestamp and never collide
-//! between devices. Two devices writing the same UID is by
-//! construction impossible.
+//! Log files never collide between devices, as their filenames embed
+//! the device id + timestamp. They grow, though: written in place, a
+//! disk that fills up would leave less of one than the others had.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -179,7 +178,13 @@ impl LocalFsSyncAdapter {
                 .await?;
             file.write_all(bytes).await?;
             file.flush().await?;
-            file.sync_data().await.ok();
+            if let Err(err) = file.sync_data().await {
+                // A network share takes the bytes at first, and says only now that it has
+                // no room for them. That a place knows no sync is no loss.
+                if is_lost(&err) {
+                    return Err(err);
+                }
+            }
             drop(file);
             fs::rename(&tmp, path).await
         }
@@ -192,6 +197,18 @@ impl LocalFsSyncAdapter {
         }
         Ok(written?)
     }
+}
+
+/// Whether what was written is not there, by what a sync of the file says.
+fn is_lost(err: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        err.kind(),
+        ErrorKind::StorageFull
+            | ErrorKind::QuotaExceeded
+            | ErrorKind::FileTooLarge
+            | ErrorKind::StaleNetworkFileHandle
+    ) || cfg!(unix) && err.raw_os_error() == Some(5) // EIO
 }
 
 #[async_trait]
@@ -420,6 +437,19 @@ mod tests {
             .await
             .unwrap();
         assert!(logs.is_empty());
+    }
+
+    #[test]
+    fn only_a_sync_that_lost_something_fails_the_write() {
+        use std::io::{Error, ErrorKind};
+        for (kind, lost) in [
+            (ErrorKind::StorageFull, true),
+            (ErrorKind::QuotaExceeded, true),
+            (ErrorKind::Unsupported, false),
+            (ErrorKind::InvalidInput, false),
+        ] {
+            assert_eq!(is_lost(&Error::from(kind)), lost, "{kind}");
+        }
     }
 
     #[tokio::test]
