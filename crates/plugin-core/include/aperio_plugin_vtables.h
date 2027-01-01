@@ -87,7 +87,8 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  * Mirrors `cal_core::CalendarFeature`. JSON responses:
  *   list_calendars → Vec<Calendar>; get_events → Vec<Event>;
  *   create_event/update_event → Event; delete_event/add_event_exdate/
- *   rename_calendar → null; get_free_busy → Vec<FreeBusy>;
+ *   rename_calendar → null; get_free_busy → Vec<FreeBusy> ("slots" null
+ *   where nothing is known of somebody, [] where they are free);
  *   get_events_delta → ChangeSet<Event>;
  *   current_user_email → Option<String>; respond_to_event → null;
  *   get_series_rows → Vec<Event> (args { "master": Event });

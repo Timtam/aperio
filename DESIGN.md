@@ -955,7 +955,7 @@ pub trait CalendarFeature: Send + Sync {
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event>;
     async fn update_event(&self, event: Event) -> Result<Event>;
     async fn delete_event(&self, event_id: &str) -> Result<()>;
-    async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<FreeBusy>;
+    async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>>;
 }
 
 /// Implementiert von Adaptern mit `"capabilities": ["tasks"]`.
@@ -1744,21 +1744,24 @@ prüfen" — sichtbar bei scheduling-fähigem Kalender und vorhandenen
 Teilnehmern, auch bei einer Besprechung, die jemand anderes organisiert; der
 Benachrichtigen-Schalter verlangt zusätzlich, dass das Konto organisiert
 (70a) — die Belegung aller
-Teilnehmer im aktuell eingegebenen Zeitfenster. Pro Teilnehmer wird frei/belegt
-angezeigt plus eine Zusammenfassung; das Ergebnis wird über die Live-Region
-angekündigt. Best-Effort: Ein Anbieter, der nicht antworten darf (fehlende
-Berechtigung, kein Outbox), liefert leere Slots ⇒ „frei/unbekannt" statt Fehler;
-eine gescheiterte Abfrage wird mit ihrem Grund gesagt, nie als „alle frei“
-gelesen (270, seit Stufe 2-8 jeder Fehler).
+Teilnehmer im aktuell eingegebenen Zeitfenster. Pro Teilnehmer wird frei,
+beschäftigt oder unbekannt angezeigt plus eine Zusammenfassung; das Ergebnis
+wird über die Live-Region angekündigt. Kennt der Anbieter eine Adresse nicht
+oder darf er nichts sagen, ist dieser Gast **unbekannt** (`FreeBusy::slots` ist
+`None`, oder er fehlt in der Antwort), nie frei: die Zusammenfassung nennt ihn,
+und „Alle Teilnehmer sind frei“ steht nur da, wo jeder bekannt ist (1.1.2027).
+Eine Abfrage, die als Ganzes scheitert, wird mit ihrem Grund gesagt (270, seit
+Stufe 2-8 jeder Fehler). Einen Zeitvorschlag gibt es nicht; käme einer, dürfte
+ein unbekannter Gast weder als frei gelten noch eine Zeit ausschließen.
 Die Abfrage läuft über `CalendarFeature::get_free_busy(emails, range)` und den
 Host-Befehl `check_availability` (Regel: `host_core::free_busy`).
 
-| Anbieter | Mechanismus |
-|---|---|
-| **Exchange / EWS** | SOAP `GetUserAvailability` (`RequestedView=Detailed`, ein `MailboxData` je Adresse; Antworten in Anfrage-Reihenfolge) |
-| **iCloud / CalDAV** | RFC 6638: iTIP `VFREEBUSY` (`METHOD:REQUEST`) per POST an die `schedule-outbox-URL`; Belegung aus dem `schedule-response` je Empfänger |
-| **Google** | `POST /freeBusy` (`items[].id`); Belegung aus `calendars[email].busy[]` |
-| **Microsoft Graph** | `POST /me/calendar/getSchedule` (`scheduleItems`, Status ≠ `free`) |
+| Anbieter | Mechanismus | Unbekannt |
+|---|---|---|
+| **Exchange / EWS** | SOAP `GetUserAvailability` (`RequestedView=Detailed`, ein `MailboxData` je Adresse; Antworten in Anfrage-Reihenfolge) | `ResponseClass` Error, `FreeBusyViewType` None, oder „keine Daten“ |
+| **iCloud / CalDAV** | RFC 6638: iTIP `VFREEBUSY` (`METHOD:REQUEST`) per POST an die `schedule-outbox-URL`; Belegung aus dem `schedule-response` je Empfänger | `request-status` nicht 2.x, oder keine `VFREEBUSY`; ohne Outbox jeder |
+| **Google** | `POST /freeBusy` (`items[].id`); Belegung aus `calendars[email].busy[]` | `calendars[email].errors[]` |
+| **Microsoft Graph** | `POST /me/calendar/getSchedule` (`scheduleItems`, Status ≠ `free`) | `value[].error`, oder Status `unknown` |
 
 **RSVP (implementiert).** Beim Öffnen eines bestehenden Meetings zeigt der
 Termin-Dialog eine RSVP-Leiste, sobald der Termin Antwortdaten trägt

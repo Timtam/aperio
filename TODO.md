@@ -1169,15 +1169,11 @@ Vorschläge sind nicht aufgenommen.
       die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
       kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
       mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
-- [ ] **Verfügbarkeit: eine unbekannte Adresse erscheint als frei.** Eine
-      gescheiterte Prüfung sagt Aperio seit Stufe 2-8 mit ihrem Grund
-      (`host_core::free_busy`). Kennt der Anbieter aber nur eine einzelne
-      Adresse nicht, liefert er für sie nichts, und das liest Aperio als
-      frei: Google meldet es je Kalender in der Antwort
-      (`calendars.<id>.errors`), Exchange, Graph und CalDAV je Empfänger; ein
-      CalDAV-Server ohne Terminpostfach weiß von niemandem etwas. Dazu
-      bräuchte `FreeBusy` ein „unbekannt“ neben den Zeiten. Aus der Planung
-      von PR 7 (2026-10-23).
+- [ ] **Microsoft Graph: Eine große Verteilerliste lässt die Prüfung der
+      Verfügbarkeit scheitern.** Der Adapter fragt nach je 20 Adressen, mehr
+      nimmt `getSchedule` nicht; die Mitglieder einer Liste zählen aber mit.
+      Zu tun: eine abgelehnte Gruppe in kleineren noch einmal fragen, bis nur
+      die Liste selbst „Unbekannt“ bleibt.
 - [ ] **Google: eine Unteraufgabe lösen erreicht Google nicht.**
       `tasks::update_task` schickt `/move` nur mit einer neuen übergeordneten
       Aufgabe. Ist `parent_id` leer, die Aufgabe bei Google aber noch
