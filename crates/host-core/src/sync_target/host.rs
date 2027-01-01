@@ -13,7 +13,7 @@ use plugin_core::PluginManager;
 use serde_json::{Map, Value};
 use sync_core::{
     derive_key, fresh_data_key, resolve_data_key, wrap_key, Compatibility, DeviceCursor,
-    EncryptingAdapter, EncryptionParams, MetaJson, SyncAdapter, SyncError, KEY_LEN,
+    EncryptingAdapter, EncryptionParams, MetaJson, SyncAdapter, SyncError, SyncResult, KEY_LEN,
 };
 use sync_engine::{
     CompactionReport, EventLogWriter, RoundHold, SecretSlot, SecretStore, SyncOrchestrator,
@@ -30,10 +30,11 @@ use crate::account_local;
 use crate::account_setup::place_digest;
 use crate::accounts::{Account, AccountsRepo};
 use crate::credential_sync::{
-    downgrade_log_to_plaintext, e2e_enabled, emit_all_local_credentials, strip_credential_events,
-    strip_credentials_from_snapshot, PREF_E2E_ENABLED,
+    downgrade_log_to_plaintext, e2e_enabled, emit_local_credentials, repeat_credentials_of,
+    strip_credential_events, strip_credentials_from_snapshot, PREF_E2E_ENABLED,
 };
 use crate::db::SharedConn;
+use crate::event_log::before_join::{KeptSecrets, OwnSecrets};
 use crate::event_log::{DeviceSummary, OnboardingReport, OnboardingService, SyncPreview};
 use crate::sftp_host_keys::UserPrefsHostKeyVerifier;
 use crate::sound_assets;
@@ -42,6 +43,9 @@ use crate::user_prefs::UserPrefsRepo;
 
 type Done<T> = Result<T, Refusal>;
 type Key = [u8; KEY_LEN];
+
+/// The place this device last synced with, of which its cursor tells. For this device alone.
+pub(crate) const PREF_PLACE: &str = "sync.place";
 
 /// The host's parts the sync target is made of.
 pub struct SyncHost<'a> {
@@ -103,6 +107,14 @@ impl SyncHost<'_> {
 
     fn loaded(&self) -> LoadedPlugins<'_> {
         LoadedPlugins(self.plugins)
+    }
+
+    /// The keychain, for what a join that fails is to take back.
+    fn kept(&self) -> KeptSecrets<'_> {
+        KeptSecrets {
+            db: self.db,
+            secrets: self.secrets,
+        }
     }
 
     fn configured(&self) -> Done<Arc<dyn SyncAdapter>> {
@@ -190,42 +202,67 @@ impl SyncHost<'_> {
     /// `encryption_key_mismatch` one that a key left over here does not open; `passphrase`
     /// answers both, and `decryption_failed` is a wrong one.
     ///
+    /// Where no dataset is, one begins with what this device holds, encrypted where a
+    /// `passphrase` is given; not where `joins` says that one was there and agreed to. One this
+    /// device does not sync with so far is taken over as [`Self::accept`] does, and then what
+    /// came is the answer: the rounds read its changes alone, and older ones are only in its
+    /// snapshot. That goes for one it left and comes back to as well.
+    ///
     /// Nothing is written down before the target answered and the version and the encryption
     /// fit, so a refusal leaves the device syncing where it did.
-    pub async fn select(&self, account_id: &str, passphrase: Option<&str>) -> Done<()> {
+    pub async fn select(
+        &self,
+        account_id: &str,
+        passphrase: Option<&str>,
+        joins: bool,
+    ) -> Done<Option<OnboardingReport>> {
+        self.take_back().await?;
         let account = self.account(account_id)?;
         // Another target knows other sounds.
         sound_assets::reset_missing_cache();
         let plain = self.opened(&account)?;
         plain.test_connection().await?;
         let _hold = self.orchestrator.hold_rounds().await?;
-        let meta = plain.fetch_meta().await?;
+        let meta = match joins {
+            true => Some(sync_core::dataset_meta(plain.as_ref()).await?),
+            false => plain.fetch_meta().await?,
+        };
         // Before anything is written: a dataset of a newer Aperio is not for this one.
         if let Some(meta) = &meta {
             sync_core::ensure_compatible(meta, self.onboarding.app_version())?;
         }
-        let key = match &meta {
-            Some(meta) if meta.e2e_enabled => {
-                Some(self.key_for(&plain, meta, filled(passphrase)).await?)
-            }
-            _ => None,
-        };
-        match &key {
-            Some(key) => self.keep_key(key)?,
-            // The flag is never up beside a plain adapter: it is what lets credentials into
-            // the log (`credential_sync`).
+        let place = self.place_of(&account);
+        let synced = self.prefs().get(PREF_PLACE).map_err(Refusal::internal)?;
+        let stays = synced.as_ref() == Some(&place);
+        let (adapter, key, report) = match &meta {
             None => {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
+                let (adapter, key, report) = self.begun(plain, None, passphrase).await?;
+                (adapter, key, Some(report))
+            }
+            Some(meta) => {
+                let key = match meta.e2e_enabled {
+                    true => Some(self.key_for(&plain, meta, filled(passphrase)).await?),
+                    false => None,
+                };
+                let adapter = wrapped(plain, key);
+                let report = match stays && self.onboarding.takes_part(meta) {
+                    true => None,
+                    false => Some(self.taken_in(adapter.as_ref(), None).await?),
+                };
+                (adapter, key, report)
+            }
+        };
+        let named = || select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal);
+        self.goes_on(adapter, key, report.as_ref(), named).await?;
+        let came = report.filter(|_| meta.is_some());
+        if key.is_some() {
+            match &came {
+                Some(came) => self.tell_credentials_of(came),
+                None if meta.is_none() => self.tell_credentials(),
+                None => {}
             }
         }
-        self.orchestrator.configure(wrapped(plain, key));
-        select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
-        if key.is_some() {
-            // The credentials kept here are not told: they are stamped with now, and those the
-            // dataset holds may be newer. It gets them with the next change or snapshot.
-            self.flag_encrypted()?;
-        }
-        Ok(())
+        Ok(came)
     }
 
     /// The key of an encrypted dataset: the one this device holds, if it opens it, or that of
@@ -266,6 +303,10 @@ impl SyncHost<'_> {
     /// in. `None` where nothing is chosen, or the account is gone.
     pub fn place(&self) -> Option<String> {
         let account = self.account(&selected_account_id(&self.prefs())?).ok()?;
+        Some(self.place_of(&account))
+    }
+
+    fn place_of(&self, account: &Account) -> String {
         let served = self.loaded().resolve(account.adapter_kind.as_str());
         let schema = served.map(|(_, schema)| schema);
         let fields = schema.iter().flat_map(|schema| &schema.fields);
@@ -276,7 +317,16 @@ impl SyncHost<'_> {
         settings.extend(account_local::load(&self.prefs(), &account.id, &here));
         let settings = Value::Object(settings).to_string();
         let digest = place_digest(schema.as_ref(), &settings);
-        Some(format!("{} {digest}", account.id))
+        format!("{} {digest}", account.id)
+    }
+
+    /// What this device has read so far it read at the place it syncs with now.
+    fn keep_place(&self) -> Done<()> {
+        let Some(place) = self.place() else {
+            return Ok(());
+        };
+        let kept = self.prefs().set(PREF_PLACE, &place);
+        kept.map_err(Refusal::internal)
     }
 
     /// Open what this device syncs through again, for the credentials its account has now:
@@ -295,11 +345,16 @@ impl SyncHost<'_> {
     /// Stop syncing here and let go of the target. A sync-only account goes with its
     /// credentials; the built-in store (with its folder) and an account that also holds
     /// calendars stay ([`disconnect`]). The dataset's key stays: it is not the target's.
+    /// Refused while a join runs, whose end says where this device syncs.
     pub fn disconnect(&self) -> Done<()> {
+        let joins = !self.onboarding.stands();
+        let hold = joins.then(|| self.orchestrator.hold_rounds_now());
+        let _hold = hold.transpose()?;
         sound_assets::reset_missing_cache();
         // The pointer first: what still runs looks at it ([`Self::go_on_with`]).
         let accounts = AccountsRepo::new(self.db);
-        let let_go = disconnect(&self.prefs(), &accounts, self.secrets, &self.loaded());
+        let secrets = OwnSecrets(self.secrets);
+        let let_go = disconnect(&self.prefs(), &accounts, &secrets, &self.loaded());
         self.orchestrator.deconfigure();
         Ok(let_go?)
     }
@@ -316,6 +371,7 @@ impl SyncHost<'_> {
         device_name: Option<&str>,
         passphrase: Option<&str>,
     ) -> Done<OnboardingReport> {
+        self.take_back().await?;
         let plain = self.described(target)?;
         plain.test_connection().await?;
         let _hold = self.orchestrator.hold_rounds().await?;
@@ -325,22 +381,94 @@ impl SyncHost<'_> {
             _ => None,
         };
         let adapter = wrapped(plain, key);
-        // The snapshot's credentials are only taken in under the flag; without it every
-        // account would ask for its password again.
+        let report = self.taken_in(adapter.as_ref(), filled(device_name)).await?;
+        let named = || self.connected(target);
+        self.goes_on(adapter, key, Some(&report), named).await?;
         if key.is_some() {
-            self.flag_encrypted()?;
+            self.tell_credentials_of(&report);
         }
-        let joined = self
-            .onboarding
-            .accept_remote(adapter.as_ref(), filled(device_name));
-        let report = joined.await.inspect_err(|_| {
-            if key.is_some() {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
-            }
-        })?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
         Ok(report)
+    }
+
+    /// Takes in the dataset `adapter` reaches.
+    async fn taken_in(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+    ) -> Done<OnboardingReport> {
+        let came = self.onboarding.accept_remote(adapter, device_name).await;
+        self.or_with_nobody(came)
+    }
+
+    /// Where what failed cannot be taken back either, this device syncs with nobody until it can,
+    /// at its next start or join.
+    fn or_with_nobody(&self, done: SyncResult<OnboardingReport>) -> Done<OnboardingReport> {
+        if done.is_err() && !self.onboarding.stands() {
+            self.orchestrator.deconfigure();
+        }
+        Ok(done?)
+    }
+
+    /// Syncs with the dataset `adapter` reaches from now on: `named` writes down which account
+    /// that is, and the rest of it is written down here. Where that fails, a dataset that came or
+    /// began, of which `report` is, is taken back here, and this device goes on as before.
+    async fn goes_on(
+        &self,
+        adapter: Arc<dyn SyncAdapter>,
+        key: Option<Key>,
+        report: Option<&OnboardingReport>,
+        named: impl FnOnce() -> Done<()>,
+    ) -> Done<()> {
+        let done = async {
+            // The flag is never up beside a plain adapter: it is what lets credentials into
+            // the log (`credential_sync`).
+            if key.is_none() {
+                let prefs = self.prefs();
+                prefs.delete(PREF_E2E_ENABLED).map_err(Refusal::internal)?;
+            }
+            self.orchestrator.configure(adapter);
+            if let Some(key) = &key {
+                self.keep_key(key)?;
+            }
+            named()?;
+            self.keep_place()?;
+            if key.is_some() {
+                self.flag_encrypted()?;
+            }
+            match report {
+                Some(report) => Ok(self.onboarding.joined(report).await?),
+                None => Ok(()),
+            }
+        };
+        let done: Done<()> = done.await;
+        if done.is_err() && report.is_some() {
+            self.orchestrator.deconfigure();
+            self.as_before().await?;
+        }
+        done
+    }
+
+    /// Where a join failed earlier and could not be taken back, it is now, or nothing new
+    /// begins: its account and its secrets may still be here.
+    async fn take_back(&self) -> Done<()> {
+        if self.onboarding.stands() {
+            return Ok(());
+        }
+        let _hold = self.orchestrator.hold_rounds().await?;
+        self.as_before().await
+    }
+
+    /// Takes back what a join left. This device then syncs where it did before.
+    async fn as_before(&self) -> Done<()> {
+        if !self.onboarding.give_up().await? {
+            return Ok(());
+        }
+        let accounts = AccountsRepo::new(self.db);
+        let (prefs, pins, loaded) = (self.prefs(), self.pins(), self.loaded());
+        if let Ok(before) = build_selected(&prefs, &accounts, self.secrets, &pins, &loaded) {
+            self.orchestrator.configure(before);
+        }
+        Ok(())
     }
 
     /// Start a dataset on a target with what this device holds, encrypted where a passphrase
@@ -352,45 +480,41 @@ impl SyncHost<'_> {
         device_name: Option<&str>,
         passphrase: Option<&str>,
     ) -> Done<OnboardingReport> {
+        self.take_back().await?;
         let plain = self.described(target)?;
-        let (key, params) = match filled(passphrase).map(minted).transpose()? {
-            Some((key, params)) => (Some(key), Some(params)),
-            None => (None, None),
-        };
-        let adapter = wrapped(plain, key);
         let _hold = self.orchestrator.hold_rounds().await?;
-        let report = self
-            .onboarding
-            .adopt_local(adapter.as_ref(), filled(device_name), params)
-            .await?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
+        let (adapter, key, report) = self.begun(plain, device_name, passphrase).await?;
+        let named = || self.connected(target);
+        self.goes_on(adapter, key, Some(&report), named).await?;
         if key.is_some() {
             self.tell_credentials();
         }
         Ok(report)
     }
 
-    /// The account row, its credentials, the pointer at it, and the key.
-    fn written_down(&self, target: Described<'_>, key: Option<Key>) -> Done<()> {
-        connect(
-            &self.prefs(),
-            &AccountsRepo::new(self.db),
-            self.secrets,
-            &self.loaded(),
-            target.kind,
-            target.values,
-        )?;
-        match key {
-            Some(key) => {
-                self.keep_key(&key)?;
-                self.flag_encrypted()
-            }
-            None => {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
-                Ok(())
-            }
-        }
+    /// A dataset with what this device holds, and how to reach it from now on.
+    async fn begun(
+        &self,
+        plain: Arc<dyn SyncAdapter>,
+        device_name: Option<&str>,
+        passphrase: Option<&str>,
+    ) -> Done<(Arc<dyn SyncAdapter>, Option<Key>, OnboardingReport)> {
+        let (key, params) = filled(passphrase).map(minted).transpose()?.unzip();
+        let adapter = wrapped(plain, key);
+        let begun = self
+            .onboarding
+            .adopt_local(adapter.as_ref(), filled(device_name), params);
+        let report = self.or_with_nobody(begun.await)?;
+        Ok((adapter, key, report))
+    }
+
+    /// The account row, its credentials and the pointer at it.
+    fn connected(&self, target: Described<'_>) -> Done<()> {
+        let accounts = AccountsRepo::new(self.db);
+        let (prefs, loaded) = (self.prefs(), self.loaded());
+        let Described { kind, values } = target;
+        connect(&prefs, &accounts, &self.kept(), &loaded, kind, values)?;
+        Ok(())
     }
 
     // ── encryption (§19.7) ─────────────────────────────────────────────────
@@ -424,8 +548,6 @@ impl SyncHost<'_> {
     /// `meta.json` last: until then the dataset is a plain one. An end before that leaves it
     /// half encrypted and still called plain, which the next round here repairs. The other
     /// devices join with the passphrase afterwards ([`Self::adopt_encryption`]).
-    ///
-    /// A target without a dataset gets one, encrypted from the start.
     pub async fn enable_encryption(&self, passphrase: &str) -> Done<Rewritten> {
         let passphrase = named(passphrase, "passphrase")?;
         // No round beside this. One that began with the plain adapter would write the
@@ -437,26 +559,13 @@ impl SyncHost<'_> {
         if e2e_enabled(self.db) {
             return Err(taken());
         }
-        let meta = plain.fetch_meta().await?;
+        let mut meta = sync_core::dataset_meta(plain.as_ref()).await?;
         // Another device was first: its passphrase counts, not a new key.
-        if meta.as_ref().is_some_and(|meta| meta.e2e_enabled) {
+        if meta.e2e_enabled {
             return Err(taken());
         }
         let (key, params) = minted(passphrase)?;
         let encrypting = wrapped(Arc::clone(&plain), Some(key));
-        let Some(mut meta) = meta else {
-            self.onboarding
-                .adopt_local(encrypting.as_ref(), None, Some(params))
-                .await?;
-            self.keep_key(&key)?;
-            self.go_on_with(encrypting);
-            self.flag_encrypted()?;
-            self.tell_credentials();
-            return Ok(Rewritten {
-                logs_rewritten: 0,
-                snapshot_rewritten: true,
-            });
-        };
         let mut done = Rewritten::default();
         for log in plain.fetch_new_logs(&DeviceCursor::epoch()).await? {
             encrypting.push_log(&log).await?;
@@ -516,9 +625,7 @@ impl SyncHost<'_> {
         meta.e2e_enabled = false;
         meta.e2e_params = None;
         plain.push_meta(&meta).await?;
-        let _ = self
-            .secrets
-            .delete(SECRET_ACCOUNT_E2E, SecretSlot::SyncEncryptionKey);
+        self.forget_key();
         Ok(done)
     }
 
@@ -566,21 +673,27 @@ impl SyncHost<'_> {
     }
 
     /// The chosen target, opened or wrapped another way from now on. One the user let go of
-    /// meanwhile stays gone; what is being written there is still finished.
+    /// meanwhile stays gone; what is being written there is still finished. With part of another
+    /// dataset over its own rows, this device syncs with nobody.
     fn go_on_with(&self, adapter: Arc<dyn SyncAdapter>) {
-        if selected_account_id(&self.prefs()).is_some() {
+        if selected_account_id(&self.prefs()).is_some() && self.onboarding.stands() {
             self.orchestrator.configure(adapter);
         }
     }
 
     fn keep_key(&self, key: &Key) -> Done<()> {
-        self.secrets
+        self.kept()
             .store(
                 SECRET_ACCOUNT_E2E,
                 SecretSlot::SyncEncryptionKey,
                 &BASE64.encode(key),
             )
             .map_err(|err| Refusal::internal(format!("store the sync key: {err}")))
+    }
+
+    fn forget_key(&self) {
+        let slot = SecretSlot::SyncEncryptionKey;
+        let _ = OwnSecrets(self.secrets).delete(SECRET_ACCOUNT_E2E, slot);
     }
 
     fn flag_encrypted(&self) -> Done<()> {
@@ -592,7 +705,14 @@ impl SyncHost<'_> {
     /// The secrets from before the encryption never went into the log; they do now, so the
     /// other devices need not ask for them.
     fn tell_credentials(&self) {
-        emit_all_local_credentials(self.event_log, self.db, self.plugins, self.secrets);
+        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets);
+    }
+
+    /// The credentials of the accounts a dataset got with this device. It has those of the
+    /// others.
+    fn tell_credentials_of(&self, came: &OnboardingReport) {
+        let (log, told) = (self.event_log, &came.accounts_told);
+        repeat_credentials_of(told, log, self.db, self.plugins, self.secrets);
     }
 
     // ── the dataset ────────────────────────────────────────────────────────
@@ -812,10 +932,7 @@ fn opened_by(passphrase: Option<&str>, meta: &MetaJson) -> Done<Key> {
 
 /// The `meta.json` of an encrypted dataset; for a plain one there is `nothing` to do.
 async fn encrypted_meta(adapter: &Arc<dyn SyncAdapter>, nothing: &str) -> Done<MetaJson> {
-    let meta = adapter
-        .fetch_meta()
-        .await?
-        .ok_or_else(|| Refusal::new("not_found", "remote has no meta.json"))?;
+    let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
     if !meta.e2e_enabled {
         let message = format!("dataset is not encrypted; {nothing}");
         return Err(Refusal::new("not_configured", message));

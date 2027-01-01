@@ -26,21 +26,22 @@
 //! see to ([`crate::sync_actions`]).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use sync_core::{
-    DeviceCursor, DeviceId, DeviceRecord, EventEnvelope, LogFile, LogFileName, MetaJson,
-    SyncAdapter, SyncError, SyncResult,
+    DeviceCursor, DeviceId, DeviceRecord, EventEnvelope, LogFile, LogFileName, MetaJson, RowKey,
+    SyncAdapter, SyncError, SyncEvent, SyncResult,
 };
 use tracing::{debug, info, warn};
 
 use crate::db::SharedConn;
 use crate::event_log::{
-    ApplyReport, EventLogApplier, SnapshotBuilder, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
+    before_join, ApplyReport, EventLogApplier, SnapshotBuilder, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
     SYNC_CURSOR_PREF_KEY,
 };
+use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
 use sync_engine::SYNC_UNREADABLE_LOGS_PREF_KEY;
 
@@ -77,8 +78,9 @@ const LAST_SEEN_REFRESH: chrono::Duration = chrono::Duration::hours(12);
 pub enum SyncPreview {
     /// `meta.json` doesn't exist at the remote root — this is the
     /// "you're the first device" case. UI offers a single
-    /// "Connect & push" action.
-    Empty,
+    /// "Connect & push" action. `leftovers`: log files or the snapshot
+    /// of a dataset lie there all the same.
+    Empty { leftovers: bool },
     /// `meta.json` exists and (optionally) `snapshot.json` does too.
     /// UI offers "Datensatz übernehmen" + "Neu beginnen (überschreibt)".
     Existing {
@@ -144,6 +146,11 @@ pub struct OnboardingReport {
     /// resumed or caught up, so the platform re-reads settings and reloads
     /// views from its report.
     pub detail: ApplyReport,
+    /// The accounts of this device the dataset hears of for the first time.
+    pub accounts_told: Vec<String>,
+    /// What the dataset is to hear of this device, once it syncs with it
+    /// ([`OnboardingService::joined`]).
+    told: Vec<EventEnvelope>,
 }
 
 impl OnboardingReport {
@@ -161,6 +168,8 @@ struct Pass {
     newest_foreign: Option<DateTime<Utc>>,
     /// Every file read: the device is exact.
     complete: bool,
+    /// The rows the log files say something of.
+    rows: HashSet<RowKey>,
 }
 
 /// Onboarding helper. The host holds one of these and dispatches the
@@ -237,7 +246,10 @@ impl OnboardingService {
         adapter.test_connection().await?;
         let meta = adapter.fetch_meta().await?;
         Ok(match meta {
-            None => SyncPreview::Empty,
+            None => SyncPreview::Empty {
+                leftovers: !adapter.list_log_names().await?.is_empty()
+                    || holds_snapshot(adapter).await?,
+            },
             Some(meta) => {
                 let compatibility = sync_core::check_compatibility(
                     meta.schema_version,
@@ -268,12 +280,12 @@ impl OnboardingService {
     /// small file — and the alternative, a cached copy, would answer a question
     /// about right now with something from the last round.
     pub async fn list_devices(&self, adapter: &dyn SyncAdapter) -> SyncResult<Vec<DeviceSummary>> {
-        Ok(adapter
-            .fetch_meta()
-            .await?
-            .as_ref()
-            .map(|meta| self.summarise_devices(meta))
-            .unwrap_or_default())
+        Ok(self.summarise_devices(&sync_core::dataset_meta(adapter).await?))
+    }
+
+    /// Whether this device has a record in the dataset of `meta`.
+    pub fn takes_part(&self, meta: &MetaJson) -> bool {
+        meta.device(&self.local_device_id).is_some()
     }
 
     /// Drop another device's registry entry.
@@ -324,11 +336,7 @@ impl OnboardingService {
         // peer wrote in between — the same reasoning as the heartbeat's
         // re-fetch, and here the window is a user staring at a dialog rather
         // than a round, so it is wider.
-        let Some(mut meta) = adapter.fetch_meta().await? else {
-            return Err(SyncError::not_found(
-                "the target has no meta.json, so it has no device registry",
-            ));
-        };
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         if !meta.remove_device(&sync_core::DeviceId::from_string(device_id.to_string())) {
             // Already gone. Two devices pruning the same leftover is an
             // ordinary race and the second one has got what it asked for.
@@ -380,24 +388,41 @@ impl OnboardingService {
     /// meta.json, advances the local sync cursor; the device's applied
     /// record is exact from here on.
     ///
+    /// What the device held is weighed against all that
+    /// ([`EventLogApplier::weigh_held`]): of a row both know the newer side
+    /// stands, and what the dataset lacks goes up with the next round.
+    ///
     /// `device_name` is optional; when `None`, the device record
     /// goes in without a friendly name and other devices show the
     /// bare id until the user names it later (or it falls back to a
     /// short id prefix in the UI).
     ///
     /// The orchestrator is NOT configured here — the caller installs
-    /// the adapter into the orchestrator after a successful onboard.
-    /// That keeps a half-finished onboarding from leaving the rounds
-    /// running against an inconsistent remote.
+    /// the adapter into the orchestrator after a successful onboard, and
+    /// says so here ([`Self::joined`]). That keeps a half-finished
+    /// onboarding from leaving the rounds running against an inconsistent
+    /// remote. Until then the join can be taken back ([`Self::give_up`]),
+    /// as one that fails here is.
     pub async fn accept_remote(
         &self,
         adapter: &dyn SyncAdapter,
         device_name: Option<&str>,
     ) -> SyncResult<OnboardingReport> {
+        self.give_up().await?;
+        let joined = self.take_in(adapter, device_name).await;
+        if joined.is_err() {
+            self.give_up().await?;
+        }
+        joined
+    }
+
+    async fn take_in(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+    ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
-        let meta = adapter.fetch_meta().await?.ok_or_else(|| {
-            SyncError::not_found("remote has no meta.json — use adopt_local for a fresh dataset")
-        })?;
+        let meta = sync_core::dataset_meta(adapter).await?;
 
         // Refuse to pull from a dataset our build can't
         // safely read. Surfaces as `SchemaTooOld` so the frontend
@@ -410,7 +435,7 @@ impl OnboardingService {
         // as applied (DESIGN-sync-snapshot-coverage.md).
         let mut starting_cursor: DateTime<Utc> = DateTime::<Utc>::MIN_UTC;
         let mut snapshot_applied = false;
-        let mut holds = None;
+        let holds;
         // A dataset this device was never part of had nothing of what an older
         // build left pending: nothing of it counts as pushed there, and it is
         // settled against this dataset anew (review round 9 of #130). A
@@ -425,19 +450,27 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
+        before_join::keep(&self.db)?;
+        let held = self.snapshot_builder.held()?;
+        let secrets = self.applier.held_secrets()?;
+        let mut known = match &snapshot {
+            Some(snapshot) => sync_engine::rows_named(snapshot)?,
+            None => HashSet::new(),
+        };
         // Whatever this device knew of another dataset says nothing here; the
         // pass over every file below makes the record exact again. Nor do its
         // row clocks: they would let that dataset's times keep this one's
         // changes out (review round 2 of #130). The snapshot brings its own.
         self.clear_coverage_exact()?;
-        self.clear_row_clocks()?;
+        self.forget_dataset()?;
         match snapshot {
             Some(snapshot) => {
                 info!(
                     snapshot_ts = %snapshot.metadata.snapshot_timestamp,
                     "consuming remote snapshot during onboarding",
                 );
-                match self.snapshot_builder.apply(&snapshot) {
+                self.applier.clear(&snapshot, &held)?;
+                match self.snapshot_builder.apply_of(&snapshot, meta.e2e_enabled) {
                     Ok(outcome) => {
                         starting_cursor = snapshot.metadata.snapshot_timestamp;
                         snapshot_applied = true;
@@ -457,12 +490,15 @@ impl OnboardingService {
             }
             None => {
                 debug!("no remote snapshot present; applying every log");
+                // Nothing says that what was applied here before still stands:
+                // another dataset may have gone over it.
+                holds = Some(SnapshotHolds::Named(HashSet::new()));
             }
         }
 
         // Joining a (possibly different) dataset invalidates every
         // remote-missing sound verdict from the previous backend.
-        crate::sound_assets::reset_missing_cache();
+        crate::sound_assets::forget_dataset(&self.db)?;
         let mut report = OnboardingReport {
             remote_was_empty: false,
             ..Default::default()
@@ -476,6 +512,15 @@ impl OnboardingService {
             snapshot_applied = snapshot_applied,
             "accept_remote applied every log",
         );
+        known.extend(pass.rows);
+        let told = self.applier.weigh_held(held, &known)?;
+        report.accounts_told = accounts_in(&told);
+        let over = before_join::written_over(&self.db, self.applier.secrets())?;
+        let newer = self.applier.weigh_secrets(&secrets, &over)?;
+        report.told = told;
+        if meta.e2e_enabled {
+            report.accounts_told.extend(newer);
+        }
 
         // Persist the cursor so the next scheduler round doesn't re-pull the
         // same backlog: the snapshot's time, or the newest foreign file's. If
@@ -492,7 +537,7 @@ impl OnboardingService {
         // Persist + push the device registration — into a fresh copy: the
         // pass above took a while, and a compaction meanwhile may have raised
         // the GC horizon or locked older builds out (review round 4 of #130).
-        let mut meta = adapter.fetch_meta().await?.unwrap_or(meta);
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         self.register_self_in_meta(&mut meta, device_name).await;
         adapter.push_meta(&meta).await?;
         report.device_count = meta.devices.len();
@@ -555,9 +600,7 @@ impl OnboardingService {
         adapter: &dyn SyncAdapter,
     ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
-        let meta = adapter.fetch_meta().await?.ok_or_else(|| {
-            SyncError::not_found("remote meta.json disappeared between stale detection and resume")
-        })?;
+        let meta = sync_core::dataset_meta(adapter).await?;
 
         // Fetch + apply the current snapshot. Usually one exists
         // (a compaction is what flags devices stale), but a MISSING
@@ -625,7 +668,7 @@ impl OnboardingService {
         // This is the bit that lets a future compactor round
         // include our cursor in its retention math. On a fresh copy:
         // the pass above took a while, and a peer may have pushed since.
-        let mut meta = adapter.fetch_meta().await?.unwrap_or(meta);
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         if let Some(entry) = meta.devices.get_mut(self.local_device_id.as_str()) {
             entry.stale = false;
             entry.last_seen_log = cursor;
@@ -835,6 +878,8 @@ impl OnboardingService {
                     .map(|envelope| envelope.id.clone()),
             );
         }
+        let rows = envelopes.iter().filter_map(|it| it.event.row_key());
+        let rows = rows.collect();
         envelopes.extend(pending);
         // A pending file may already be uploaded: each change once.
         let mut seen = HashSet::new();
@@ -855,7 +900,82 @@ impl OnboardingService {
         Ok(Pass {
             newest_foreign,
             complete,
+            rows,
         })
+    }
+
+    /// This device syncs with the dataset `report` is of: the next round tells the others what
+    /// it brought.
+    pub async fn joined(&self, report: &OnboardingReport) -> SyncResult<()> {
+        self.queue(&report.told).await?;
+        before_join::let_go(&self.db, self.applier.secrets())
+    }
+
+    /// Takes back a join that is not [through](Self::joined), and answers whether there was one:
+    /// this device has what it had before, and what was changed here meanwhile. Nothing else may
+    /// join or sync.
+    pub async fn give_up(&self) -> SyncResult<bool> {
+        if !before_join::is_kept(&self.db)? {
+            before_join::sweep(&self.db, self.applier.secrets())?;
+            return Ok(false);
+        }
+        info!("a join that was not finished is taken back");
+        before_join::put_back(&self.db, self.applier.secrets())?;
+        self.change_again().await?;
+        before_join::let_go(&self.db, self.applier.secrets())?;
+        Ok(true)
+    }
+
+    /// Whether no join is left that is neither [through](Self::joined) nor
+    /// [taken back](Self::give_up).
+    pub fn stands(&self) -> bool {
+        matches!(before_join::is_kept(&self.db), Ok(false))
+    }
+
+    /// Lays this device's own pending changes over its rows, each where it is the newer. The
+    /// keychain holds its own newest secrets.
+    async fn change_again(&self) -> SyncResult<()> {
+        let (files, _) = self.pending_files().await;
+        let files = merged_pending(files, Vec::new());
+        let lines = files.into_values().flatten();
+        let lines: Vec<_> = lines.filter(|line| !is_credential(line)).collect();
+        let unpushed = lines.iter().map(|line| line.id.clone()).collect();
+        let pass = sync_engine::PassContext { unpushed };
+        self.applier.catch_up_envelopes(lines, &pass).map(|_| ())
+    }
+
+    /// Writes a file that is there whole or not at all.
+    async fn write_whole(&self, path: &Path, bytes: &[u8]) -> SyncResult<()> {
+        let unfinished = path.with_extension("part");
+        let written = async {
+            tokio::fs::create_dir_all(&self.pending_dir).await?;
+            tokio::fs::write(&unfinished, bytes).await?;
+            tokio::fs::rename(&unfinished, path).await
+        };
+        written
+            .await
+            .map_err(|err| SyncError::io(format!("write {}: {err}", path.display())))
+    }
+
+    /// Leaves `told` with this device's own pending files, for the next round.
+    async fn queue(&self, told: &[EventEnvelope]) -> SyncResult<()> {
+        if told.is_empty() {
+            return Ok(());
+        }
+        let mut log = LogFile::from_envelopes(self.local_device_id.clone(), Utc::now(), told)?;
+        let mut path = self.pending_dir.join(log.name.to_filename());
+        // Names tell seconds apart, and the writer's own file may be of this one.
+        while path.exists() {
+            log.name.timestamp += chrono::Duration::seconds(1);
+            path = self.pending_dir.join(log.name.to_filename());
+        }
+        // Half a file would count as one being written.
+        self.write_whole(&path, &log.bytes).await?;
+        info!(
+            count = told.len(),
+            "the dataset gets what only this device holds"
+        );
+        Ok(())
     }
 
     /// Every log file on the remote, this device's own included.
@@ -1101,10 +1221,23 @@ impl OnboardingService {
         device_name: Option<&str>,
         e2e_params: Option<sync_core::EncryptionParams>,
     ) -> SyncResult<OnboardingReport> {
+        self.give_up().await?;
         adapter.test_connection().await?;
-        // Pointing at a (possibly different) remote invalidates every
-        // remote-missing sound verdict from the previous backend.
-        crate::sound_assets::reset_missing_cache();
+        before_join::keep(&self.db)?;
+        let begun = self.begin(adapter, device_name, e2e_params).await;
+        if begun.is_err() {
+            self.give_up().await?;
+        }
+        begun
+    }
+
+    async fn begin(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+        e2e_params: Option<sync_core::EncryptionParams>,
+    ) -> SyncResult<OnboardingReport> {
+        crate::sound_assets::forget_dataset(&self.db)?;
 
         // Best-effort peek so we can log what was there before. A
         // missing meta means the remote was already empty and the
@@ -1248,16 +1381,7 @@ impl OnboardingService {
             debug!("heartbeat_meta: device record already current; skipping push");
             return Ok(());
         }
-        let mut meta = match adapter.fetch_meta().await? {
-            Some(m) => m,
-            None => {
-                // The remote has lost its meta.json since onboarding
-                // (someone deleted it, or onboarding was incomplete).
-                // Mint a fresh one with us as the only known device.
-                debug!("heartbeat_meta found no remote meta; reseeding with this device",);
-                MetaJson::fresh(&self.app_version)
-            }
-        };
+        let mut meta = sync_core::dataset_meta(adapter).await?;
         // The fresh copy can already carry the update (a fast concurrent
         // round of our own, or the round-start copy was merely stale) —
         // re-check before writing.
@@ -1387,9 +1511,12 @@ impl OnboardingService {
         Ok(())
     }
 
-    /// Forget every row's clock (`sync_row_clock`): this device joins a
-    /// dataset, maybe another one.
-    fn clear_row_clocks(&self) -> SyncResult<()> {
+    /// Forget every row's clock (`sync_row_clock`), and where this device
+    /// syncs: it joins a dataset, maybe another one.
+    fn forget_dataset(&self) -> SyncResult<()> {
+        UserPrefsRepo::new(&self.db)
+            .delete(PREF_PLACE)
+            .map_err(|err| SyncError::internal(format!("forget the place: {err}")))?;
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM sync_row_clock", [])
             .map_err(|err| SyncError::internal(format!("clear row clocks: {err}")))?;
@@ -1491,7 +1618,8 @@ fn lock_out_older_builds(meta: &mut MetaJson, app_version: &str) {
 /// What a snapshot the same pass applied holds (review round 6 of #130): the
 /// events it names, or, naming none, every change up to its time. The rows
 /// hold its values now, so an own or earlier applied change it does not hold
-/// is weighed against them, never held.
+/// is weighed against them, never held. A join without a snapshot names none:
+/// every change is weighed.
 enum SnapshotHolds {
     Named(HashSet<String>),
     Until(DateTime<Utc>),
@@ -1535,6 +1663,26 @@ struct OwnPending {
     pushed_until: Option<DateTime<Utc>>,
     /// The dataset has E2E: a credential change goes up and is weighed.
     credentials_go_up: bool,
+}
+
+/// Whether a snapshot lies at a place without `meta.json`. One that does not read, or not
+/// without its key, lies there too.
+async fn holds_snapshot(adapter: &dyn SyncAdapter) -> SyncResult<bool> {
+    match adapter.fetch_snapshot().await {
+        Ok(snapshot) => Ok(snapshot.is_some()),
+        Err(SyncError::NotFound(_)) => Ok(false),
+        Err(SyncError::Protocol(_)) => Ok(true),
+        Err(err) => Err(err),
+    }
+}
+
+/// The accounts `told` makes on the other devices.
+fn accounts_in(told: &[EventEnvelope]) -> Vec<String> {
+    let made = told.iter().filter_map(|it| match &it.event {
+        SyncEvent::AccountCreated(account) => Some(account.id.clone()),
+        _ => None,
+    });
+    made.collect()
 }
 
 /// This device's pending changes as read `before` the fetch and `after` the
@@ -1709,11 +1857,10 @@ mod tests {
     }
 
     fn build_service(db: SharedConn) -> OnboardingService {
-        // Tests that don't exercise stale-resume use stub
-        // pending + sounds dirs that don't exist — the read /
-        // walk paths return NotFound and quietly no-op. Tests
-        // that DO need real dirs use `build_service_with_pending`.
-        build_service_with_pending(db, PathBuf::from("/non/existent/pending"))
+        // A pending dir nobody made yet, beside the database. Tests that need
+        // files there use `build_service_with_pending`.
+        let database = PathBuf::from(db.lock().unwrap().path().unwrap());
+        build_service_with_pending(db, database.with_file_name("pending"))
     }
 
     fn build_service_with_pending(db: SharedConn, pending_dir: PathBuf) -> OnboardingService {
@@ -1759,13 +1906,59 @@ mod tests {
         )
     }
 
+    /// An app that ends while it takes in a dataset has the rows of that over its own. Whatever
+    /// it does next, it has what it had before, and no more.
+    #[tokio::test]
+    async fn a_join_that_broke_off_is_taken_back() {
+        for next in ["join", "begin", "round"] {
+            let (dir, db) = fresh_db();
+            let pending = dir.path().join("pending");
+            let svc = build_service_with_pending(db.shared(), pending.clone());
+            let local = Arc::new(LocalAdapter::new(db.shared()));
+            let label = local.create_color_label("Own", "#112233").unwrap();
+            let shared = db.shared();
+            let prefs = UserPrefsRepo::new(&shared);
+            prefs.set(SYNC_UNREADABLE_LOGS_PREF_KEY, "{}").unwrap();
+            before_join::keep(&db.shared()).unwrap();
+            svc.forget_dataset().unwrap();
+            local.delete_color_label(label.id.as_str()).unwrap();
+            local.create_color_label("Foreign", "#112233").unwrap();
+
+            let remote = FakeAdapter::new();
+            remote.install_meta(MetaJson::fresh("1.0.0"));
+            match next {
+                "join" => {
+                    let report = svc.accept_remote(&remote, None).await.unwrap();
+                    svc.joined(&report).await.unwrap();
+                }
+                "begin" => {
+                    let report = svc.adopt_local(&remote, None, None).await.unwrap();
+                    svc.joined(&report).await.unwrap();
+                }
+                _ => {
+                    assert!(svc.give_up().await.unwrap());
+                    let unreadable = prefs.get(SYNC_UNREADABLE_LOGS_PREF_KEY).unwrap();
+                    assert_eq!(unreadable.as_deref(), Some("{}"));
+                }
+            }
+            assert!(!svc.give_up().await.unwrap(), "{next}");
+
+            let names = local.list_color_labels().unwrap();
+            let names: Vec<_> = names.iter().map(|label| &*label.name).collect();
+            assert_eq!(names, ["Own"], "{next}");
+            // What goes up with the next round, or is in the new dataset's snapshot.
+            let files = std::fs::read_dir(&pending).into_iter().flatten().count();
+            assert_eq!(files, usize::from(next == "join"), "{next}");
+        }
+    }
+
     #[tokio::test]
     async fn preview_returns_empty_when_remote_has_no_meta() {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
         let preview = svc.preview(&adapter).await.unwrap();
-        assert_eq!(preview, SyncPreview::Empty);
+        assert_eq!(preview, SyncPreview::Empty { leftovers: false });
     }
 
     #[tokio::test]
@@ -2020,6 +2213,7 @@ mod tests {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
+        adapter.install_meta(MetaJson::fresh("1.0.0"));
         let now = Utc::now();
         svc.heartbeat_meta(&adapter, now, None).await.unwrap();
         assert!(!after_self(&adapter).await.exact);
@@ -2047,21 +2241,17 @@ mod tests {
         assert!(after_self(&adapter).await.exact);
     }
 
+    /// Only choosing a place begins a dataset.
     #[tokio::test]
-    async fn heartbeat_creates_meta_when_remote_lost_it() {
-        // Onboarding ran once; then the remote's meta.json vanished
-        // (user deleted the file, NAS volume rebuilt, …). The next
-        // heartbeat should re-seed without crashing.
+    async fn a_heartbeat_begins_no_dataset() {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
-        let now = Utc::now();
-        svc.heartbeat_meta(&adapter, now, None).await.unwrap();
-        let updated = adapter.fetch_meta().await.unwrap().unwrap();
-        let rec = updated
-            .device(&DeviceId::from_string("dev-this".into()))
-            .expect("self entry");
-        assert_eq!(rec.app_version, "1.0.0-test");
+        let beat = svc.heartbeat_meta(&adapter, Utc::now(), None).await;
+        assert_eq!(beat.unwrap_err().code(), "not_found");
+        assert!(adapter.fetch_meta().await.unwrap().is_none());
+        let devices = svc.list_devices(&adapter).await;
+        assert_eq!(devices.unwrap_err().code(), "not_found");
     }
 
     #[tokio::test]
@@ -4231,19 +4421,23 @@ mod tests {
     #[tokio::test]
     async fn joining_forgets_the_row_clocks_of_the_dataset_it_left() {
         // A clock from the dataset this device left would keep this one's
-        // changes out as older.
+        // changes out as older: of a row that went with what it was in, here.
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let far: DateTime<Utc> = "2030-01-01T00:00:00Z".parse().unwrap();
-        stamp_clock(&db, "setting", "sync.intervalMinutes", far);
+        stamp_clock(&db, "color_label", "lbl-1", far);
         let at: DateTime<Utc> = "2026-10-19T07:58:29Z".parse().unwrap();
-        let change = envelope("ev-45", "dev-other", at, set_interval("45"));
+        let label = sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload {
+            id: "lbl-1".into(),
+            fields: serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
+        });
+        let change = envelope("ev-label", "dev-other", at, label);
         let adapter = FakeAdapter::with_logs(vec![file_of("dev-other", at, &[&change])]);
         adapter.install_meta(MetaJson::fresh("1.0.0"));
 
         svc.accept_remote(&adapter, None).await.unwrap();
 
-        assert_eq!(interval(&db).as_deref(), Some("45"));
+        assert_eq!(label_count(&db, "lbl-1"), 1);
     }
 
     #[tokio::test]

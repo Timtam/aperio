@@ -10,13 +10,19 @@ use std::time::Duration;
 use adapter_local::LocalAdapter;
 use async_trait::async_trait;
 use chrono::Utc;
-use sync_core::{DeviceId, EventPayload, LogFile, LogFileName, Snapshot, SyncEvent, SyncResult};
+use sync_core::{
+    DeviceId, EventPayload, IdPayload, LogFile, LogFileName, SettingsPayload, Snapshot, SyncEvent,
+    SyncResult,
+};
 use sync_engine::test_support::FakeSecrets;
+use sync_engine::SecretError;
 use tokio::sync::Notify;
 
 use super::*;
 use crate::accounts::AdapterKind;
 use crate::db::DbHandle;
+use crate::event_log::before_join;
+use crate::overrides::{ContainerKind, OverridesRepo};
 use crate::startup::{open, Opened};
 
 const PASSPHRASE: &str = "correct horse battery";
@@ -38,7 +44,7 @@ impl Device {
     }
 
     fn started(db: DbHandle, secrets: Arc<dyn SecretStore>, dir: tempfile::TempDir) -> Self {
-        let plugins = Arc::new(PluginManager::new("0.0.0"));
+        let plugins = Arc::new(sample_plugins::with(&[sample_plugins::server::linked]));
         Self {
             parts: open(&db, dir.path(), &secrets, &plugins),
             shared: db.shared(),
@@ -54,11 +60,13 @@ impl Device {
         let Self {
             parts,
             db,
+            shared,
             secrets,
             dir,
             ..
         } = self;
-        drop(parts);
+        drop((parts, db, shared));
+        let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
         Self::started(db, secrets, dir)
     }
 
@@ -80,11 +88,7 @@ impl Device {
     /// Something to sync: a colour label of this name.
     fn makes(&self, name: &str) {
         let label = self.local().create_color_label(name, "#112233").unwrap();
-        let writer = &self.parts.sync.writer;
-        writer.append(SyncEvent::ColorLabelCreated(EventPayload {
-            id: label.id.as_str().to_string(),
-            fields: serde_json::to_value(&label).unwrap(),
-        }));
+        self.tells(SyncEvent::ColorLabelCreated, label.id.as_str(), &label);
     }
 
     fn has(&self, name: &str) -> bool {
@@ -119,9 +123,108 @@ impl Device {
         select_account(&prefs, None).unwrap();
     }
 
-    async fn selects(&self, passphrase: Option<&str>) -> Result<(), &'static str> {
-        let selected = self.host().select("local", passphrase).await;
-        selected.map_err(|refusal| refusal.code)
+    /// Whether a dataset came with it.
+    async fn selects(&self, passphrase: Option<&str>) -> Result<bool, &'static str> {
+        let selected = self.host().select("local", passphrase, false).await;
+        selected
+            .map(|came| came.is_some())
+            .map_err(|refusal| refusal.code)
+    }
+
+    /// Syncs into `folder` from now on.
+    async fn moves(&self, folder: &Path) -> bool {
+        self.knows(folder);
+        self.selects(None).await.unwrap()
+    }
+
+    fn label(&self, name: &str) -> cal_core::ColorLabel {
+        let labels = self.local().list_color_labels().unwrap();
+        labels.into_iter().find(|label| label.name == name).unwrap()
+    }
+
+    fn tells(&self, change: fn(EventPayload) -> SyncEvent, id: &str, row: &impl serde::Serialize) {
+        let (id, fields) = (id.to_owned(), serde_json::to_value(row).unwrap());
+        let writer = &self.parts.sync.writer;
+        writer.append(change(EventPayload { id, fields }));
+    }
+
+    /// Makes a list with a heading. Answers their ids.
+    fn makes_list(&self, name: &str) -> [String; 2] {
+        let local = self.local();
+        let list = local.create_task_list(name, None, None, None, None);
+        let list = list.unwrap();
+        self.tells(SyncEvent::TaskListCreated, &list.id, &list);
+        let heading = local.create_section(&list.id, "Heading", 0, None).unwrap();
+        self.tells(SyncEvent::SectionCreated, &heading.id, &heading);
+        [list.id, heading.id]
+    }
+
+    fn task(&self, id: &str) -> Option<cal_core::Task> {
+        self.local().get_task_by_id(id).unwrap()
+    }
+
+    /// Makes a task there and tells nobody. Answers its id.
+    fn task_in(&self, list: &str, section: Option<&str>, parent: Option<&str>) -> String {
+        let new = serde_json::json!({
+            "title": "Task", "priority": "medium", "status": "open", "reminders": [],
+            "section_id": section, "parent_id": parent
+        });
+        let new = serde_json::from_value(new).unwrap();
+        self.local().create_task_sync(list, new).unwrap().id
+    }
+
+    fn renames(&self, from: &str, to: &str) {
+        let mut label = self.label(from);
+        label.name = to.to_owned();
+        self.local().update_color_label(label.clone()).unwrap();
+        self.tells(SyncEvent::ColorLabelUpdated, label.id.as_str(), &label);
+    }
+
+    fn deletes(&self, name: &str) {
+        let id = self.label(name).id.as_str().to_string();
+        self.local().delete_color_label(&id).unwrap();
+        let gone = SyncEvent::ColorLabelDeleted(IdPayload { id });
+        self.parts.sync.writer.append(gone);
+    }
+
+    fn sets(&self, key: &str, value: &str) {
+        UserPrefsRepo::new(&self.shared).set(key, value).unwrap();
+        let told = SyncEvent::SettingsUpdated(SettingsPayload::stored(key, value));
+        self.parts.sync.writer.append(told);
+    }
+
+    fn resets(&self, key: &str) {
+        UserPrefsRepo::new(&self.shared).delete(key).unwrap();
+        let value = serde_json::Value::Null;
+        let key = key.to_owned();
+        let told = SyncEvent::SettingsUpdated(SettingsPayload { key, value });
+        self.parts.sync.writer.append(told);
+    }
+
+    fn marks(&self, day: &str, markers: &[&str]) {
+        let markers = markers.iter().map(|it| (*it).to_owned()).collect();
+        let log = cal_core::DayLog {
+            markers,
+            ..cal_core::DayLog::empty(day.parse().unwrap(), chrono::Utc::now())
+        };
+        self.local().set_day_log(&log).unwrap();
+        self.tells(SyncEvent::DayLogSet, day, &log);
+    }
+
+    fn marked(&self, day: &str) -> bool {
+        let log = self.local().day_log(day.parse().unwrap()).unwrap();
+        !log.markers.is_empty()
+    }
+
+    fn setting(&self, key: &str) -> Option<String> {
+        UserPrefsRepo::new(&self.shared).get(key).unwrap()
+    }
+
+    fn names(&self) -> Vec<String> {
+        let labels = self.local().list_color_labels().unwrap().into_iter();
+        let mut names: Vec<String> = labels.map(|label| label.name).collect();
+        names.sort();
+        names
     }
 
     fn key(&self) -> Option<Key> {
@@ -233,7 +336,7 @@ async fn a_plain_dataset_takes_the_flag_away() {
     for how in ["select", "accept", "adopt"] {
         device.host().flag_encrypted().unwrap();
         match how {
-            "select" => device.selects(None).await.unwrap(),
+            "select" => assert!(device.selects(None).await.unwrap()),
             "accept" => device.joins(folder.path(), None).await.unwrap(),
             _ => device.starts(folder.path(), None).await,
         }
@@ -253,21 +356,23 @@ async fn an_account_is_chosen_by_its_id() {
         // Its folder is not set on this device.
         ("local", "invalid_input"),
     ] {
-        assert_eq!(code(host.select(id, None).await), refusal, "{id}");
+        assert_eq!(code(host.select(id, None, false).await), refusal, "{id}");
         assert_eq!(code(host.preview(id, None).await), refusal, "{id}");
         assert_eq!(device.state(), (false, false));
     }
     let made = AccountsRepo::new(&device.shared).create("vault".into(), "NAS", "{}");
     let sftp = made.unwrap().id;
-    assert_eq!(code(host.select(&sftp, None).await), "plugin_missing");
+    assert_eq!(
+        code(host.select(&sftp, None, false).await),
+        "plugin_missing"
+    );
     assert_eq!(code(host.host_key_of(&sftp).await), "plugin_missing");
 
     device.knows(folder.path());
     let seen = host.preview("local", None).await.unwrap();
-    assert_eq!(seen, SyncPreview::Empty);
+    assert_eq!(seen, SyncPreview::Empty { leftovers: false });
     device.selects(None).await.unwrap();
     assert_eq!(device.state(), (true, false));
-    device.round().await.unwrap();
     let seen = host.preview("local", None).await.unwrap();
     assert!(matches!(seen, SyncPreview::Existing { .. }), "{seen:?}");
 
@@ -415,30 +520,866 @@ async fn encryption_is_switched_on_and_gone_along_with() {
     assert!(second.has("WasPlain"));
 }
 
-/// A target without a dataset gets one that was never plain, and the accounts' secrets with
-/// it.
+/// An account where no dataset is gets one at once, with what the device held before: who
+/// joins next has it, without a round of the first.
 #[tokio::test]
-async fn encryption_at_an_empty_target_starts_a_dataset() {
+async fn an_account_without_a_dataset_gets_one() {
+    for passphrase in [None, Some(PASSPHRASE)] {
+        let folder = tempfile::tempdir().unwrap();
+        let device = Device::new();
+        device.knows(folder.path());
+        device.makes("FromBefore");
+        let accounts = AccountsRepo::new(&device.shared);
+        let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+        let work = work.unwrap().id;
+        let password = SecretSlot::Password;
+        device.secrets.store(&work, password, "hunter2").unwrap();
+        device.selects(passphrase).await.unwrap();
+        let encrypts = passphrase.is_some();
+        assert_eq!(device.state(), (true, encrypts));
+        assert_eq!(readable(folder.path(), "FromBefore"), !encrypts);
+
+        let second = Device::new();
+        second.joins(folder.path(), passphrase).await.unwrap();
+        assert!(second.has("FromBefore"));
+
+        device.round().await.unwrap();
+        assert_eq!(readable(folder.path(), "FromBefore"), !encrypts);
+        second.round().await.unwrap();
+        let held = second.secrets.retrieve(&work, password).ok();
+        assert_eq!(held.as_deref(), encrypts.then_some("hunter2"));
+    }
+}
+
+/// Nothing but choosing a place begins a dataset.
+#[tokio::test]
+async fn a_dataset_that_is_gone_is_missed() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::new();
-    device.knows(folder.path());
-    device.selects(None).await.unwrap();
-    device.makes("NeverPlain");
+    device.starts(folder.path(), None).await;
+    std::fs::remove_file(folder.path().join("meta.json")).unwrap();
+    let host = device.host();
+    for refused in [
+        host.enable_encryption(PASSPHRASE).await.map(|_| ()),
+        host.devices().await.map(|_| ()),
+        device.round().await.map_err(Refusal::from),
+    ] {
+        assert_eq!(code(refused), "not_found");
+    }
+    assert!(!folder.path().join("meta.json").exists());
+    assert_eq!(device.state(), (true, false));
+}
+
+/// Choosing an account with a dataset takes what its snapshot holds too: the log files with it
+/// may be gone. What the device had stays, and goes there.
+#[tokio::test]
+async fn merging_takes_what_only_the_snapshot_holds() {
+    let (folder, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let first = Device::new();
+    first.makes("Old");
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    first.round().await.unwrap();
+    for log in std::fs::read_dir(folder.path().join("log")).unwrap() {
+        std::fs::remove_file(log.unwrap().path()).unwrap();
+    }
+    let device = Device::new();
+    device.starts(elsewhere.path(), None).await;
+    device.makes("Own");
     let accounts = AccountsRepo::new(&device.shared);
     let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
-    let work = work.unwrap().id;
-    let password = SecretSlot::Password;
+    let (work, password) = (work.unwrap().id, SecretSlot::Password);
     device.secrets.store(&work, password, "hunter2").unwrap();
-    device.host().enable_encryption(PASSPHRASE).await.unwrap();
-    assert_eq!(device.state(), (true, true));
+    // It went where the device syncs so far.
     device.round().await.unwrap();
-    assert!(!readable(folder.path(), "NeverPlain"));
+    device.knows(folder.path());
+    assert_eq!(device.selects(None).await, Err("encryption_required"));
+    assert!(!device.has("Old"));
+    assert_eq!(device.selects(Some(PASSPHRASE)).await, Ok(true));
+    assert!(device.has("Own") && device.has("Old"));
+    assert_eq!(device.state(), (true, true));
 
-    let second = Device::new();
-    second.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
-    assert!(second.has("NeverPlain"));
-    let held = second.secrets.retrieve(&work, password);
-    assert_eq!(held.unwrap(), "hunter2");
+    device.round().await.unwrap();
+    first.round().await.unwrap();
+    assert!(first.has("Own"));
+    let held = first.secrets.retrieve(&work, password).unwrap();
+    assert_eq!(held, "hunter2");
+}
+
+/// A device that runs for days writes into one file, named as it started. What it puts into a
+/// list of a later file is there on a device that takes in both at once.
+#[tokio::test]
+async fn files_of_one_round_are_taken_in_together() {
+    let folder = tempfile::tempdir().unwrap();
+    let running = Device::new();
+    running.starts(folder.path(), None).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let (started, other) = (Device::new(), Device::new());
+    for device in [&started, &other] {
+        device.joins(folder.path(), None).await.unwrap();
+    }
+    let [list, heading] = started.makes_list("List");
+    started.round().await.unwrap();
+    running.round().await.unwrap();
+    let task = running.task_in(&list, Some(&heading), None);
+    let row = running.task(&task).unwrap();
+    running.tells(SyncEvent::TaskCreated, &task, &row);
+    running.round().await.unwrap();
+
+    other.round().await.unwrap();
+    let task = other
+        .task(&task)
+        .expect("its list came with the same round");
+    assert_eq!(task.section_id, Some(heading));
+}
+
+/// Two devices move to another place one after the other, and both went on meanwhile. Of what
+/// both know the newer side stands, a deletion too, and nothing else is told.
+#[tokio::test]
+async fn the_newer_side_stands_after_a_merge() {
+    const SETTING: &str = "view.startOnToday";
+    const RESET: &str = "view.showCancelledEvents";
+    const DAY: &str = "2026-12-31";
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(before.path(), None).await;
+    for name in [
+        "Same",
+        "First",
+        "Second",
+        "GoneFirst",
+        "GoneSecond",
+        "GoneEarlier",
+    ] {
+        first.makes(name);
+    }
+    first.sets(SETTING, "false");
+    first.sets(RESET, "true");
+    first.marks(DAY, &["good"]);
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    assert_eq!(second.names(), first.names());
+
+    assert!(!first.moves(after.path()).await);
+    second.renames("First", "Older");
+    second.deletes("GoneEarlier");
+    first.renames("GoneEarlier", "Kept");
+    first.renames("First", "Newer");
+    first.renames("Second", "Older");
+    second.renames("Second", "Latest");
+    first.deletes("GoneFirst");
+    second.deletes("GoneSecond");
+    second.sets(SETTING, "true");
+    second.resets(RESET);
+    second.marks(DAY, &[]);
+    second.makes("Made");
+    first.round().await.unwrap();
+    // Started anew it has no file left that says what it changed: that went to the old place. Files
+    // of one second would be one.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let second = second.reopened();
+    second.round().await.unwrap();
+    let pending = second.dir.path().join("sync").join("log").join("pending");
+    for file in std::fs::read_dir(pending).unwrap() {
+        assert_eq!(file.unwrap().metadata().unwrap().len(), 0);
+    }
+
+    assert!(second.moves(after.path()).await);
+    let names = ["Kept", "Latest", "Made", "Newer", "Same"];
+    for device in [&second, &first] {
+        device.round().await.unwrap();
+        assert_eq!(device.names(), names);
+        assert_eq!(device.setting(SETTING).as_deref(), Some("true"));
+        assert_eq!(device.setting(RESET), None);
+        assert!(!device.marked(DAY));
+    }
+
+    // What did not change is not told.
+    let own = second.parts.sync.writer.device_id().as_str();
+    let same = second.label("Same").id;
+    for log in std::fs::read_dir(after.path().join("log")).unwrap() {
+        let log = log.unwrap().path();
+        let is_own = log.to_string_lossy().contains(own);
+        assert!(
+            !is_own
+                || !std::fs::read_to_string(log)
+                    .unwrap()
+                    .contains(same.as_str())
+        );
+    }
+}
+
+/// What one device put into a list and under a heading another device deleted: the list takes it
+/// along, without the heading it only stands in none.
+#[tokio::test]
+async fn what_was_deleted_meanwhile_takes_along_what_is_in_it() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(before.path(), None).await;
+    let [goes, _] = first.makes_list("Goes");
+    let [stays, heading] = first.makes_list("Stays");
+    let task = first.task_in(&stays, None, None);
+    first.tells(SyncEvent::TaskCreated, &task, &first.task(&task).unwrap());
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+
+    first.moves(after.path()).await;
+    first.local().delete_section(&heading).unwrap();
+    first.local().delete_task_list(&goes).unwrap();
+    first.local().delete_task_sync(&task).unwrap();
+    let writer = &first.parts.sync.writer;
+    for (gone, id) in [
+        (
+            SyncEvent::SectionDeleted as fn(IdPayload) -> SyncEvent,
+            &heading,
+        ),
+        (SyncEvent::TaskListDeleted, &goes),
+        (SyncEvent::TaskDeleted, &task),
+    ] {
+        writer.append(gone(IdPayload { id: id.clone() }));
+    }
+    first.round().await.unwrap();
+    // Told to nobody, as by a device whose place has it already.
+    let in_it = second.task_in(&goes, None, None);
+    let below = second.task_in(&stays, None, Some(&task));
+    let deeper = second.task_in(&stays, None, Some(&below));
+    let under = second.task_in(&stays, Some(&heading), None);
+
+    assert!(second.moves(after.path()).await);
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    for device in [&second, &first] {
+        for gone in [&in_it, &below, &deeper] {
+            assert!(device.task(gone).is_none());
+        }
+        let under = device.task(&under).expect("in a list that stands");
+        assert_eq!((under.list_id, under.section_id), (stays.clone(), None));
+    }
+    // Nobody is told what nobody could take.
+    for gone in [&in_it, &below, &deeper] {
+        assert!(!readable(after.path(), gone));
+    }
+}
+
+/// A list deleted on one device and renamed on another later stays, and so does what is in it,
+/// told or not, on the one that renamed it as on the others.
+#[tokio::test]
+async fn what_comes_back_brings_what_is_in_it() {
+    for told in [true, false] {
+        let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, second, third) = (Device::new(), Device::new(), Device::new());
+        first.starts(before.path(), None).await;
+        let [list, heading] = first.makes_list("List");
+        let known = first.task_in(&list, Some(&heading), None);
+        first.tells(SyncEvent::TaskCreated, &known, &first.task(&known).unwrap());
+        first.round().await.unwrap();
+        second.joins(before.path(), None).await.unwrap();
+
+        let deletes = |device: &Device| {
+            device.local().delete_task_list(&list).unwrap();
+            let gone = SyncEvent::TaskListDeleted(IdPayload { id: list.clone() });
+            device.parts.sync.writer.append(gone);
+        };
+        if told {
+            first.moves(after.path()).await;
+            deletes(&first);
+            first.round().await.unwrap();
+        } else {
+            deletes(&first);
+            first.moves(after.path()).await;
+            first.round().await.unwrap();
+            // Only the snapshot still says so, as after a compaction.
+            let logs = after.path().join("log");
+            let files: Vec<_> = std::fs::read_dir(&logs).unwrap().collect();
+            assert!(!files.is_empty());
+            files
+                .into_iter()
+                .for_each(|file| std::fs::remove_file(file.unwrap().path()).unwrap());
+        }
+        let below = second.task_in(&list, Some(&heading), Some(&known));
+        let mut renamed = second.local().get_task_list_by_id(&list).unwrap().unwrap();
+        renamed.name = "Renamed".into();
+        second.local().update_task_list(renamed.clone()).unwrap();
+        second.tells(SyncEvent::TaskListUpdated, &list, &renamed);
+
+        assert!(second.moves(after.path()).await);
+        second.round().await.unwrap();
+        first.round().await.unwrap();
+        third.joins(after.path(), None).await.unwrap();
+        for device in [&second, &first, &third] {
+            let list = device.local().get_task_list_by_id(&list).unwrap();
+            assert_eq!(list.unwrap().name, "Renamed");
+            for task in [&known, &below] {
+                let task = device.task(task).expect("it is in the list");
+                assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
+            }
+        }
+    }
+}
+
+/// What a device brings into a dataset without knowing when it changed gives way to what
+/// another one brings that does know, though it changed before.
+#[tokio::test]
+async fn a_row_without_a_time_gives_way() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (there, first, second) = (Device::new(), Device::new(), Device::new());
+    there.starts(after.path(), None).await;
+    first.starts(before.path(), None).await;
+    first.makes("Label");
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    {
+        let conn = first.shared.lock().unwrap();
+        conn.execute("DELETE FROM sync_row_clock", []).unwrap();
+    }
+    second.renames("Label", "Renamed");
+
+    for device in [&first, &second] {
+        assert!(device.moves(after.path()).await);
+        device.round().await.unwrap();
+    }
+    assert_eq!(second.names(), ["Renamed"]);
+    for device in [&first, &there] {
+        device.round().await.unwrap();
+        assert_eq!(device.names(), ["Renamed"]);
+    }
+}
+
+/// What a snapshot holds no row of any more goes from a device that still has it: what was
+/// deleted, a day that was emptied, a setting that was put back.
+#[tokio::test]
+async fn what_the_snapshot_says_is_gone_goes() {
+    const SETTING: &str = "view.startOnToday";
+    const DAY: &str = "2026-12-31";
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    let accounts = AccountsRepo::new(&first.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let work = work.unwrap().id;
+    let knows = |device: &Device| {
+        let account = AccountsRepo::new(&device.shared).get(&work);
+        account.unwrap().is_some()
+    };
+    first.starts(before.path(), None).await;
+    first.makes("Label");
+    first.sets(SETTING, "true");
+    first.marks(DAY, &["good"]);
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    assert!(second.has("Label") && second.marked(DAY) && knows(&second));
+
+    first.deletes("Label");
+    first.resets(SETTING);
+    accounts.delete(&work).unwrap();
+    let gone = SyncEvent::AccountDeleted(IdPayload { id: work.clone() });
+    first.parts.sync.writer.append(gone);
+    first.marks(DAY, &[]);
+    // No round follows: no log says it.
+    first.moves(after.path()).await;
+    assert!(second.moves(after.path()).await);
+    assert!(!second.has("Label") && !second.marked(DAY) && !knows(&second));
+    assert_eq!(second.setting(SETTING), None);
+}
+
+/// Of a password that changed on both sides the newer one stands, though datasets without
+/// encryption heard nothing of it, and a join broke off at its end.
+#[tokio::test]
+async fn the_newer_password_stands() {
+    for changes_last in [false, true] {
+        let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (stays, leaves) = (Device::new(), Device::new());
+        let plain = tempfile::tempdir().unwrap();
+        Device::new().starts(plain.path(), None).await;
+        let accounts = AccountsRepo::new(&stays.shared);
+        let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+        let work = work.unwrap().id;
+        let change = |device: &Device, secret: &str| {
+            let slot = SecretSlot::Password;
+            device.secrets.store(&work, slot, secret).unwrap();
+            let (log, plugins) = (&device.parts.sync.writer, &device.plugins);
+            let shared = &device.shared;
+            crate::credential_sync::emit_credential_set(log, shared, plugins, &work, slot, secret);
+        };
+        stays
+            .secrets
+            .store(&work, SecretSlot::Password, "old")
+            .unwrap();
+        stays.starts(home.path(), Some(PASSPHRASE)).await;
+        stays.round().await.unwrap();
+        leaves.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+        assert!(!leaves.moves(elsewhere.path()).await);
+        assert_eq!(leaves.state(), (true, false));
+        match changes_last {
+            true => {
+                change(&stays, "there");
+                change(&leaves, "here");
+            }
+            false => {
+                change(&leaves, "here");
+                change(&stays, "there");
+            }
+        }
+        stays.round().await.unwrap();
+        assert!(leaves.moves(plain.path()).await);
+        let target = Stubborn::at(&stays);
+        target.refuses.store(true, Ordering::SeqCst);
+        let onboarding = leaves.host().onboarding;
+        let refused = onboarding.accept_remote(target.as_ref(), None).await;
+        refused.unwrap_err();
+        let own = leaves.secrets.retrieve(&work, SecretSlot::Password);
+        assert_eq!(own.unwrap(), "here");
+        target.refuses.store(false, Ordering::SeqCst);
+        leaves.knows(home.path());
+        assert_eq!(leaves.selects(Some(PASSPHRASE)).await, Ok(true));
+        leaves.round().await.unwrap();
+        stays.round().await.unwrap();
+        let newer = if changes_last { "here" } else { "there" };
+        for device in [&leaves, &stays] {
+            let held = device.secrets.retrieve(&work, SecretSlot::Password);
+            assert_eq!(held.unwrap(), newer);
+        }
+    }
+}
+
+/// A join that does not reach its end leaves the device with the dataset it had, which hears
+/// nothing of the other one: whether it is refused, taken back once it came, or the app ends
+/// before it is written down. What was changed here meanwhile stands.
+#[tokio::test]
+async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
+    for (comes, ends) in [(false, false), (true, false), (true, true)] {
+        let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (stays, leaves, other) = (Device::new(), Device::new(), Device::new());
+        stays.starts(home.path(), None).await;
+        leaves.joins(home.path(), None).await.unwrap();
+        let [list, heading] = leaves.makes_list("List");
+        let task = leaves.task_in(&list, Some(&heading), None);
+        leaves.tells(SyncEvent::TaskCreated, &task, &leaves.task(&task).unwrap());
+        leaves.makes("Both");
+        leaves.round().await.unwrap();
+        other.joins(home.path(), None).await.unwrap();
+        other.moves(elsewhere.path()).await;
+        other.local().delete_task_list(&list).unwrap();
+        let gone = SyncEvent::TaskListDeleted(IdPayload { id: list.clone() });
+        other.parts.sync.writer.append(gone);
+        other.deletes("Both");
+        other.makes("Foreign");
+        other.round().await.unwrap();
+
+        let target = Stubborn::at(&other);
+        target.refuses.store(!comes, Ordering::SeqCst);
+        let onboarding = leaves.host().onboarding;
+        let joined = onboarding.accept_remote(target.as_ref(), None).await;
+        assert_eq!(joined.is_ok(), comes);
+        assert_eq!((leaves.has("Foreign"), leaves.has("Both")), (comes, !comes));
+        leaves.makes("Since");
+        leaves.parts.sync.writer.flush().await;
+        assert_eq!(!ends && onboarding.give_up().await.unwrap(), comes && !ends);
+        let leaves = match ends {
+            true => leaves.reopened(),
+            false => leaves,
+        };
+        assert_eq!(leaves.names(), ["Both", "Since"]);
+        leaves.round().await.unwrap();
+        stays.round().await.unwrap();
+        for device in [&leaves, &stays] {
+            assert_eq!(device.names(), ["Both", "Since"]);
+            let task = device.task(&task).expect("its list stands");
+            assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
+        }
+    }
+}
+
+/// Where a dataset came or began but cannot be written down as this device's, it goes again, and
+/// the device syncs as before, with the key it had.
+#[tokio::test]
+async fn a_dataset_that_cannot_be_written_down_goes_again() {
+    for begins in [false, true] {
+        let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let leaves = Device::new();
+        leaves.starts(home.path(), Some(PASSPHRASE)).await;
+        leaves.makes("Own");
+        leaves.round().await.unwrap();
+        let key = leaves.key();
+        if !begins {
+            let other = Device::new();
+            other.starts(elsewhere.path(), Some("another one")).await;
+            other.makes("Foreign");
+            other.round().await.unwrap();
+        }
+
+        let here = leaves.host().place().unwrap();
+        let refuse = format!(
+            "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs
+             WHEN NEW.key = 'sync.place' AND NEW.value <> '{here}'
+             BEGIN SELECT RAISE(ABORT, 'full'); END"
+        );
+        let run = |sql: &str| leaves.shared.lock().unwrap().execute_batch(sql).unwrap();
+        run(&refuse);
+        let values = form(elsewhere.path());
+        let (host, place, passphrase) = (leaves.host(), at(&values), Some("another one"));
+        let refused = match begins {
+            true => host.adopt(place, None, passphrase).await,
+            false => host.accept(place, None, passphrase).await,
+        };
+        assert_eq!(code(refused), "internal");
+        run("DROP TRIGGER refuses");
+        assert_eq!((leaves.names(), leaves.key()), (vec!["Own".into()], key));
+        leaves.makes("Since");
+        leaves.round().await.unwrap();
+        assert_eq!(leaves.reopened().names(), ["Own", "Since"]);
+        let joins = Device::new();
+        joins.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+        assert_eq!(joins.names(), ["Own", "Since"]);
+    }
+}
+
+/// A dataset whose `meta.json` does not go through has not begun: the device is part of the one
+/// it had, with every setting of it.
+#[tokio::test]
+async fn a_dataset_that_did_not_begin_is_taken_back() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (device, other) = (Device::new(), Device::new());
+    device.starts(home.path(), None).await;
+    device.round().await.unwrap();
+    other.starts(elsewhere.path(), None).await;
+    let settings = || -> Vec<(String, String)> {
+        let conn = device.shared.lock().unwrap();
+        let mut all = conn
+            .prepare("SELECT key, value FROM user_prefs ORDER BY key")
+            .unwrap();
+        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
+    };
+    let before = settings();
+
+    let target = Stubborn::at(&other);
+    target.refuses.store(true, Ordering::SeqCst);
+    let onboarding = device.host().onboarding;
+    let begun = onboarding.adopt_local(target.as_ref(), Some("New"), None);
+    begun.await.unwrap_err();
+    assert!(onboarding.stands());
+    assert_eq!(settings(), before);
+}
+
+/// The app ends after the dataset it was joining took the password of an account. The account
+/// opens at the next start, with the one it had.
+#[tokio::test]
+async fn an_account_opens_with_the_password_it_had() {
+    let device = Device::new();
+    let run = |sql: &str| device.shared.lock().unwrap().execute_batch(sql).unwrap();
+    run(r#"INSERT INTO accounts
+               (id, adapter_kind, display_name, config_json, created_at, updated_at)
+           VALUES ('work', 'server', 'Work',
+                   '{"server_url": "https://server.invalid/", "username": "u"}', '', '')"#);
+    let password = SecretSlot::Password;
+    device.secrets.store("work", password, "old").unwrap();
+    let device = device.reopened();
+    assert!(device.parts.registry.has_adapter("work"));
+
+    before_join::keep(&device.shared).unwrap();
+    device.host().kept().delete_all("work").unwrap();
+    let device = device.reopened();
+    assert!(device.parts.registry.has_adapter("work"));
+    assert_eq!(device.secrets.retrieve("work", password).unwrap(), "old");
+}
+
+/// A join that could not be taken back goes before another target is chosen, or what it left
+/// would be this device's.
+#[tokio::test]
+async fn what_a_join_left_goes_before_a_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    device.makes("Own");
+    device.round().await.unwrap();
+    let password = SecretSlot::Password;
+    device.secrets.store("work", password, "old").unwrap();
+
+    before_join::keep(&device.shared).unwrap();
+    let host = device.host();
+    host.kept().store("work", password, "theirs").unwrap();
+    device
+        .local()
+        .create_color_label("Foreign", "#112233")
+        .unwrap();
+    host.orchestrator.deconfigure();
+
+    assert_eq!(device.selects(None).await, Ok(false));
+    assert!(host.onboarding.stands());
+    assert_eq!(device.names(), ["Own"]);
+    assert_eq!(device.secrets.retrieve("work", password).unwrap(), "old");
+    device.round().await.unwrap();
+}
+
+/// While a join runs nobody stops the sync: its end says where the device syncs.
+#[tokio::test]
+async fn nobody_stops_the_sync_beside_a_join() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    let host = device.host();
+    let hold = host.orchestrator.hold_rounds().await.unwrap();
+    before_join::keep(&device.shared).unwrap();
+    host.disconnect().unwrap_err();
+    assert_eq!(device.state(), (true, false));
+    host.onboarding.give_up().await.unwrap();
+    host.disconnect().unwrap();
+    assert_eq!(device.state(), (false, false));
+    drop(hold);
+}
+
+/// Renews the token as soon as somebody has read it.
+#[derive(Default)]
+struct Renews {
+    keychain: FakeSecrets,
+    now: AtomicBool,
+}
+impl SecretStore for Renews {
+    fn store(&self, id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
+        self.keychain.store(id, slot, value)
+    }
+    fn retrieve(&self, id: &str, slot: SecretSlot) -> Result<String, SecretError> {
+        let held = self.keychain.retrieve(id, slot);
+        if slot == SecretSlot::RefreshToken && self.now.swap(false, Ordering::SeqCst) {
+            self.keychain.store(id, slot, "renewed")?;
+        }
+        held
+    }
+    fn delete(&self, id: &str, slot: SecretSlot) -> Result<(), SecretError> {
+        self.keychain.delete(id, slot)
+    }
+    fn delete_all(&self, id: &str) -> Result<(), SecretError> {
+        self.keychain.delete_all(id)
+    }
+}
+
+/// A provider may renew a token while a join runs, and the one before is worth nothing then.
+#[tokio::test]
+async fn a_token_renewed_during_a_join_stays() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    Device::new().starts(elsewhere.path(), None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
+    let renews = Arc::new(Renews::default());
+    let device = Device::started(db, renews.clone(), dir);
+    let accounts = AccountsRepo::new(&device.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let (work, slot) = (work.unwrap().id, SecretSlot::RefreshToken);
+    device.secrets.store(&work, slot, "held").unwrap();
+    let (log, shared, plugins) = (&device.parts.sync.writer, &device.shared, &device.plugins);
+    crate::credential_sync::emit_credential_set(log, shared, plugins, &work, slot, "held");
+
+    renews.now.store(true, Ordering::SeqCst);
+    device.joins(elsewhere.path(), None).await.unwrap();
+    assert!(!renews.now.load(Ordering::SeqCst));
+    assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
+}
+
+/// The same where the dataset brings an older one of its own: what stood here right before that
+/// is the newest.
+#[tokio::test]
+async fn a_token_renewed_before_the_dataset_writes_stays() {
+    let (home, plain) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, slot) = (Device::new(), SecretSlot::RefreshToken);
+    let accounts = AccountsRepo::new(&first.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let work = work.unwrap().id;
+    first.secrets.store(&work, slot, "old").unwrap();
+    first.starts(home.path(), Some(PASSPHRASE)).await;
+    first.round().await.unwrap();
+    Device::new().starts(plain.path(), None).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
+    let renews = Arc::new(Renews::default());
+    let device = Device::started(db, renews.clone(), dir);
+    device.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+    assert!(device.moves(plain.path()).await);
+    device.secrets.store(&work, slot, "held").unwrap();
+    let (log, shared, plugins) = (&device.parts.sync.writer, &device.shared, &device.plugins);
+    crate::credential_sync::emit_credential_set(log, shared, plugins, &work, slot, "held");
+
+    renews.now.store(true, Ordering::SeqCst);
+    device.knows(home.path());
+    assert_eq!(device.selects(Some(PASSPHRASE)).await, Ok(true));
+    assert!(!renews.now.load(Ordering::SeqCst));
+    assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
+}
+
+/// The app ends with the key of another dataset in the keychain, before it is written down that
+/// this device syncs with that one. What it then sends to its own can be read there.
+#[tokio::test]
+async fn a_key_that_came_too_early_goes_again() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (leaves, other) = (Device::new(), Device::new());
+    leaves.starts(home.path(), Some(PASSPHRASE)).await;
+    other.starts(elsewhere.path(), Some("another one")).await;
+    let target = Stubborn::at(&other);
+    target.refuses.store(false, Ordering::SeqCst);
+    let onboarding = leaves.host().onboarding;
+    onboarding
+        .accept_remote(target.as_ref(), None)
+        .await
+        .unwrap();
+    leaves.host().keep_key(&other.key().unwrap()).unwrap();
+    assert_eq!(leaves.key(), other.key());
+
+    let leaves = leaves.reopened();
+    assert_eq!(leaves.state(), (true, true));
+    leaves.makes("Since");
+    leaves.round().await.unwrap();
+    let joins = Device::new();
+    joins.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+    assert_eq!(joins.names(), ["Since"]);
+}
+
+/// With part of another dataset over its rows, a device syncs with nobody, whatever is done to
+/// the account it syncs through.
+#[tokio::test]
+async fn what_may_be_anothers_is_not_sent() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    let orchestrator = &device.parts.sync.orchestrator;
+    crate::event_log::before_join::keep(&device.shared).unwrap();
+    orchestrator.deconfigure();
+    device.host().open_anew().unwrap();
+    assert!(orchestrator.adapter_handle().is_none());
+    assert!(device.host().onboarding.give_up().await.unwrap());
+    device.host().open_anew().unwrap();
+    assert!(orchestrator.adapter_handle().is_some());
+}
+
+/// A sound this device uploaded elsewhere goes to the dataset it comes to, too.
+#[tokio::test]
+async fn sounds_go_where_the_device_goes() {
+    let places = [(); 3].map(|()| tempfile::tempdir().unwrap());
+    let [home, there, empty] = &places;
+    Device::new().starts(there.path(), None).await;
+    let device = Device::new();
+    let sound = Path::new("assets/sounds").join(format!("{}.mp3", "a".repeat(64)));
+    let own = device.dir.path().join(&sound);
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(own, b"sound").unwrap();
+    device.starts(home.path(), None).await;
+    device.round().await.unwrap();
+    for (place, joins) in [(there, true), (empty, false)] {
+        assert_eq!(device.moves(place.path()).await, joins);
+        device.round().await.unwrap();
+    }
+    for place in &places {
+        assert!(place.path().join(&sound).is_file());
+    }
+}
+
+/// What changed here after another device deleted it stands as it was, and so does what only
+/// this device hangs on it. A group that was dissolved is as long gone as it says.
+#[tokio::test]
+async fn what_changed_after_its_deletion_was_never_gone() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    let group = |device: &Device, id: &str, event: &str| {
+        let at = Utc::now().to_rfc3339();
+        let member = |event: &str| {
+            serde_json::json!({
+                "calendar_id": "c", "event_id": event, "title": "", "starts_at": "", "added_at": at
+            })
+        };
+        let members = [member(&format!("{id}-1")), member(event)];
+        let group = serde_json::json!({
+            "id": id, "created_at": at, "updated_at": at, "members": members
+        });
+        let group: cal_core::EventGroup = serde_json::from_value(group).unwrap();
+        device.local().upsert_event_group_from_sync(&group).unwrap();
+        device.tells(SyncEvent::EventGroupUpdated, id, &group);
+    };
+    let grouped = |device: &Device| -> Vec<(String, usize)> {
+        let groups = device.local().dump_event_groups_for_snapshot().unwrap();
+        let groups = groups.into_iter().map(|it| (it.id, it.members.len()));
+        groups.collect()
+    };
+    first.starts(before.path(), None).await;
+    first.makes("Label");
+    group(&first, "changed", "old");
+    group(&first, "other", "old-2");
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    let label = second.label("Label");
+    let overrides = OverridesRepo::new(&second.shared);
+    let kind = ContainerKind::Calendar;
+    overrides
+        .set_color_label("external", kind, label.id.as_str())
+        .unwrap();
+
+    first.deletes("Label");
+    for id in ["changed", "other"] {
+        let at = Utc::now().to_rfc3339();
+        first.local().delete_event_group_from_sync(id, &at).unwrap();
+        let gone = SyncEvent::EventGroupDissolved(IdPayload { id: id.into() });
+        first.parts.sync.writer.append(gone);
+    }
+    second.renames("Label", "Renamed");
+    group(&second, "changed", "new");
+    let since = Utc::now();
+    first.moves(after.path()).await;
+    assert!(second.moves(after.path()).await);
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    for device in [&second, &first] {
+        assert_eq!(device.names(), ["Renamed"]);
+        assert_eq!(grouped(device), [("changed".to_owned(), 2)]);
+    }
+    assert_eq!(overrides.list_color_overrides().unwrap().len(), 1);
+    let stones = second.local().dump_event_group_tombstones_for_snapshot();
+    let stones = stones.unwrap();
+    assert_eq!(stones.len(), 2);
+    for stone in stones {
+        assert!(stone.dissolved_at < since.to_rfc3339(), "{stone:?}");
+    }
+}
+
+/// A device that comes back to a dataset has what happened there meanwhile, and brings what it
+/// did elsewhere.
+#[tokio::test]
+async fn a_device_comes_back_to_a_dataset() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (stays, leaves) = (Device::new(), Device::new());
+    stays.starts(home.path(), None).await;
+    leaves.joins(home.path(), None).await.unwrap();
+    assert!(!leaves.moves(elsewhere.path()).await);
+    stays.makes("Meanwhile");
+    stays.round().await.unwrap();
+    leaves.makes("Elsewhere");
+    leaves.round().await.unwrap();
+
+    assert!(leaves.moves(home.path()).await);
+    assert_eq!(leaves.names(), ["Elsewhere", "Meanwhile"]);
+    leaves.round().await.unwrap();
+    stays.round().await.unwrap();
+    assert_eq!(stays.names(), leaves.names());
+    // Choosing what is chosen brings nothing.
+    assert_eq!(leaves.selects(None).await, Ok(false));
+}
+
+/// Whoever agreed to a dataset does not begin one where it went meanwhile, and a snapshot
+/// alone is what is left of one.
+#[tokio::test]
+async fn a_dataset_that_went_after_the_question_is_missed() {
+    for passphrase in [None, Some(PASSPHRASE)] {
+        let folder = tempfile::tempdir().unwrap();
+        Device::new().starts(folder.path(), passphrase).await;
+        std::fs::remove_file(folder.path().join("meta.json")).unwrap();
+        let device = Device::new();
+        device.knows(folder.path());
+        let host = device.host();
+        assert_eq!(
+            code(host.select("local", passphrase, true).await),
+            "not_found"
+        );
+        assert!(!folder.path().join("meta.json").exists());
+        assert_eq!(device.state(), (false, false));
+        let seen = host.preview("local", None).await.unwrap();
+        assert_eq!(seen, SyncPreview::Empty { leftovers: true });
+    }
 }
 
 /// The target, but when told it refuses `meta.json`, or stops at the snapshot until it is

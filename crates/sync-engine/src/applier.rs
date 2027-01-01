@@ -38,7 +38,7 @@
 //!   debug line and change nothing, so a dataset from a later Aperio does not
 //!   break this one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
@@ -47,13 +47,14 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use sync_core::{
     AccountPayload, CredentialPayload, DeviceId, EventEnvelope, EventPayload, IdPayload,
-    PluginPayload, RowKey, SettingsPayload, SyncError, SyncEvent, SyncResult,
+    PluginPayload, RowKey, SettingsPayload, Snapshot, SyncError, SyncEvent, SyncResult,
 };
 use tracing::{debug, warn};
 
 use cal_core::spawn::{note_moves, note_other_side};
 use cal_core::task_diff::TaskField;
 
+use crate::held::{gone_in, links_of, unlink, Held, HeldRow};
 use crate::{
     ConflictKind, NewConflict, RowWrite, SecretSlot, SecretStore, SnapshotAccount, StoreError,
     SyncStore,
@@ -324,6 +325,16 @@ pub struct ApplyReport {
     pub conflicts: usize,
 }
 
+/// What [`EventLogApplier::without_deleted`] leaves of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    Whole,
+    /// It names one thing less.
+    Less,
+    /// It is in something that is deleted, and went along.
+    Nothing,
+}
+
 /// The applier itself.
 pub struct EventLogApplier {
     /// Local store seam — idempotency (`sync_applied_events`), conflict
@@ -372,6 +383,11 @@ impl EventLogApplier {
         }
     }
 
+    /// Where the secrets it applies go.
+    pub fn secrets(&self) -> &dyn SecretStore {
+        self.secrets.as_ref()
+    }
+
     /// Apply a batch of envelopes. The caller can hand in
     /// envelopes from any source (one log file, several, or a
     /// snapshot's appended tail) — the applier sorts them by
@@ -406,6 +422,183 @@ impl EventLogApplier {
         self.apply_envelopes_inner(envelopes, true, context)
     }
 
+    /// Takes away what `snapshot` says is deleted or empty: only its rows go over this device's.
+    /// A list goes with what is in it, and that comes back with it ([`Self::weigh_held`]).
+    pub fn clear(&self, snapshot: &Snapshot, held: &Held) -> SyncResult<()> {
+        let merge = Merge {
+            clock: None,
+            quiet: true,
+        };
+        for event in gone_in(snapshot, held)? {
+            let envelope = EventEnvelope::new(self.local_device_id.clone(), event);
+            self.apply_one(&envelope, merge)?;
+        }
+        Ok(())
+    }
+
+    /// Weighs what this device `held` against the dataset it took in since, of which `known`
+    /// are the rows. What changed here later stands here again, what was deleted there later is
+    /// deleted here, and the answer is what the other devices are to hear: that, and what the
+    /// dataset knows nothing of, each dated as it changed. Where nobody knows when a row
+    /// changed here, the dataset's stays.
+    ///
+    /// Everything told is taken in here too, so this device holds what the others will.
+    pub fn weigh_held(
+        &self,
+        held: Held,
+        known: &HashSet<RowKey>,
+    ) -> SyncResult<Vec<EventEnvelope>> {
+        let mut told = Vec::new();
+        // What is there again, with the time it was gone since.
+        let mut back: HashMap<RowKey, DateTime<Utc>> = HashMap::new();
+        for HeldRow { mut change, at } in held.0 {
+            let key = change.row_key();
+            let is_known = key.as_ref().is_some_and(|key| known.contains(key));
+            let is_gone = change.is_delete();
+            if !is_known && is_gone {
+                continue;
+            }
+            let time = self.row_time(key.as_ref(), &change)?;
+            let is_there = match &change {
+                SyncEvent::SectionCreated(row) => self.section_exists(&row.id)?,
+                _ => time.present,
+            };
+            // It went with what it is in, and that is back.
+            let links = links_of(&change).into_iter();
+            let links = links.filter(|link| link.goes_along);
+            let went = links.filter_map(|link| back.get(&link.row).copied()).max();
+            let left = self.without_deleted(&mut change)?;
+            let mut envelope = EventEnvelope::new(self.local_device_id.clone(), change);
+            // Of a row without a time every change anybody knows of is newer.
+            envelope.timestamp = at.unwrap_or(DateTime::UNIX_EPOCH);
+            if let Some(went) = went {
+                // Dated before the deletion it would go again wherever that is taken in later.
+                let after = went + chrono::Duration::microseconds(1);
+                envelope.timestamp = envelope.timestamp.max(after);
+            }
+            if is_known {
+                let since = match time.deleted {
+                    true => time.written,
+                    false => time.changed,
+                };
+                let is_newer = at.is_some_and(|at| since.is_none_or(|since| at > since));
+                if !is_newer {
+                    if time.deleted && !is_gone {
+                        self.delete_here(key.as_ref(), &envelope)?;
+                    }
+                    if time.deleted || is_gone || is_there || went.is_none() {
+                        continue;
+                    }
+                    envelope.timestamp = envelope.timestamp.max(since.unwrap_or_default());
+                }
+            }
+            if left == Left::Nothing {
+                continue;
+            }
+            // What does not fit in here, in something that went along, would not there either.
+            let unpushed = HashSet::from([envelope.id.clone()]);
+            let context = PassContext { unpushed };
+            let weighed = self.catch_up_envelopes(vec![envelope.clone()], &context)?;
+            if weighed.applied == 0 {
+                continue;
+            }
+            if let (Some(key), true) = (key, time.deleted || !is_there) {
+                let since = time.written.filter(|_| time.deleted).or(went);
+                back.insert(key, since.unwrap_or(envelope.timestamp));
+            }
+            told.push(envelope);
+        }
+        Ok(told)
+    }
+
+    /// The secrets of this device's accounts of which it knows when they changed, to weigh
+    /// beside what it [holds](Held).
+    pub fn held_secrets(&self) -> SyncResult<Vec<HeldSecret>> {
+        let clocks = self.store.row_clocks().map_err(store_to_sync)?;
+        let held = clocks.into_iter().filter_map(|(key, clock)| {
+            let (account, slot) = match key.kind {
+                "credential" => key.id.rsplit_once('/')?,
+                _ => return None,
+            };
+            let (account, slot) = (account.to_owned(), SecretSlot::syncable_from_wire(slot)?);
+            // Of one that is not here its time says nothing.
+            self.secrets.retrieve(&account, slot).ok()?;
+            let at = clock.changed;
+            Some(HeldSecret {
+                key,
+                account,
+                slot,
+                at,
+            })
+        });
+        Ok(held.collect())
+    }
+
+    /// Puts back every secret that changed here later than in the dataset this device took in
+    /// since, with the time it changed. Answers their accounts, of which the others are to hear.
+    /// Only what the dataset has `written_over` is put back: an adapter may have renewed one of
+    /// the others meanwhile, and the old one may be worth nothing any more.
+    pub fn weigh_secrets(
+        &self,
+        held: &[HeldSecret],
+        written_over: &[WrittenOver],
+    ) -> SyncResult<Vec<String>> {
+        let mut told = Vec::new();
+        for held in held {
+            let clock = self.store.row_clock(&held.key).map_err(store_to_sync)?;
+            if clock.is_some_and(|clock| clock.changed >= held.at) {
+                continue;
+            }
+            let mut over = written_over.iter();
+            let over = over.find(|it| it.account == held.account && it.slot == held.slot);
+            if let Some(WrittenOver { before, .. }) = over {
+                let stored = self.secrets.store(&held.account, held.slot, before);
+                if let Err(err) = stored {
+                    warn!(?err, account_id = %held.account, "could not put a credential back");
+                    continue;
+                }
+            }
+            let write = RowWrite::Whole;
+            let dated = self.store.advance_row_clock(&held.key, held.at, write);
+            dated.map_err(store_to_sync)?;
+            told.push(held.account.clone());
+        }
+        Ok(told)
+    }
+
+    /// Deletes a row the dataset deleted after it changed here.
+    fn delete_here(&self, key: Option<&RowKey>, held: &EventEnvelope) -> SyncResult<()> {
+        let Some(event) = key.and_then(RowKey::deletion) else {
+            return Ok(());
+        };
+        let deletion = EventEnvelope {
+            event,
+            ..held.clone()
+        };
+        let merge = Merge {
+            clock: None,
+            quiet: true,
+        };
+        self.apply_one(&deletion, merge).map(|_| ())
+    }
+
+    /// Takes out of `change` what it names and the dataset deleted.
+    fn without_deleted(&self, change: &mut SyncEvent) -> SyncResult<Left> {
+        let mut left = Left::Whole;
+        for link in links_of(change) {
+            let clock = self.store.row_clock(&link.row).map_err(store_to_sync)?;
+            if !clock.is_some_and(|clock| clock.deleted) {
+                continue;
+            }
+            if link.goes_along {
+                return Ok(Left::Nothing);
+            }
+            unlink(change, link.field);
+            left = Left::Less;
+        }
+        Ok(left)
+    }
+
     fn apply_envelopes_inner(
         &self,
         mut envelopes: Vec<EventEnvelope>,
@@ -423,165 +616,35 @@ impl EventLogApplier {
         envelopes.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then_with(|| a.id.cmp(&b.id)));
 
         let mut report = ApplyReport::default();
-        for env in envelopes {
-            let own = env.device_id == self.local_device_id;
-            if own && !catch_up {
-                report.skipped_own += 1;
-                continue;
+        // A change may be older than what it needs: a list renamed today is told as of today by
+        // the device that brings it into a dataset, and its task as of last week. So what fails
+        // is weighed again after the others, for as long as that gets one in. By then the heading
+        // it stands under may be deleted: it comes in without.
+        loop {
+            let before = envelopes.len();
+            let mut failed = Vec::new();
+            for env in envelopes {
+                if let Err(err) = self.weigh(&env, catch_up, context, &mut report) {
+                    failed.push((env, err));
+                }
             }
-            let applied = match self.is_already_applied(&env.id) {
-                Ok(true) if !catch_up => {
-                    report.skipped_already_applied += 1;
-                    continue;
-                }
-                // Our own change is in our rows: held, as the compactor
-                // counts it (review round 2 of #130) — unless it is not on
-                // the remote yet. A snapshot this pass applied may have put
-                // an older value back, and the peers will take the change:
-                // it is weighed as they will weigh it (review round 3).
-                Ok(applied) => !context.unpushed.contains(&env.id) && (applied || own),
-                Err(err) => {
-                    warn!(
-                        event_id = %env.id,
-                        ?err,
-                        "could not check sync_applied_events; skipping envelope",
-                    );
-                    report.failed += 1;
-                    continue;
-                }
-            };
-
-            // The row's time. An older change does not win: a whole-row
-            // write or a create is skipped behind any newer change, a delete
-            // only behind a newer whole-row write, and a field merge weighs
-            // it as the row's time — but stays out of a row that was written
-            // here and is gone: it was deleted, and an edit does not bring it
-            // back on the device that deleted it.
-            let key = env.event.row_key();
-            let RowTime {
-                changed,
-                written,
-                deleted,
-                present,
-                absent,
-                container_gone,
-                seeded,
-            } = match self.row_time(key.as_ref(), &env.event) {
-                Ok(time) => time,
-                Err(err) => {
-                    warn!(event_id = %env.id, ?err, "could not read the row's time; skipping envelope");
-                    report.failed += 1;
-                    continue;
-                }
-            };
-            let write = RowWrite::of(&env.event);
-            let whole = write != RowWrite::Fields;
-            // A row whose clock is only seeded is still of unknown time, in
-            // this pass and in a later one (review round 5 of #130).
-            if applied && (changed.is_none() || seeded) {
-                // A row of unknown time keeps what it holds: this change or
-                // a newer one. Its clock goes just past the change, so the
-                // change itself, met again in a later pass or by a device
-                // taking a snapshot of this row, does not win over it. A row
-                // that is missing was deleted after it; one still there after
-                // a delete was made again (review round 4 of #130). But a
-                // task or appointment whose list, calendar or parent task is
-                // gone too may have been taken along: not deleted itself, so
-                // an edit moving it elsewhere still applies (review round 5).
-                if let Some(key) = key {
-                    let seed = match (present, write) {
-                        (false, RowWrite::Delete) => RowWrite::Delete,
-                        (false, _) if container_gone => RowWrite::Whole,
-                        (false, _) => RowWrite::Delete,
-                        (true, RowWrite::Delete) => RowWrite::Whole,
-                        (true, write) => write,
-                    };
-                    let past = env.timestamp + chrono::Duration::microseconds(1);
-                    if let Err(err) = self.store.seed_row_clock(&key, past, seed) {
-                        warn!(event_id = %env.id, ?err, "couldn't seed the row's clock");
-                    }
-                }
-                report.skipped_already_applied += 1;
-                continue;
+            let mut fits_better = false;
+            for (env, _) in &mut failed {
+                fits_better |= self.without_deleted(&mut env.event)? == Left::Less;
             }
-            let older = if env.event.is_delete() {
-                written.is_some_and(|at| at > env.timestamp)
-            } else if whole {
-                changed.is_some_and(|at| at > env.timestamp)
-            } else {
-                absent && deleted
-            };
-            if older {
-                report.skipped_older += 1;
-                // Recorded, so a re-fetch does not weigh it again.
-                if let Err(err) = self.mark_applied(&env.id) {
-                    warn!(event_id = %env.id, ?err, "couldn't record an older envelope as applied");
-                }
-                continue;
-            }
-
-            match self.apply_one(
-                &env,
-                Merge {
-                    clock: changed,
-                    quiet: catch_up,
-                },
-            ) {
-                Ok(true) => {
-                    if let Some(key) = &key {
-                        if let Err(err) = self.store.advance_row_clock(key, env.timestamp, write) {
-                            warn!(event_id = %env.id, ?err, "couldn't advance the row's clock");
-                        }
-                    }
-                    // Mark as applied. If marking itself fails we
-                    // log + count as `failed` so callers know to
-                    // raise a "sync state inconsistent" alert —
-                    // re-running the applier would re-apply the
-                    // event, which our handlers tolerate (idempotent
-                    // upserts) but it's still worth visibility.
-                    if let Err(err) = self.mark_applied(&env.id) {
-                        warn!(
-                            event_id = %env.id,
-                            ?err,
-                            "applied envelope but couldn't write idempotency row",
-                        );
-                        report.failed += 1;
-                    } else {
-                        report.applied += 1;
-                        // Remember the key of a settings write. Collected
-                        // here rather than inside the handler so the dispatch
-                        // keeps its plain `Ok(bool)` shape, and only for
-                        // envelopes that actually landed — an event that was
-                        // skipped or failed changed nothing to re-read.
-                        if let SyncEvent::SettingsUpdated(payload) = &env.event {
-                            report.settings_keys.push(payload.key.clone());
-                        }
-                        if matches!(
-                            &env.event,
-                            SyncEvent::DayMarkerWritten(_)
-                                | SyncEvent::DayMarkerDeleted(_)
-                                | SyncEvent::DayLogSet(_)
-                        ) {
-                            report.day_markers_touched = true;
-                        }
-                        if matches!(&env.event, SyncEvent::EventLocalRemindersSet(_)) {
-                            report.event_reminders_touched = true;
-                        }
-                    }
-                }
-                Ok(false) => {
-                    report.skipped_unsupported += 1;
-                }
-                Err(err) => {
+            if failed.is_empty() || failed.len() == before && !fits_better {
+                for (env, err) in &failed {
                     warn!(
                         event_id = %env.id,
                         device_id = %env.device_id,
                         ?err,
                         "failed to apply envelope; skipping",
                     );
-                    report.failed += 1;
                 }
+                report.failed += failed.len();
+                break;
             }
+            envelopes = failed.into_iter().map(|(env, _)| env).collect();
         }
         // Fold the per-pass conflict counter into the report so
         // the orchestrator can decide whether to fire a §19.9
@@ -590,6 +653,168 @@ impl EventLogApplier {
             .pending_conflicts
             .load(std::sync::atomic::Ordering::Relaxed);
         Ok(report)
+    }
+
+    /// Applies `env` where it is newer than its row, and counts in `report` what became of it.
+    /// An error is that of a change that did not fit in, and is not counted.
+    fn weigh(
+        &self,
+        env: &EventEnvelope,
+        catch_up: bool,
+        context: &PassContext,
+        report: &mut ApplyReport,
+    ) -> SyncResult<()> {
+        let own = env.device_id == self.local_device_id;
+        if own && !catch_up {
+            report.skipped_own += 1;
+            return Ok(());
+        }
+        let applied = match self.is_already_applied(&env.id) {
+            Ok(true) if !catch_up => {
+                report.skipped_already_applied += 1;
+                return Ok(());
+            }
+            // Our own change is in our rows: held, as the compactor
+            // counts it (review round 2 of #130) — unless it is not on
+            // the remote yet. A snapshot this pass applied may have put
+            // an older value back, and the peers will take the change:
+            // it is weighed as they will weigh it (review round 3).
+            Ok(applied) => !context.unpushed.contains(&env.id) && (applied || own),
+            Err(err) => {
+                warn!(
+                    event_id = %env.id,
+                    ?err,
+                    "could not check sync_applied_events; skipping envelope",
+                );
+                report.failed += 1;
+                return Ok(());
+            }
+        };
+
+        // The row's time. An older change does not win: a whole-row
+        // write or a create is skipped behind any newer change, a delete
+        // only behind a newer whole-row write, and a field merge weighs
+        // it as the row's time — but stays out of a row that was written
+        // here and is gone: it was deleted, and an edit does not bring it
+        // back on the device that deleted it.
+        let key = env.event.row_key();
+        let RowTime {
+            changed,
+            written,
+            deleted,
+            present,
+            absent,
+            container_gone,
+            seeded,
+        } = match self.row_time(key.as_ref(), &env.event) {
+            Ok(time) => time,
+            Err(err) => {
+                warn!(event_id = %env.id, ?err, "could not read the row's time; skipping envelope");
+                report.failed += 1;
+                return Ok(());
+            }
+        };
+        let write = RowWrite::of(&env.event);
+        let whole = write != RowWrite::Fields;
+        // A row whose clock is only seeded is still of unknown time, in
+        // this pass and in a later one (review round 5 of #130).
+        if applied && (changed.is_none() || seeded) {
+            // A row of unknown time keeps what it holds: this change or
+            // a newer one. Its clock goes just past the change, so the
+            // change itself, met again in a later pass or by a device
+            // taking a snapshot of this row, does not win over it. A row
+            // that is missing was deleted after it; one still there after
+            // a delete was made again (review round 4 of #130). But a
+            // task or appointment whose list, calendar or parent task is
+            // gone too may have been taken along: not deleted itself, so
+            // an edit moving it elsewhere still applies (review round 5).
+            if let Some(key) = key {
+                let seed = match (present, write) {
+                    (false, RowWrite::Delete) => RowWrite::Delete,
+                    (false, _) if container_gone => RowWrite::Whole,
+                    (false, _) => RowWrite::Delete,
+                    (true, RowWrite::Delete) => RowWrite::Whole,
+                    (true, write) => write,
+                };
+                let past = env.timestamp + chrono::Duration::microseconds(1);
+                if let Err(err) = self.store.seed_row_clock(&key, past, seed) {
+                    warn!(event_id = %env.id, ?err, "couldn't seed the row's clock");
+                }
+            }
+            report.skipped_already_applied += 1;
+            return Ok(());
+        }
+        let older = if env.event.is_delete() {
+            written.is_some_and(|at| at > env.timestamp)
+        } else if whole {
+            changed.is_some_and(|at| at > env.timestamp)
+        } else {
+            absent && deleted
+        };
+        if older {
+            report.skipped_older += 1;
+            // Recorded, so a re-fetch does not weigh it again.
+            if let Err(err) = self.mark_applied(&env.id) {
+                warn!(event_id = %env.id, ?err, "couldn't record an older envelope as applied");
+            }
+            return Ok(());
+        }
+
+        match self.apply_one(
+            env,
+            Merge {
+                clock: changed,
+                quiet: catch_up,
+            },
+        ) {
+            Ok(true) => {
+                if let Some(key) = &key {
+                    if let Err(err) = self.store.advance_row_clock(key, env.timestamp, write) {
+                        warn!(event_id = %env.id, ?err, "couldn't advance the row's clock");
+                    }
+                }
+                // Mark as applied. If marking itself fails we
+                // log + count as `failed` so callers know to
+                // raise a "sync state inconsistent" alert —
+                // re-running the applier would re-apply the
+                // event, which our handlers tolerate (idempotent
+                // upserts) but it's still worth visibility.
+                if let Err(err) = self.mark_applied(&env.id) {
+                    warn!(
+                        event_id = %env.id,
+                        ?err,
+                        "applied envelope but couldn't write idempotency row",
+                    );
+                    report.failed += 1;
+                } else {
+                    report.applied += 1;
+                    // Remember the key of a settings write. Collected
+                    // here rather than inside the handler so the dispatch
+                    // keeps its plain `Ok(bool)` shape, and only for
+                    // envelopes that actually landed — an event that was
+                    // skipped or failed changed nothing to re-read.
+                    if let SyncEvent::SettingsUpdated(payload) = &env.event {
+                        report.settings_keys.push(payload.key.clone());
+                    }
+                    if matches!(
+                        &env.event,
+                        SyncEvent::DayMarkerWritten(_)
+                            | SyncEvent::DayMarkerDeleted(_)
+                            | SyncEvent::DayLogSet(_)
+                    ) {
+                        report.day_markers_touched = true;
+                    }
+                    if matches!(&env.event, SyncEvent::EventLocalRemindersSet(_)) {
+                        report.event_reminders_touched = true;
+                    }
+                }
+            }
+            Ok(false) => {
+                report.skipped_unsupported += 1;
+            }
+            Err(err) => return Err(err),
+        }
+        Ok(())
     }
 
     /// Dispatch one envelope to its variant handler. Returns
@@ -1488,6 +1713,11 @@ impl EventLogApplier {
             .is_some())
     }
 
+    fn section_exists(&self, id: &str) -> SyncResult<bool> {
+        let section = self.adapter.get_section_by_id(id).map_err(core_to_sync)?;
+        Ok(section.is_some())
+    }
+
     fn calendar_exists(&self, id: &str) -> SyncResult<bool> {
         Ok(self
             .adapter
@@ -1503,6 +1733,24 @@ impl EventLogApplier {
             .map_err(core_to_sync)?
             .is_some())
     }
+}
+
+/// A secret that is in this device's keychain, and when it changed.
+pub struct HeldSecret {
+    key: RowKey,
+    account: String,
+    slot: SecretSlot,
+    at: DateTime<Utc>,
+}
+
+/// A secret the dataset wrote over.
+#[derive(Debug, PartialEq)]
+pub struct WrittenOver {
+    pub account: String,
+    pub slot: SecretSlot,
+    /// What stood there right before. An adapter may have renewed it after it was
+    /// [held](HeldSecret).
+    pub before: String,
 }
 
 /// What a pass knows beyond the envelopes it weighs

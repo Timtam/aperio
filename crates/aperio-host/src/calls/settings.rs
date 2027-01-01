@@ -312,13 +312,14 @@ impl Host {
             self.interval_changed();
         }
         if sync_engine::whitelist::is_synced_key(&key) {
-            // Stored as text: what is JSON travels as such, and the rest as a
-            // JSON string.
-            let value = value.map_or(serde_json::Value::Null, |text| {
-                serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text))
-            });
-            self.writer
-                .append(SyncEvent::SettingsUpdated(SettingsPayload { key, value }));
+            let told = match value {
+                Some(value) => SettingsPayload::stored(&key, &value),
+                None => SettingsPayload {
+                    key,
+                    value: serde_json::Value::Null,
+                },
+            };
+            self.writer.append(SyncEvent::SettingsUpdated(told));
         }
         Ok(())
     }

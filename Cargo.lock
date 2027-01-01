@@ -1151,6 +1151,7 @@ dependencies = [
  "cal-core",
  "chrono",
  "dirs",
+ "futures",
  "ical-mapping",
  "mockito",
  "plugin-core",

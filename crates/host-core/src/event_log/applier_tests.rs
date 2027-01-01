@@ -2345,3 +2345,49 @@ fn where_a_task_was_moved_from_goes_with_the_newer_change() {
         assert_eq!(from, there.collect::<Vec<_>>());
     }
 }
+
+/// A task may come in after its list, as it changed before that did. The heading it stands
+/// under may be deleted by then, in the same batch or an earlier one: it comes in without.
+#[test]
+fn what_stands_under_a_deleted_heading_comes_in_without() {
+    let (there, _) = fixture();
+    let list = there.create_task_list("List", None, None, None, None);
+    let list = list.unwrap();
+    let heading = there.create_section(&list.id, "Heading", 0, None).unwrap();
+    let task = serde_json::json!({
+        "title": "Task", "priority": "medium", "status": "open", "reminders": [],
+        "section_id": heading.id
+    });
+    let task = serde_json::from_value(task).unwrap();
+    let task = there.create_task_sync(&list.id, task).unwrap();
+    fn row(id: &str, row: &impl serde::Serialize) -> EventPayload {
+        EventPayload {
+            id: id.into(),
+            fields: serde_json::to_value(row).unwrap(),
+        }
+    }
+    let change = |event, at| fixture_envelope(DeviceId::from_string("there".into()), event, at);
+    let id = heading.id.clone();
+    let task_told = change(SyncEvent::TaskCreated(row(&task.id, &task)), 1_000);
+    let others = vec![
+        change(SyncEvent::SectionCreated(row(&id, &heading)), 2_000),
+        change(SyncEvent::TaskListCreated(row(&list.id, &list)), 4_000),
+        change(SyncEvent::SectionDeleted(IdPayload { id }), 5_000),
+    ];
+    for batches in [
+        vec![[vec![task_told.clone()], others.clone()].concat()],
+        vec![others, vec![task_told]],
+    ] {
+        let (here, db) = fixture();
+        let applier = make_applier(&db, &here, DeviceId::from_string("here".into()));
+        for batch in batches {
+            let report = applier.apply_envelopes(batch).unwrap();
+            assert_eq!(report.failed, 0);
+        }
+        let task = here
+            .get_task_by_id(&task.id)
+            .unwrap()
+            .expect("its list is there");
+        assert_eq!((task.list_id, task.section_id), (list.id.clone(), None));
+    }
+}

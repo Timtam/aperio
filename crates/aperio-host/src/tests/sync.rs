@@ -470,6 +470,32 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     b.round().unwrap();
 }
 
+/// Two devices that synced in places of their own come to one. What is there shows at once on
+/// the one that comes, and what only that one had gets to the other, though its own place has
+/// long taken it out of the files it still had to send.
+#[test]
+fn two_datasets_are_merged() {
+    let [folder, elsewhere] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let there = Device::into_folder(&folder);
+    let theirs = there.make_event("There");
+    there.send();
+    let here = Device::into_folder(&elsewhere);
+    let ours = here.make_event("Here");
+    here.send();
+    let here = here.reopened();
+    here.round().unwrap();
+    here.told("");
+
+    sync_into_folder(&here, folder.path());
+    let came = json!({ "scope": "events", "account_id": "", "container_id": "" });
+    assert!(here.told("cache_updated").contains(&came));
+    here.round().unwrap();
+    there.round().unwrap();
+    for device in [&here, &there] {
+        assert_eq!((device.has_event(&theirs), device.has_event(&ours)), (1, 1));
+    }
+}
+
 /// A password entered again on one device is the other's too, at once: what it had open would
 /// go on being refused with the old one until the next start.
 #[test]
@@ -576,6 +602,33 @@ fn the_sync_takes_a_new_password_at_once() {
     assert!(!Arc::ptr_eq(&anew, &newer));
 }
 
+/// A dataset that cannot be written down as this device's leaves the account the device syncs
+/// through, and its password.
+#[test]
+fn what_it_syncs_through_stays_where_a_join_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    Device::into_folder(&folder);
+    let (device, place) = on_a_server();
+    let run = |sql: &str| {
+        let shared = device.db.shared();
+        let conn = shared.lock().unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    run(
+        "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs WHEN NEW.key = 'sync.place'
+         BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    let joined = agreeing(&device, "choose_sync_place", new_in(&folder, None));
+    assert_eq!(joined["stands"], "nothing", "{joined}");
+    run("DROP TRIGGER refuses");
+
+    let secret = device.secrets.retrieve(&place, SecretSlot::Password);
+    assert_eq!(secret.unwrap(), "old");
+    assert_eq!(device.status()["configured"], true);
+    let device = device.reopened();
+    assert!(device.after_a_round().is_some());
+}
+
 /// Another folder is another dataset. The other devices follow only if they hear of it where
 /// the sync is now, so it goes there from the next start on.
 #[test]
@@ -603,6 +656,29 @@ fn a_sync_that_could_not_begin_begins_with_its_account() {
     assert_eq!(device.status()["configured"], false);
     assert!(device.after_a_move(&place, NAS).is_some());
     assert_eq!(device.status()["configured"], true);
+}
+
+/// A folder that is gone is missed, not begun anew: a drive may be unplugged. What was
+/// changed meanwhile goes out once it is back.
+#[test]
+fn a_folder_that_is_gone_is_missed() {
+    let [folder, elsewhere] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let away = elsewhere.path().join("away");
+    std::fs::rename(folder.path(), &away).unwrap();
+    let event = a.make_event("Meanwhile");
+    wait_for_pending(&a.dir);
+    assert_eq!(a.round().unwrap_err().code, "not_found");
+    assert_eq!(a.status()["last_error_code"], "not_found");
+
+    if folder.path().exists() {
+        std::fs::remove_dir(folder.path()).expect("nothing was written there");
+    }
+    std::fs::rename(&away, folder.path()).unwrap();
+    a.round().unwrap();
+    b.round().unwrap();
+    assert!(a.status()["last_error_code"].is_null());
+    assert_eq!(b.has_event(&event), 1);
 }
 
 /// Where another device switched the encryption on, a round is refused, the

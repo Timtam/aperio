@@ -17,6 +17,7 @@ use crate::account_actions::{AccountActions, AccountToSave};
 use crate::account_form::{AccountFormOn, FormValues};
 use crate::account_host::AccountRow;
 use crate::accounts::AccountsRepo;
+use crate::credential_sync::e2e_enabled;
 use crate::device_names::set_local_device_name;
 use crate::event_log::{DeviceSummary, SyncPreview};
 use crate::sync_log::SyncLogRepo;
@@ -110,6 +111,8 @@ pub struct SyncActions<'a> {
 const SERVER: &str = "server";
 /// The question before this device goes on with a dataset that is already there.
 const JOIN: &str = "join";
+/// The question before a dataset begins where one was.
+const BEGIN: &str = "begin";
 
 fn said(word: &str) -> Sentence {
     key(format!("dialogs.settings.sync.{word}"))
@@ -220,16 +223,38 @@ impl SyncActions<'_> {
                 Ok(seen) => seen,
                 Err(refusal) => return Ok(SyncPlaceChosen::refused(&refusal)),
             };
-            if let Some(question) = ask_join(&seen, name.as_deref()) {
+            let question = match &seen {
+                SyncPreview::Empty { leftovers } => {
+                    let is_account = matches!(place, SyncPlace::Account { .. });
+                    // What this device syncs stays encrypted, and an account has no form that
+                    // would offer it.
+                    let current = self.current();
+                    let stays_encrypted = current.is_some() && e2e_enabled(self.sync.db);
+                    if is_account && passphrase.is_none() && stays_encrypted {
+                        return Ok(SyncPlaceChosen {
+                            outcome: Outcome::refused(said("e2eNewNeedsPassphrase")),
+                            asks_passphrase: true,
+                            joined: false,
+                            signed_out: Vec::new(),
+                        });
+                    }
+                    let gone = current.filter(|it| is_account_of(place, &it.account_id));
+                    ask_begin(*leftovers, gone.map(|it| it.display_name))
+                }
+                SyncPreview::Existing { .. } => ask_join(&seen, name.as_deref()),
+            };
+            if let Some(question) = question.filter(|it| !it.is_agreed(&answers.answers)) {
                 return Err(Halt::Ask(question));
             }
             matches!(seen, SyncPreview::Existing { .. })
         };
         answers.goes()?;
+        // Whether a dataset came, and what to say of it.
         let taken = match place {
             SyncPlace::Account { account_id } => {
-                let selected = self.sync.select(account_id, passphrase).await;
-                selected.map(|()| said("targetSelected").with("name", name.unwrap_or_default()))
+                let selected = self.sync.select(account_id, passphrase, joins).await;
+                let words = said("targetSelected").with("name", name.unwrap_or_default());
+                selected.map(|came| (came.is_some(), words))
             }
             SyncPlace::New {
                 adapter_kind,
@@ -241,20 +266,20 @@ impl SyncActions<'_> {
                 match joins {
                     true => {
                         let joined = self.sync.accept(target, device_name, passphrase).await;
-                        joined.map(|_| said("onboardRestoreOk"))
+                        joined.map(|_| (true, said("onboardRestoreOk")))
                     }
                     false => {
                         let begun = self.sync.adopt(target, device_name, passphrase).await;
-                        begun.map(|_| said("onboardCreateOk"))
+                        begun.map(|_| (false, said("onboardCreateOk")))
                     }
                 }
             }
         };
-        let taken = match taken {
-            Ok(words) => SyncPlaceChosen::whole(words),
+        let (came, taken) = match taken {
+            Ok((came, words)) => (came, SyncPlaceChosen::whole(words)),
             Err(refusal) => return Ok(SyncPlaceChosen::refused(&refusal)),
         };
-        if !joins || matches!(place, SyncPlace::Account { .. }) {
+        if !came {
             return Ok(taken);
         }
         let signed_out = accounts.host.rows_without_credentials(Some(accounts.lang));
@@ -576,6 +601,22 @@ fn ask_server(server: &HostKeyPreview) -> Question {
         then: Some(Ahead { in_steps: false }),
         ..ask(SERVER, title, text, taking(accept))
     }
+}
+
+fn is_account_of(place: &SyncPlace, id: &str) -> bool {
+    matches!(place, SyncPlace::Account { account_id } if account_id == id)
+}
+
+/// Before a dataset begins where one was: the one this device synced through (at the account
+/// `gone`), or one only its log files are left of. Both may come back, a share that was not
+/// mounted or a folder another program is still filling, and a new one would be in their way.
+fn ask_begin(leftovers: bool, gone: Option<String>) -> Option<Question> {
+    let text = match (leftovers, gone) {
+        (true, _) => said("beginAsk.leftovers"),
+        (false, Some(account)) => said("beginAsk.gone").with("account", account),
+        (false, None) => return None,
+    };
+    Some(ask(BEGIN, "beginAsk.title", text, taking("beginAsk.yes")))
 }
 
 /// Before this device goes on with the dataset that was `seen`: as a new one (`account` is

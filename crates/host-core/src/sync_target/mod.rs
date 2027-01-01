@@ -45,6 +45,7 @@ pub use from_account::{
 };
 
 /// What the user does with the target, in one order of steps for both hosts.
+pub(crate) use host::PREF_PLACE;
 pub use host::{Described, HostKeyPreview, HostKeyPreviewStatus, Rewritten, SyncHost};
 pub use plugins::LoadedPlugins;
 pub use refusal::Refusal;

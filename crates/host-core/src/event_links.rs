@@ -491,14 +491,9 @@ impl<'a> EventLinks<'a> {
             .filter(|decline| !decline.names_a_new_event())
         {
             if let Ok(fields) = serde_json::to_value(decline) {
-                let (a, b) = (
-                    (&decline.calendar_a, &decline.event_a),
-                    (&decline.calendar_b, &decline.event_b),
-                );
                 self.event_log
                     .append(SyncEvent::EventGroupSuggestionDeclined(EventPayload {
-                        // The pair IS the identity; there is no id of its own.
-                        id: format!("{} {} {} {}", a.0, a.1, b.0, b.1),
+                        id: decline.sync_id(),
                         fields,
                     }));
             }
@@ -512,8 +507,7 @@ impl<'a> EventLinks<'a> {
         if let Ok(fields) = serde_json::to_value(row) {
             self.event_log
                 .append(SyncEvent::EventLocalRemindersSet(EventPayload {
-                    // The event IS the identity; there is no id of its own.
-                    id: format!("{} {}", row.calendar_id, row.event_id),
+                    id: row.sync_id(),
                     fields,
                 }));
         }

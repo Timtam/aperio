@@ -39,6 +39,7 @@ use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore};
 
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::db::SharedConn;
+use crate::event_log::before_join::KeptSecrets;
 use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -80,9 +81,9 @@ fn stored_adapter_kind(conn: &SharedConn, account_id: &str) -> Option<AdapterKin
 
 /// Emit a `credential.set` event for one account secret — but ONLY when
 /// E2E is on, the slot is on the syncable allowlist *and* the account is one
-/// that travels between devices. Otherwise it is a no-op and the secret stays
-/// device-local (keychain only). Call this right after a successful
-/// secret-store write.
+/// that travels between devices. Otherwise the secret stays device-local
+/// (keychain only); without E2E this device remembers when it changed. Call
+/// this right after a successful secret-store write.
 pub fn emit_credential_set(
     event_log: &EventLogWriter,
     conn: &SharedConn,
@@ -96,7 +97,12 @@ pub fn emit_credential_set(
     if SecretSlot::syncable_from_wire(slot.wire_name()).is_none() {
         return;
     }
+    let change = credential_set(account_id, slot, secret);
     if !e2e_enabled(conn) {
+        // Should this device join an encrypted dataset, it knows whose secret is the newer.
+        if let Some(key) = change.row_key() {
+            event_log.note(&key);
+        }
         return;
     }
     // The hand-written `local` skip that used to stand here is subsumed by the
@@ -114,24 +120,38 @@ pub fn emit_credential_set(
     if !crate::accounts::travels_between_devices(manager, kind.as_str()) {
         return;
     }
-    event_log.append(SyncEvent::CredentialSet(CredentialPayload {
+    event_log.append(change);
+}
+
+fn credential_set(account_id: &str, slot: SecretSlot, secret: &str) -> SyncEvent {
+    SyncEvent::CredentialSet(CredentialPayload {
         account_id: account_id.to_string(),
         slot: slot.wire_name().to_string(),
         secret: secret.to_string(),
-    }));
+    })
 }
 
 /// The keychain as the sync writes to it: a credential that is not the one that was here is told
 /// to the registry, or its account would go on with the old one until the next start.
 pub(crate) struct SyncedSecrets {
+    pub db: SharedConn,
     pub secrets: Arc<dyn SecretStore>,
     pub registry: Arc<AdapterRegistry>,
+}
+
+impl SyncedSecrets {
+    fn kept(&self) -> KeptSecrets<'_> {
+        KeptSecrets {
+            db: &self.db,
+            secrets: self.secrets.as_ref(),
+        }
+    }
 }
 
 impl SecretStore for SyncedSecrets {
     fn store(&self, account_id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
         let before = self.secrets.retrieve(account_id, slot);
-        self.secrets.store(account_id, slot, value)?;
+        self.kept().store(account_id, slot, value)?;
         if before.map_or(true, |before| before != value) {
             self.registry.credential_changed(account_id);
         }
@@ -143,17 +163,17 @@ impl SecretStore for SyncedSecrets {
     }
 
     fn delete(&self, account_id: &str, slot: SecretSlot) -> Result<(), SecretError> {
-        self.secrets.delete(account_id, slot)
+        self.kept().delete(account_id, slot)
     }
 
     fn delete_all(&self, account_id: &str) -> Result<(), SecretError> {
-        self.secrets.delete_all(account_id)
+        self.kept().delete_all(account_id)
     }
 }
 
 /// `user_prefs` key recording which credential-slot generation this device has
 /// already pushed into the log. Bumping [`SLOT_BACKFILL_VERSION`] makes every
-/// device re-run [`emit_all_local_credentials`] exactly once.
+/// device re-run [`emit_local_credentials`] exactly once.
 const SLOT_BACKFILL_PREF: &str = "credentialSync.slotBackfillVersion";
 
 /// The current generation. 1 = the OAuth client secret joined the syncable
@@ -194,7 +214,7 @@ pub fn backfill_new_syncable_slots(
     if done >= SLOT_BACKFILL_VERSION {
         return;
     }
-    emit_all_local_credentials(event_log, conn, manager, secrets);
+    emit_local_credentials(event_log, conn, manager, secrets);
     if let Err(err) = prefs.set(SLOT_BACKFILL_PREF, &SLOT_BACKFILL_VERSION.to_string()) {
         // Failing to record it means one redundant re-emit next launch —
         // annoying in the log, harmless on the wire.
@@ -219,11 +239,43 @@ pub fn backfill_new_syncable_slots(
 /// bought for nothing. The `PluginManager` is here because the answer is the
 /// adapter's own — read off its declared capabilities, never off a list of
 /// names kept in the host.
-pub fn emit_all_local_credentials(
+pub fn emit_local_credentials(
     event_log: &EventLogWriter,
     conn: &SharedConn,
     manager: &plugin_core::PluginManager,
     secrets: &dyn SecretStore,
+) {
+    each_credential(conn, manager, secrets, |account, slot, secret| {
+        emit_credential_set(event_log, conn, manager, account, slot, secret);
+    });
+}
+
+/// Push the secrets of `accounts`, which a dataset got with this device, into its log: each with
+/// the time it changed, or a newer one another device did not upload yet would give way to it.
+/// Under the gates of [`emit_credential_set`].
+pub(crate) fn repeat_credentials_of(
+    accounts: &[String],
+    event_log: &EventLogWriter,
+    conn: &SharedConn,
+    manager: &plugin_core::PluginManager,
+    secrets: &dyn SecretStore,
+) {
+    if !e2e_enabled(conn) {
+        return;
+    }
+    each_credential(conn, manager, secrets, |account, slot, secret| {
+        if accounts.iter().any(|told| told == account) {
+            event_log.repeat(credential_set(account, slot, secret));
+        }
+    });
+}
+
+/// Hands `take` every secret that may travel, of every account that does.
+fn each_credential(
+    conn: &SharedConn,
+    manager: &plugin_core::PluginManager,
+    secrets: &dyn SecretStore,
+    take: impl Fn(&str, SecretSlot, &str),
 ) {
     let accounts = match AccountsRepo::new(conn).list() {
         Ok(accounts) => accounts,
@@ -250,7 +302,7 @@ pub fn emit_all_local_credentials(
             // Read through the injected platform secret store (the desktop
             // keyring; the mobile keychain bridge) — never a hard-coded backend.
             if let Ok(secret) = secrets.retrieve(&account.id, slot) {
-                emit_credential_set(event_log, conn, manager, &account.id, slot, &secret);
+                take(&account.id, slot, &secret);
             }
         }
     }

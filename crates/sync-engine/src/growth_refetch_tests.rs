@@ -133,6 +133,13 @@ fn envelope(device: &DeviceId, n: usize) -> EventEnvelope {
     }
 }
 
+/// The dataset a round needs.
+async fn begin_dataset(stack: &DeviceStack) {
+    let adapter = stack.orchestrator.adapter_handle().expect("configured");
+    let meta = MetaJson::fresh("1.0.0-test");
+    adapter.push_meta(&meta).await.expect("write meta.json");
+}
+
 /// (Over)write the device's live session file in its pending dir —
 /// shaped exactly like the `EventLogWriter`'s output: the same filename
 /// for the whole session, strictly growing JSONL content (re-serialising
@@ -176,6 +183,7 @@ fn append_raw(stack: &DeviceStack, bytes: &[u8]) -> u64 {
 async fn assert_append_roundtrip(a: &DeviceStack, b: &DeviceStack) -> (String, u64) {
     let initial: Vec<EventEnvelope> = (0..2).map(|n| envelope(&a.device_id, n)).collect();
     write_session(a, &initial);
+    begin_dataset(a).await;
 
     let round = a.orchestrator.sync_now().await.expect("A round 1");
     assert_eq!(round.pushed_logs, 1, "A pushes its session file");
@@ -451,6 +459,7 @@ async fn a_failed_fetch_phase_lands_in_fetch_failures_not_push_failures() {
         }),
     );
     write_session(&a, &[envelope(&a.device_id, 0)]);
+    begin_dataset(&a).await;
     let round = a
         .orchestrator
         .sync_now()

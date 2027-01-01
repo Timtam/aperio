@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Utc};
-use sync_core::{DeviceId, EventEnvelope, LogFile, LogFileName, SyncEvent};
+use sync_core::{DeviceId, EventEnvelope, LogFile, LogFileName, RowKey, SyncEvent};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -184,6 +184,27 @@ impl EventLogWriter {
                 warn!(?err, kind = key.kind, "couldn't advance the row's clock");
             }
         }
+        self.send(envelope);
+    }
+
+    /// Queue an event that says again what a row holds, for devices that never heard of it:
+    /// dated as the row changed last, or a change they know and this device does not yet would
+    /// give way to it. Where nobody knows when that was, every change is newer.
+    pub fn repeat(&self, event: SyncEvent) {
+        let clock = match (self.row_clock.get(), event.row_key()) {
+            (Some(store), Some(key)) => store.row_clock(&key),
+            _ => Ok(None),
+        };
+        let clock = clock.unwrap_or_else(|err| {
+            warn!(?err, "couldn't read the row's clock");
+            None
+        });
+        let mut envelope = EventEnvelope::new(self.device_id.clone(), event);
+        envelope.timestamp = clock.map_or(DateTime::UNIX_EPOCH, |clock| clock.changed);
+        self.send(envelope);
+    }
+
+    fn send(&self, envelope: EventEnvelope) {
         if let Err(err) = self.sender.send(DrainMsg::Event(Box::new(envelope))) {
             warn!(?err, "event-log writer channel closed; event lost");
         }
@@ -192,6 +213,16 @@ impl EventLogWriter {
         // bulk operations don't fan out to N pushes.
         if let Some(kick) = &self.kick {
             kick.notify_one();
+        }
+    }
+
+    /// Remembers that `key` changed just now, without telling anybody.
+    pub fn note(&self, key: &RowKey) {
+        let Some(store) = self.row_clock.get() else {
+            return;
+        };
+        if let Err(err) = store.advance_row_clock(key, Utc::now(), crate::RowWrite::Whole) {
+            warn!(?err, kind = key.kind, "couldn't advance the row's clock");
         }
     }
 
@@ -579,6 +610,32 @@ mod tests {
         let line = String::from_utf8(written).unwrap();
         let envelope: EventEnvelope = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(envelope.timestamp, stamped);
+    }
+
+    /// What a row holds already is told with the time it changed, or as older than any change.
+    #[tokio::test]
+    async fn what_is_repeated_keeps_its_time() {
+        let changed = Utc::now() - chrono::Duration::days(3);
+        for at in [None, Some(changed)] {
+            let tmp = TempDir::new().unwrap();
+            let me = DeviceId::from_string("me".into());
+            let writer = EventLogWriter::spawn(tmp.path().to_path_buf(), me);
+            let store = Arc::new(crate::test_support::FakeStore::default());
+            writer.set_row_clock(store.clone());
+            let setting = SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
+                key: "view.startOnToday".into(),
+                value: serde_json::json!(true),
+            });
+            if let Some(at) = at {
+                let (key, whole) = (setting.row_key().unwrap(), crate::RowWrite::Whole);
+                store.advance_row_clock(&key, at, whole).unwrap();
+            }
+            writer.repeat(setting);
+            assert!(writer.flush().await, "the drain task stopped");
+            let line = std::fs::read(the_pending_file(tmp.path())).unwrap();
+            let told: EventEnvelope = serde_json::from_slice(&line).unwrap();
+            assert_eq!(told.timestamp, at.unwrap_or(DateTime::UNIX_EPOCH));
+        }
     }
 
     #[tokio::test]

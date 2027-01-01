@@ -16,6 +16,7 @@ use crate::cache::{
 };
 use crate::credential_sync::{backfill_new_syncable_slots, SyncedSecrets};
 use crate::db::DbHandle;
+use crate::event_log::before_join;
 use crate::plugin_channel::HostChannel;
 use crate::registry::AdapterRegistry;
 use crate::settings_backfill::backfill_newly_synced_settings;
@@ -52,6 +53,10 @@ pub fn open(
     plugins: &Arc<PluginManager>,
 ) -> Opened {
     let shared = db.shared();
+    // Before anything is read: the accounts of a dataset that does not stand are not opened.
+    if let Err(err) = before_join::put_back(&shared, secrets.as_ref()) {
+        tracing::error!(?err, "a join that was not finished could not be taken back");
+    }
     let accounts = AccountsRepo::new(&shared);
     let prefs = UserPrefsRepo::new(&shared);
 
@@ -79,6 +84,7 @@ pub fn open(
     let cache_reset = tidied(&cache, &registry, &accounts, &prefs);
 
     let synced = SyncedSecrets {
+        db: shared.clone(),
         secrets: Arc::clone(secrets),
         registry: Arc::clone(&registry),
     };
@@ -91,6 +97,13 @@ pub fn open(
         Arc::clone(plugins),
         chrono::Utc::now(),
     );
+    // Nothing else runs yet.
+    if let Err(err) = futures::executor::block_on(sync.onboarding.give_up()) {
+        tracing::error!(
+            ?err,
+            "a join that was not finished is not wholly taken back"
+        );
+    }
     // Whatever began to sync after it was written, told once: credentials from before their
     // slot could, and settings from before their key was on the list.
     backfill_new_syncable_slots(&sync.writer, &shared, plugins, secrets.as_ref());
@@ -98,8 +111,12 @@ pub fn open(
     // It comes back wrapped where this device encrypts. Wrapping it here once more would
     // encrypt twice, which no other device could read.
     let plugins = LoadedPlugins(plugins);
-    if let Some(target) = restore_sync_target(&prefs, &accounts, secrets.as_ref(), &pins, &plugins)
-    {
+    // With part of another dataset over its own rows, this device syncs with nobody.
+    let target = sync
+        .onboarding
+        .stands()
+        .then(|| restore_sync_target(&prefs, &accounts, secrets.as_ref(), &pins, &plugins));
+    if let Some(target) = target.flatten() {
         sync.orchestrator.configure(target);
     }
 

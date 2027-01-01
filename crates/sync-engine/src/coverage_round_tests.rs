@@ -629,6 +629,33 @@ async fn a_torn_read_is_fetched_again_and_left_once_torn_again_at_its_size() {
     );
 }
 
+/// What another file brings may need what a file read half brings: both come again.
+#[tokio::test]
+async fn what_did_not_fit_in_beside_a_torn_file_is_fetched_again() {
+    for torn in [false, true] {
+        let (_tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+        mark_exact(&hooks.store);
+        let mut other = session("dev-tablet", 2_000, 1);
+        let mut needs: EventEnvelope = serde_json::from_slice(&other.bytes).unwrap();
+        needs.event = SyncEvent::TaskCreated(sync_core::EventPayload {
+            id: "task".into(),
+            fields: serde_json::json!({ "list_id": "in the other file" }),
+        });
+        other.bytes = serde_json::to_vec(&needs).unwrap();
+        adapter.push_log(&other).await.unwrap();
+        let whole = String::from_utf8(session("dev-desktop", 1_000, 1).bytes).unwrap();
+        let half = format!("{whole}\n{{\"id\":\"ev");
+        let bytes = if torn { &half } else { &whole };
+        peer_file(&adapter, bytes.as_bytes()).await;
+
+        orchestrator.sync_now().await.expect("round");
+
+        let known = if torn { 0 } else { other.bytes.len() as u64 };
+        let name = other.name.to_filename();
+        assert_eq!(applied_length(&hooks.store, &name), Some(known));
+    }
+}
+
 // ---- Review rounds 5 and 6 of #130: what goes up, once ----------------------
 
 /// An own pending file of envelopes at `secs`, named at the first, each line
@@ -1471,29 +1498,32 @@ async fn while_the_leftovers_wait_this_builds_own_finished_files_go_up() {
     );
 }
 
+/// The folder of the dataset is away: a share that is not mounted, a drive that is not
+/// plugged in. Nothing goes there, and what waits goes out once it is back.
 #[tokio::test]
-async fn a_round_without_meta_json_freezes_the_leftovers_cutoff_too() {
-    // It recorded this build's time as the last successful round before
-    // anything froze the older build's.
-    let (tmp, orchestrator, hooks, _adapter) = device(fresh_meta(), false).await;
-    std::fs::remove_file(tmp.path().join("remote").join("meta.json")).unwrap();
-    let round = Utc.timestamp_opt(2_600, 0).unwrap();
-    hooks
-        .store
-        .set_pref(crate::SYNC_LAST_ROUND_PREF_KEY, &round.to_rfc3339())
-        .unwrap();
+async fn a_dataset_that_is_gone_gets_nothing_until_it_is_back() {
+    let (tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+    let waiting = own_file(&[Utc::now().timestamp()]);
+    stage(&tmp, &waiting);
+    let (remote, away) = (tmp.path().join("remote"), tmp.path().join("away"));
+    std::fs::rename(&remote, &away).unwrap();
 
-    let _ = orchestrator.sync_now().await;
+    for push_alone in [false, true] {
+        let failed = match push_alone {
+            true => orchestrator.push_now().await.map(|_| ()),
+            false => orchestrator.sync_now().await.map(|_| ()),
+        };
+        assert_eq!(failed.unwrap_err().code(), "not_found");
+        assert!(!remote.exists());
+        let last = hooks.store.get_pref(crate::SYNC_LAST_ROUND_PREF_KEY);
+        assert_eq!(last.unwrap(), None);
+    }
 
-    let raw = hooks
-        .store
-        .get_pref(crate::SYNC_LEFTOVERS_CUTOFF_PREF_KEY)
-        .unwrap()
-        .expect("frozen");
-    assert_eq!(
-        crate::LeftoversCutoff::parse(&raw).unwrap().last_round,
-        Some(round)
-    );
+    std::fs::rename(&away, &remote).unwrap();
+    orchestrator.sync_now().await.expect("round");
+    let names = remote_logs(&adapter).await.into_iter();
+    let names: Vec<_> = names.map(|(name, _)| name).collect();
+    assert!(names.contains(&waiting.name.to_filename()), "{names:?}");
 }
 
 #[cfg(windows)]

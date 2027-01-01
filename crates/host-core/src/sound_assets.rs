@@ -269,6 +269,17 @@ pub fn reset_missing_cache() {
         .clear();
 }
 
+/// Nothing is known of the sounds of the dataset this device syncs with from now on: every one it
+/// has goes there.
+pub(crate) fn forget_dataset(db: &SharedConn) -> SyncResult<()> {
+    reset_missing_cache();
+    let conn = db.lock().expect("db mutex poisoned");
+    let forgotten = conn.execute("DELETE FROM sync_assets_pushed", []);
+    forgotten
+        .map(|_| ())
+        .map_err(|err| SyncError::internal(format!("forget the uploaded sounds: {err}")))
+}
+
 fn missing_recently(hash: &str) -> bool {
     missing_cache()
         .lock()

@@ -6,6 +6,7 @@
 //! round, the onboarding and [`load_or_mint_device_id`]. When a round runs is
 //! the host's (`aperio-host`).
 
+pub(crate) mod before_join;
 pub mod desktop_hooks;
 pub mod desktop_store;
 pub mod onboarding;

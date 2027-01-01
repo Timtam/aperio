@@ -55,6 +55,17 @@ impl SuggestionDecline {
         }
     }
 
+    /// What names the pair among the devices: it has no id of its own.
+    pub fn sync_id(&self) -> String {
+        let pair = [
+            &self.calendar_a,
+            &self.event_a,
+            &self.calendar_b,
+            &self.event_b,
+        ];
+        pair.map(String::as_str).join(" ")
+    }
+
     /// Whether one of the two is not created yet. Its name means nothing on another
     /// device, so none may hear of the pair until it is.
     pub fn names_a_new_event(&self) -> bool {
