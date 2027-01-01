@@ -12,7 +12,7 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 use cal_core::{CalendarFeature, ChangeSet, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
-    native_id, tell_refreshed, unbounded_window, Attempt, CacheObserver, CacheStore,
+    native_id, tell_refreshed, unbounded_window, Again, Attempt, CacheObserver, CacheStore,
     CacheUpdatedPayload, Delta, RefreshCoordinator, SyncScope, SyncState,
 };
 use crate::account_traffic::{for_a_view, for_something_waited_for};
@@ -38,10 +38,6 @@ pub fn is_stale(state: &Option<SyncState>, ttl_secs: i64) -> bool {
     }
 }
 
-/// Cooldown (seconds) suppressing a coverage-miss event self-warm for a
-/// calendar refreshed this recently — see [`event_self_warm`].
-const COVERAGE_REFRESH_COOLDOWN_SECS: i64 = 5;
-
 /// Whether the events of a calendar were read for all of `range`.
 pub fn covers(state: &Option<SyncState>, range: DateRange) -> bool {
     matches!(
@@ -54,40 +50,24 @@ pub fn covers(state: &Option<SyncState>, range: DateRange) -> bool {
 /// both hosts use) should kick a background self-warm.
 ///
 /// Refresh when the snapshot is STALE, or when its window doesn't COVER the
-/// requested `range` — EXCEPT skip the coverage-miss case for a calendar
-/// refreshed within `COVERAGE_REFRESH_COOLDOWN_SECS`. On a COLD cache every
-/// read is a coverage miss, and a refresh's `cache_updated` makes the host
-/// re-read all calendars; without the cooldown the still-cold calendars
-/// re-spawn on every re-read — a sub-second feedback loop (the coverage branch
-/// is intentionally NOT TTL-gated, so `SWR_TTL_SECS` never bounds it; a warm
-/// cache simply has no uncovered calendars to fuel it, which is why the loop
-/// only appears on a freshly-wiped cache). A just-refreshed calendar's window
-/// was just written, so an immediate re-fetch can't change coverage; skip it
-/// briefly. `stale` still refreshes on its own cadence, and a genuine range
-/// navigation refreshes once the cooldown lapses.
+/// requested `range`. What keeps the second from going round in circles is
+/// [`RefreshCoordinator::read_lately`]: on a COLD cache every read is a
+/// coverage miss, and a refresh's `cache_updated` makes the host re-read all
+/// calendars. It looks at the range and not at how fresh the calendar is: a
+/// month nobody has read is missing just after a refresh too.
 pub fn event_self_warm(state: &Option<SyncState>, range: DateRange) -> Option<ReadRefresh> {
-    if covers(state, range) {
-        return is_stale(state, SWR_TTL_SECS).then_some(ReadRefresh::Stale);
-    }
-    let recently_refreshed = state
-        .as_ref()
-        .and_then(|s| s.last_refreshed_at)
-        .is_some_and(|t| {
-            Utc::now().signed_duration_since(t)
-                < chrono::Duration::seconds(COVERAGE_REFRESH_COOLDOWN_SECS)
-        });
-    if !recently_refreshed {
+    if !covers(state, range) {
         return Some(ReadRefresh::Uncovered(range));
     }
-    is_stale(state, SWR_TTL_SECS).then_some(ReadRefresh::Stale)
+    is_stale(state, SWR_TTL_SECS).then_some(ReadRefresh::Stale(range))
 }
 
 /// Why a read refreshes its container in the background.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadRefresh {
-    /// The snapshot is old. Paused while the provider is busy (decision
-    /// 271): the snapshot is there to show.
-    Stale,
+    /// The snapshot is old, for this range. Paused while the provider is
+    /// busy (decision 271): the snapshot is there to show.
+    Stale(DateRange),
     /// The snapshot does not reach this range — a week or month never
     /// loaded, or a container with no snapshot at all (its whole range).
     /// Asked once even while the provider is busy without naming a wait
@@ -102,9 +82,15 @@ impl ReadRefresh {
     /// for what it cannot show yet you wait.
     async fn ask<T>(self, read: impl Future<Output = T>) -> T {
         match self {
-            Self::Stale => for_a_view(read).await,
+            Self::Stale(_) => for_a_view(read).await,
             Self::Uncovered(_) => for_something_waited_for(read).await,
         }
+    }
+
+    /// What is asked for.
+    pub(crate) fn range(self) -> DateRange {
+        let (Self::Stale(range) | Self::Uncovered(range)) = self;
+        range
     }
 }
 
@@ -122,7 +108,7 @@ fn container_refresh(
         .ok()
         .flatten();
     if has_snapshot(&state) {
-        ReadRefresh::Stale
+        ReadRefresh::Stale(super::unbounded_window())
     } else {
         ReadRefresh::Uncovered(super::unbounded_window())
     }
@@ -148,8 +134,13 @@ pub fn spawn_item_refresh<F, Fut>(
 {
     let why = container_refresh(&cache, &account, scope, &container);
     spawn_read_refresh(
-        rt, observer, cache, coord, scope, account, container, why, refresh,
+        rt, observer, cache, coord, scope, account, container, why, None, refresh,
     );
+}
+
+/// What the [`RefreshCoordinator`] knows a container by.
+pub(crate) fn read_key(scope: SyncScope, account: &str, container: &str) -> String {
+    format!("{}:{account}:{container}", scope.as_str())
 }
 
 /// Spawn a deduplicated, fire-and-forget background refresh whose body writes the
@@ -159,7 +150,9 @@ pub fn spawn_item_refresh<F, Fut>(
 /// recorded through `mark_failure` with `Attempt::Read` — a busy answer does not
 /// count and pauses the container — and the stale snapshot is left in place.
 /// Deduplicated through the [`RefreshCoordinator`], so concurrent reads of the
-/// same container don't stack refreshes.
+/// same container don't stack refreshes; a range the running one does not read
+/// is asked for `again` after it.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_read_refresh<F, Fut>(
     rt: &tokio::runtime::Handle,
     observer: Arc<dyn CacheObserver>,
@@ -169,6 +162,7 @@ pub fn spawn_read_refresh<F, Fut>(
     account: String,
     container: String,
     why: ReadRefresh,
+    again: Option<Again>,
     refresh: F,
 ) where
     F: FnOnce() -> Fut + Send + 'static,
@@ -188,21 +182,40 @@ pub fn spawn_read_refresh<F, Fut>(
         return;
     }
     let paused = match why {
-        ReadRefresh::Stale => cache.busy_paused(&account, scope, &container),
+        ReadRefresh::Stale(_) => cache.busy_paused(&account, scope, &container),
         ReadRefresh::Uncovered(range) => !cache.ask_uncovered(&account, scope, &container, range),
     };
     if paused {
         return;
     }
-    let key = format!("{}:{}:{}", scope.as_str(), account, container);
+    let key = read_key(scope, &account, &container);
     // Claim against the CURRENT generation: a refresh already running for an
     // older one was started before the change and cannot answer for it.
     let generation = cache.refresh_generation(&account, scope, &container);
-    if !coord.try_claim(&key, generation) {
-        return; // an equally fresh refresh for this container is already in flight
+    let range = why.range();
+    if let (ReadRefresh::Uncovered(_), Some(left)) =
+        (why, coord.read_lately(&key, generation, range))
+    {
+        // It does not fit beside what was read since. Who still looks at it gets it a
+        // little later. Nobody says whether anybody does: what was read since is pushed out
+        // then, and comes back the same way.
+        if let Some(again) = again {
+            rt.spawn(async move {
+                tokio::time::sleep(left).await;
+                again(range);
+            });
+        }
+        return;
     }
+    let Some(claim) = coord.claim(&key, generation, range, again) else {
+        return; // an equally fresh refresh for this container is already in flight
+    };
     rt.spawn(async move {
-        match why.ask(refresh()).await {
+        let read = why.ask(refresh()).await;
+        if read.is_ok() {
+            claim.done();
+        }
+        match read {
             Ok(true) => {
                 tell_refreshed(&*observer, &cache, scope, &account, &container);
                 // A contacts change can also change the CALENDAR LISTING:
@@ -247,7 +260,7 @@ pub fn spawn_read_refresh<F, Fut>(
                 }
             }
         }
-        coord.release(&key);
+        drop(claim);
     });
 }
 
@@ -447,12 +460,9 @@ pub async fn refresh_events(
             // wide window explicitly, which keeps the whole swath fresh
             // (and reconciles out-of-range deletions) on its own cadence.
             let events = ext.get_events(calendar, range).await?;
-            if cache.refresh_generation(account, SyncScope::Events, calendar) != gen {
-                return Ok(false);
-            }
             Ok(cache
-                .replace_calendar_events_in_range(account, calendar, range, &events)
-                .unwrap_or(true))
+                .replace_calendar_events_in_range(account, calendar, range, &events, gen)
+                .map_or(true, |written| written.unwrap_or(false)))
         }
         Err(err) => Err(err),
     }
@@ -769,7 +779,9 @@ mod tests {
         let missing = ReadRefresh::Uncovered(unbounded_window());
         let missing = missing.ask(traffic.turn(Rank::Look)).await;
         assert_eq!(missing.began_ms, 0);
-        let shown = ReadRefresh::Stale.ask(traffic.turn(Rank::Look)).await;
+        let shown = ReadRefresh::Stale(range())
+            .ask(traffic.turn(Rank::Look))
+            .await;
         assert_eq!(shown.began_ms, 1_000);
     }
 
@@ -908,6 +920,7 @@ mod tests {
             "acc-1".to_string(),
             "cal-1".to_string(),
             why,
+            None,
             move || {
                 counter.fetch_add(1, Ordering::SeqCst);
                 during(&inner);
@@ -932,11 +945,11 @@ mod tests {
         assert_eq!(fetches_with(busy()).await, 0);
         let cache = store_with_account();
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, None, |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), None, |_| {}).await,
             0
         );
         assert_eq!(
@@ -978,7 +991,7 @@ mod tests {
                 &named_wait(),
             )
             .unwrap();
-        for why in [ReadRefresh::Stale, ReadRefresh::Uncovered(range())] {
+        for why in [ReadRefresh::Stale(range()), ReadRefresh::Uncovered(range())] {
             assert_eq!(read_fetches(&cache, why, None, |_| {}).await, 0, "{why:?}");
         }
         // The wait ran out ten minutes ago.
@@ -1003,7 +1016,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            read_fetches(&passed, ReadRefresh::Stale, None, |_| {}).await,
+            read_fetches(&passed, ReadRefresh::Stale(range()), None, |_| {}).await,
             1,
             "the busy pause gives way to the gate"
         );
@@ -1082,7 +1095,7 @@ mod tests {
         .unwrap();
         let before = Arc::new(CacheStore::new(db.clone()));
         assert_eq!(
-            read_fetches(&before, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&before, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         // The process ends; the stored busy row stays.
@@ -1118,7 +1131,7 @@ mod tests {
             );
         }
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         let uncovered = ReadRefresh::Uncovered(week);
@@ -1146,7 +1159,7 @@ mod tests {
         // Busy again at the new generation: what was asked before is asked
         // once more.
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         assert_eq!(
@@ -1179,18 +1192,18 @@ mod tests {
     async fn an_own_write_lets_one_read_through() {
         let cache = store_with_account();
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         cache
             .invalidate("acc-1", SyncScope::Events, "cal-1")
             .unwrap();
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |_| {}).await,
             1
         );
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, None, |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), None, |_| {}).await,
             0
         );
     }
@@ -1201,7 +1214,7 @@ mod tests {
     #[tokio::test]
     async fn a_write_during_a_busy_fetch_is_not_paused_again() {
         let cache = store_with_account();
-        let fetched = read_fetches(&cache, ReadRefresh::Stale, Some(busy()), |store| {
+        let fetched = read_fetches(&cache, ReadRefresh::Stale(range()), Some(busy()), |store| {
             store
                 .invalidate("acc-1", SyncScope::Events, "cal-1")
                 .unwrap();
@@ -1209,7 +1222,7 @@ mod tests {
         .await;
         assert_eq!(fetched, 1);
         assert_eq!(
-            read_fetches(&cache, ReadRefresh::Stale, None, |_| {}).await,
+            read_fetches(&cache, ReadRefresh::Stale(range()), None, |_| {}).await,
             1
         );
     }
@@ -1361,29 +1374,24 @@ mod tests {
     }
 
     #[test]
-    fn fresh_uncovered_within_cooldown_does_not_warm() {
-        // Refreshed 1s ago (inside the cooldown), window +10..+20 days misses the
-        // view — this is the cold-cache loop case the cooldown suppresses.
-        assert_eq!(event_self_warm(&state(1, Some((10, 20))), range()), None);
-    }
-
-    #[test]
-    fn fresh_uncovered_past_cooldown_warms() {
-        // Refreshed 10s ago (past the 5s cooldown, still < 60s TTL), uncovered →
-        // a genuine navigation to an out-of-window range refreshes.
-        let range = range();
-        assert_eq!(
-            event_self_warm(&state(10, Some((10, 20))), range),
-            Some(ReadRefresh::Uncovered(range))
-        );
+    fn a_range_not_read_warms_however_fresh_the_snapshot_is() {
+        for age in [0, 1, 10, 120] {
+            let range = range();
+            assert_eq!(
+                event_self_warm(&state(age, Some((10, 20))), range),
+                Some(ReadRefresh::Uncovered(range)),
+                "{age}"
+            );
+        }
     }
 
     #[test]
     fn stale_warms_even_if_covered() {
         // Refreshed 120s ago (> 60s TTL) → stale regardless of coverage.
+        let range = range();
         assert_eq!(
-            event_self_warm(&state(120, Some((-1, 2))), range()),
-            Some(ReadRefresh::Stale)
+            event_self_warm(&state(120, Some((-1, 2))), range),
+            Some(ReadRefresh::Stale(range))
         );
     }
 }

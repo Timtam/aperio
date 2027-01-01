@@ -1266,13 +1266,13 @@ impl CacheRefresher {
             } => {
                 let key = format!("events:{account}:{cal_id}");
                 // Generation-aware: a refresh started before the container
-                // changed cannot answer for the change (see `try_claim`).
+                // changed cannot answer for the change (see `RefreshCoordinator::claim`).
                 let generation =
                     self.cache
                         .refresh_generation(&account, SyncScope::Events, &cal_id);
-                if !self.coord.try_claim(&key, generation) {
+                let Some(_claim) = self.coord.claim(&key, generation, window, None) else {
                     return;
-                }
+                };
                 match swr::refresh_events(&self.cache, adapter.as_ref(), &account, &cal_id, window)
                     .await
                 {
@@ -1288,7 +1288,6 @@ impl CacheRefresher {
                         self.failed(&account, SyncScope::Events, &cal_id, &err, generation);
                     }
                 }
-                self.coord.release(&key);
             }
             RefreshTarget::Tasks {
                 account,
@@ -1297,13 +1296,13 @@ impl CacheRefresher {
             } => {
                 let key = format!("tasks:{account}:{list_id}");
                 // Generation-aware: a refresh started before the container
-                // changed cannot answer for the change (see `try_claim`).
+                // changed cannot answer for the change (see `RefreshCoordinator::claim`).
                 let generation =
                     self.cache
                         .refresh_generation(&account, SyncScope::Tasks, &list_id);
-                if !self.coord.try_claim(&key, generation) {
+                let Some(_claim) = self.coord.claim(&key, generation, window, None) else {
                     return;
-                }
+                };
                 match swr::refresh_tasks(&self.cache, adapter.as_ref(), &account, &list_id).await {
                     Ok(changed) => {
                         self.pass_succeeded.store(true, Ordering::Relaxed);
@@ -1315,7 +1314,6 @@ impl CacheRefresher {
                         self.failed(&account, SyncScope::Tasks, &list_id, &err, generation);
                     }
                 }
-                self.coord.release(&key);
             }
             RefreshTarget::Sections {
                 account,
@@ -1324,13 +1322,13 @@ impl CacheRefresher {
             } => {
                 let key = format!("sections:{account}:{list_id}");
                 // Generation-aware: a refresh started before the container
-                // changed cannot answer for the change (see `try_claim`).
+                // changed cannot answer for the change (see `RefreshCoordinator::claim`).
                 let generation =
                     self.cache
                         .refresh_generation(&account, SyncScope::Sections, &list_id);
-                if !self.coord.try_claim(&key, generation) {
+                let Some(_claim) = self.coord.claim(&key, generation, window, None) else {
                     return;
-                }
+                };
                 match swr::refresh_sections(&self.cache, adapter.as_ref(), &account, &list_id).await
                 {
                     Ok(changed) => {
@@ -1343,7 +1341,6 @@ impl CacheRefresher {
                         self.failed(&account, SyncScope::Sections, &list_id, &err, generation);
                     }
                 }
-                self.coord.release(&key);
             }
             RefreshTarget::Contacts {
                 account,
@@ -1352,13 +1349,13 @@ impl CacheRefresher {
             } => {
                 let key = format!("contacts:{account}:{list_id}");
                 // Generation-aware: a refresh started before the container
-                // changed cannot answer for the change (see `try_claim`).
+                // changed cannot answer for the change (see `RefreshCoordinator::claim`).
                 let generation =
                     self.cache
                         .refresh_generation(&account, SyncScope::Contacts, &list_id);
-                if !self.coord.try_claim(&key, generation) {
+                let Some(_claim) = self.coord.claim(&key, generation, window, None) else {
                     return;
-                }
+                };
                 match swr::refresh_contacts(&self.cache, adapter.as_ref(), &account, &list_id).await
                 {
                     Ok(changed) => {
@@ -1383,7 +1380,6 @@ impl CacheRefresher {
                         self.failed(&account, SyncScope::Contacts, &list_id, &err, generation);
                     }
                 }
-                self.coord.release(&key);
             }
         }
     }
@@ -1583,6 +1579,8 @@ mod tests {
         listings: AtomicU32,
         /// Which of them waits for `release`, counted from none.
         hangs: AtomicU32,
+        /// A reading of events waits for it too.
+        holds_events: AtomicBool,
         entered: Notify,
         release: Notify,
     }
@@ -1598,6 +1596,10 @@ mod tests {
             Ok(Vec::new())
         }
         async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+            if self.holds_events.load(Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
             Ok(Vec::new())
         }
         async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
@@ -1856,14 +1858,51 @@ mod tests {
         };
         tokio::time::sleep(StdDuration::from_millis(50)).await;
         let key = "events:acc-1:cal";
-        assert!(refresher.coord.try_claim(key, 0), "a view reads it");
-        refresher.coord.release(key);
+        let view = refresher
+            .coord
+            .claim(key, 0, crate::cache::unbounded_window(), None);
+        assert!(view.is_some(), "a view reads it");
+        drop(view);
         drop(lane);
         read.await.unwrap();
         let loaded = refresher
             .cache
             .ever_loaded("acc-1", SyncScope::Events, "cal");
         assert!(loaded.unwrap());
+    }
+
+    /// A month a view opens while a pass reads the calendar is asked for after it.
+    #[tokio::test]
+    async fn a_month_outside_the_pass_is_asked_for_after_it() {
+        let (refresher, gated, _) = refresher();
+        gated.holds_events.store(true, Ordering::SeqCst);
+        let read = {
+            let refresher = Arc::clone(&refresher);
+            let target = RefreshTarget::Events {
+                account: "acc-1".into(),
+                adapter: gated.clone(),
+                cal_id: "cal".into(),
+            };
+            let now = Utc::now();
+            let window = DateRange::new(now, now + chrono::Duration::days(30));
+            tokio::spawn(async move { refresher.refresh_one(target, window).await })
+        };
+        gated.entered.notified().await;
+        let asked = Arc::new(AtomicU32::new(0));
+        let again = Arc::clone(&asked);
+        let claim = refresher.coord.claim(
+            "events:acc-1:cal",
+            0,
+            crate::cache::unbounded_window(),
+            Some(Box::new(move |_| {
+                again.fetch_add(1, Ordering::SeqCst);
+            })),
+        );
+        assert!(claim.is_none(), "the pass reads it");
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        gated.release.notify_one();
+        read.await.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 
     /// In the running loop, the re-timed wait runs no pass of its own: only
@@ -1914,6 +1953,7 @@ mod tests {
         let gated = Arc::new(Gated {
             listings: AtomicU32::new(0),
             hangs: AtomicU32::new(0),
+            holds_events: AtomicBool::new(false),
             entered: Notify::new(),
             release: Notify::new(),
         });

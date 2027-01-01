@@ -1278,16 +1278,21 @@ Vorschläge sind nicht aufgenommen.
       Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
       nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
       Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
-- [ ] **Ein Monat bleibt leer, wenn er sich mit einer Aktualisierung kreuzt.**
-      Liest eine Aktualisierung gerade einen Kalender und öffnest du
-      währenddessen einen Zeitraum, den Aperio noch nie geladen hat, fragt
-      die Ansicht ihn nicht an (`RefreshCoordinator::try_claim`). Bringt die
-      Aktualisierung für ihren eigenen Zeitraum nichts Neues, bleibt der
-      Monat ohne Termine, bis du ihn verlässt und zurückkommst, und nichts
-      sagt es. Nur bei Google mit Kalendern und Aufgaben, denn CalDAV und
-      Exchange laden den ganzen Kalender. Besser: einen abgewiesenen
-      Zeitraum merken und nach der Aktualisierung nachholen. Aus der
-      Prüfrunde von Stufe 4-4 (2026-12-23).
+- [ ] **Ein Monat, den Aperio noch nicht gelesen hat, sieht aus wie ein
+      leerer.** Bis der Anbieter antwortet, und solange er nicht zu erreichen
+      ist, steht dort „Keine Termine“. Besser ein eigener Satz („noch nicht
+      geladen“) auf allen Oberflächen. Dass ein Monat leer blieb, der sich mit
+      einer Aktualisierung kreuzte, ist seit 2027-01-01 behoben: Er wird
+      danach gelesen.
+- [ ] **Abonnierte Kalender und die des Handys: Eine Aktualisierung, die ein
+      Lesen der Ansicht trifft, lässt den Kalender bis zur nächsten aus**
+      (gelesen 2027-01-01, `CacheRefresher::refresh_one` in
+      crates/host-core/src/cache/refresh.rs), auch wenn du sie selbst
+      ausgelöst hast. Gelesen ist dann nur der Zeitraum der Ansicht.
+- [ ] **Messen: Gibt das iPhone auf eine Frage nach mehr als vier Jahren nur
+      die ersten vier?** Apples Beschreibung sagt es wohl (nicht nachgelesen); Aperio
+      merkte sich dann mehr als gelesen, als es ist
+      (`IosDeviceEventStore.swift`). Die Ansichten fragen höchstens ein Jahr.
 - [ ] **Ein Lesen sagt seinen Grund nur mit den Worten des Anbieters.**
       `read_failed` und `read_failed_in` (`cal_core::failure_words`) füllen
       den Rahmen eines Lesens mit dem Text, wie er kam („Die Verfügbarkeit

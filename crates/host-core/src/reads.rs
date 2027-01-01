@@ -50,9 +50,10 @@ use crate::builtin_adapters::{
     task_capabilities_for_account,
 };
 use crate::cache::{
-    covers, event_self_warm, is_stale, own_address, own_person, refresh_contacts, refresh_events,
-    refresh_sections, refresh_tasks, same_contact, spawn_item_refresh, spawn_read_refresh,
-    tell_refreshed, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    covers, event_self_warm, is_stale, own_address, own_person, read_key, refresh_contacts,
+    refresh_events, refresh_sections, refresh_tasks, same_contact, spawn_item_refresh,
+    spawn_read_refresh, tell_refreshed, CacheObserver, CacheStore, Lookup, ReadRefresh,
+    RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::contact_sync::PREF_LAST_SYNCED_AT;
 use crate::db::{DbError, DbHandle, DbResult};
@@ -83,6 +84,58 @@ pub struct ReadHost<'a> {
     /// Where the refreshes run, and who hears of them.
     pub runtime: tokio::runtime::Handle,
     pub observer: Arc<dyn CacheObserver>,
+}
+
+/// The read of one external calendar behind what a view shows of it.
+#[derive(Clone)]
+struct EventRead {
+    runtime: tokio::runtime::Handle,
+    observer: Arc<dyn CacheObserver>,
+    registry: Arc<AdapterRegistry>,
+    cache: Arc<CacheStore>,
+    coord: Arc<RefreshCoordinator>,
+    account: String,
+    calendar: String,
+}
+
+impl EventRead {
+    /// Read `range` in the background where the snapshot is old or does not reach it, and
+    /// say why. Without the second, days would stay empty when the view moves (issue #1).
+    /// Where another range is being read at the moment, this one is asked for after it, by
+    /// what holds then.
+    fn ask(&self, range: DateRange) -> Option<ReadRefresh> {
+        let (account, calendar) = (self.account.clone(), self.calendar.clone());
+        let state = self
+            .cache
+            .get_sync_state(&account, SyncScope::Events, &calendar);
+        let mut why = event_self_warm(&state.ok().flatten(), range)?;
+        let adapter = self.registry.calendar_adapter(&account)?;
+        // Read range by range, the snapshot keeps what it has.
+        if let (ReadRefresh::Uncovered(range), true) = (&mut why, adapter.offers_changes()) {
+            let key = read_key(SyncScope::Events, &account, &calendar);
+            *range = self.coord.with_lately(&key, *range);
+        }
+        let range = why.range();
+        let (read, later) = (self.clone(), self.clone());
+        spawn_read_refresh(
+            &self.runtime,
+            Arc::clone(&self.observer),
+            Arc::clone(&self.cache),
+            Arc::clone(&self.coord),
+            SyncScope::Events,
+            account,
+            calendar,
+            why,
+            Some(Box::new(move |range| {
+                later.ask(range);
+            })),
+            move || async move {
+                let (account, calendar) = (&read.account, &read.calendar);
+                refresh_events(&read.cache, adapter.as_ref(), account, calendar, range).await
+            },
+        );
+        Some(why)
+    }
 }
 
 /// One external account's containers, as [`ReadHost::external_containers`]
@@ -319,35 +372,27 @@ impl ReadHost<'_> {
             .cache
             .shown_over_events(&account, calendar, range, events);
         self.colour(&overrides, &mut events);
-        // A range the window never reached is asked for too, not only an old
-        // snapshot: without that, days would stay empty when the view moves
-        // (issue #1). `event_self_warm` keeps that from going round in circles.
-        let refresh = event_self_warm(&state, range);
+        let read = EventRead {
+            runtime: self.runtime.clone(),
+            observer: Arc::clone(&self.observer),
+            registry: Arc::clone(self.registry),
+            cache: Arc::clone(self.cache),
+            coord: Arc::clone(self.coord),
+            account,
+            calendar: calendar.to_owned(),
+        };
+        let refresh = read.ask(range);
         // At info: a report of missing events is read from this line.
         tracing::info!(
             target: "aperio::cache",
             calendar_id = %calendar,
-            account_id = %account,
+            account_id = %read.account,
             start = %range.start,
             end = %range.end,
             count = events.len(),
             ?refresh,
             "events served from the cache",
         );
-        if let (Some(why), Some(adapter)) = (refresh, adapter) {
-            let (cache, acc, cal) = (Arc::clone(self.cache), account.clone(), calendar.to_owned());
-            spawn_read_refresh(
-                &self.runtime,
-                Arc::clone(&self.observer),
-                Arc::clone(self.cache),
-                Arc::clone(self.coord),
-                SyncScope::Events,
-                account,
-                calendar.to_owned(),
-                why,
-                move || async move { refresh_events(&cache, adapter.as_ref(), &acc, &cal, range).await },
-            );
-        }
         Ok(events)
     }
 
