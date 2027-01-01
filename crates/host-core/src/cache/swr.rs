@@ -476,17 +476,24 @@ pub async fn refresh_events(
 /// narrower fetch would shrink whatever wider window the warm pass had
 /// built (visible as day counts collapsing until the next wide pass).
 ///
-/// Endpoints are truncated to WHOLE SECONDS: the range crosses the mobile
+/// Endpoints are WHOLE SECONDS: the range crosses the mobile
 /// FFI as RFC-3339 strings, and the iOS EventKit bridge's ISO-8601 parser
 /// rejects fractional seconds — a `Utc::now()`-precision endpoint made
-/// every device-calendar refresh throw "invalid event range".
+/// every device-calendar refresh throw "invalid event range". A view ends at
+/// 23:59:59.999: cut off, what was read would never cover it.
 fn full_resync_range(view: DateRange, now: DateTime<Utc>) -> DateRange {
     let now = now.with_nanosecond(0).unwrap_or(now);
     let wide_start = now - Duration::days(super::refresh::WINDOW_PAST_DAYS);
     let wide_end = now + Duration::days(super::refresh::WINDOW_FUTURE_DAYS);
+    let end = view.end.max(wide_end);
+    let whole = truncate_subsec(end);
     DateRange::new(
         truncate_subsec(view.start.min(wide_start)),
-        truncate_subsec(view.end.max(wide_end)),
+        if whole < end {
+            whole + Duration::seconds(1)
+        } else {
+            whole
+        },
     )
 }
 
@@ -1334,7 +1341,7 @@ mod tests {
     }
 
     #[test]
-    fn full_resync_range_truncates_subseconds() {
+    fn full_resync_range_has_whole_seconds() {
         // The endpoints cross the mobile FFI as RFC-3339 strings and the iOS
         // bridge's ISO-8601 parser rejects fractional seconds — a raw
         // Utc::now() endpoint broke every device-calendar refresh.
@@ -1345,6 +1352,9 @@ mod tests {
         assert_eq!(wide.end.timestamp_subsec_nanos(), 0);
         assert_eq!(wide.start, at(2026, 6, 15) - Duration::days(92));
         assert_eq!(wide.end, at(2026, 6, 15) + Duration::days(366));
+        let to_the_end = at(2030, 2, 1) - Duration::milliseconds(1);
+        let wide = full_resync_range(DateRange::new(at(2030, 1, 1), to_the_end), now);
+        assert_eq!(wide.end, at(2030, 2, 1));
     }
 
     #[test]

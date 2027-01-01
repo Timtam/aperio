@@ -1,7 +1,7 @@
 //! What becomes of a month a view asks for while its calendar is being read, or has just
 //! been.
 
-use chrono::Datelike;
+use chrono::{Datelike, Duration};
 use tokio::sync::Semaphore;
 
 use super::*;
@@ -223,7 +223,10 @@ async fn a_month_opened_just_after_a_refresh_is_read() {
 #[tokio::test]
 async fn what_waited_leaves_there_what_was_read_before_it() {
     let this_year = Utc::now().year();
-    let (ahead, back) = (month(this_year + 1, 12), month(this_year - 1, 1));
+    // A view asks up to the last moment of its range.
+    let asked = |at: DateRange| DateRange::new(at.start, at.end - Duration::milliseconds(1));
+    let ahead = asked(month(this_year + 1, 12));
+    let back = asked(month(this_year - 1, 1));
     let paging = Paging::new(Paced::new(Some(false)));
     for at in [ahead, back, ahead] {
         assert!(paging.opens(at).await.is_empty());
