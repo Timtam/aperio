@@ -1156,7 +1156,7 @@ impl TasksFeature for DeviceAdapter {
             return Err(Error::NotFound("the reminder is not in its list".into()));
         };
         // Taken for a change of the user's, an older row would take back what was done since, a
-        // repeat for one. The host lays the change over what stands there then.
+        // repeat for one. The host reads the list again then, and lays the change over it.
         if task.etag.is_some() && task.etag != stands.etag {
             return Err(Error::Conflict("the reminder was changed since".into()));
         }

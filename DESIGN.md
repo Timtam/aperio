@@ -5154,7 +5154,11 @@ vergleicht mit der Regel, die Apple gerade hält, und schickt nur, was sich
 geändert hat: nichts, das neue Ende oder die ganze Regel. So bleibt eine Regel
 aus Apples App stehen, von der Aperio nur einen Teil liest („jeden zweiten
 Montag im Monat“). Was Apple nicht speichern kann, lehnt er vor dem Schreiben ab
-(`rule-not-storable`, ohne Datum `repeat-needs-day`).
+(`rule-not-storable`, ohne Datum `repeat-needs-day`). Hat Apples App die
+Erinnerung seit dem letzten Lesen geändert, lehnt er das Speichern als veraltet
+ab. Der Kern liest die Liste dann neu, legt die Änderung über den neuen Stand und
+speichert einmal noch: Auf ein Konto des Handys wartet nichts, und beim Abhaken im
+Widget ist niemand da, der es wiederholt.
 
 **`min_call_gap_ms`.** So viele Millisekunden liegen mindestens zwischen dem
 Beginn zweier Aufrufe für ein Konto, höchstens 5000; ohne das Feld keine. Der

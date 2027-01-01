@@ -704,6 +704,70 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
     }
 }
 
+/// The phone's own reminders: its app changes one at any time, and a save made from an older
+/// state of it is turned away.
+struct Phone {
+    stands: Mutex<Task>,
+}
+
+#[async_trait]
+impl TasksFeature for Phone {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(Vec::new())
+    }
+    async fn get_tasks(&self, _list_id: &str) -> cal_core::Result<Vec<Task>> {
+        Ok(vec![self.stands.lock().unwrap().clone()])
+    }
+    async fn create_task(&self, _list_id: &str, _new: NewTask) -> cal_core::Result<Task> {
+        unreachable!("nothing is made")
+    }
+    async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
+        let mut stands = self.stands.lock().unwrap();
+        if task.etag != stands.etag {
+            return Err(Error::Conflict("changed since".into()));
+        }
+        *stands = Task {
+            etag: Some("saved".into()),
+            ..task
+        };
+        Ok(stands.clone())
+    }
+    async fn delete_task(&self, _task: &cal_core::ItemRef) -> cal_core::Result<()> {
+        unreachable!("nothing is deleted")
+    }
+}
+
+/// A check-off of a reminder that was renamed in the phone's own app since Aperio read it
+/// arrives, and the new name stays: nobody may be there to do it again.
+#[tokio::test]
+async fn a_reminder_changed_in_the_phones_app_is_checked_off_all_the_same() {
+    let f = Fixture::new();
+    let old = Task {
+        etag: Some("old".into()),
+        ..task("t-1", "L1")
+    };
+    let phone = Arc::new(Phone {
+        stands: Mutex::new(Task {
+            title: "Renamed".into(),
+            etag: Some("new".into()),
+            ..old.clone()
+        }),
+    });
+    let device = crate::builtin_adapters::device_calendar_kind();
+    f.task_account(ACC, device, phone.clone(), &["L1"]);
+    let rows = std::slice::from_ref(&old);
+    f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
+
+    let saved = update_task(&f.host(), completed(old), None, true).await;
+    assert_eq!(saved.unwrap().status, TaskStatus::Completed);
+    let stands = phone.stands.lock().unwrap().clone();
+    assert_eq!(stands.status, TaskStatus::Completed);
+    assert_eq!(stands.title, "Renamed");
+    let shown = f.cache.read_tasks(ACC, "L1").unwrap();
+    assert_eq!(shown[0].title, "Renamed");
+    assert_eq!(shown[0].status, TaskStatus::Completed);
+}
+
 /// A list no live adapter serves — its account removed while the editor was
 /// open — is not found, for an edit and for a move to it, in words both
 /// shells hand on.
