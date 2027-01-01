@@ -628,7 +628,7 @@ scratchpad `coverage/review_r6.json`, `coverage/r6_plan.md`.
 - Von mir entschieden (Toni sagen): das Aussperren schon beim ersten
   Schreiben statt bei der ersten Verdichtung; ein vergessenes Gerät, das
   zurückkommt, und ein Gerät, das als erste 0.2.0-Tat neu beitritt, laden ihre
-  alten Dateien noch ganz hoch (TODO B3).
+  alten Dateien noch ganz hoch (TODO C5).
 
 ## Prüfrunde 7 (PR #130, 2026-10-31)
 
@@ -657,7 +657,7 @@ widerlegt), ein Kritiker. Einzelheiten: scratchpad `coverage/review_r7.json`.
   bisher, nur die Markierung bleibt; die Reste-Prüfung listet den
   Sync-Speicher, was bei den meisten Speichern einmal jede Datei holt; ein
   0.1.0-Verdichten, das beim Aussperren schon läuft, kann noch nach Namen
-  löschen (TODO B3).
+  löschen (TODO C5).
 
 ## Prüfrunde 8 (PR #130, 2026-10-31)
 
@@ -681,7 +681,7 @@ Kritiker. Einzelheiten: scratchpad `coverage/review_r8.json`.
   das Nachholen nicht liest.
 - Von mir entschieden (Toni sagen): Scheitert beim Ordnen eines Rests das
   Löschen und das Leeren, kann ein späterer Versuch seinen Rest ein zweites
-  Mal hochladen (doppelte Ereignisse, harmlos; TODO B3).
+  Mal hochladen (doppelte Ereignisse, harmlos; TODO C5).
 
 ## Prüfrunde 9 (PR #130, 2026-10-31)
 
@@ -707,7 +707,7 @@ widerlegt), ein Kritiker. Einzelheiten: scratchpad `coverage/review_r9.json`.
 - Von mir entschieden (Toni sagen): Was 0.1.0 nach seiner letzten Runde noch
   per Push hochschob (beim Beenden, auf dem Handy nach jeder Änderung), wiegt
   ein Beitritt oder eine Wiederaufnahme weiterhin über den Schnappschuss
-  (TODO B3).
+  (TODO C5).
 
 ## Prüfrunde 10 (PR #130, 2026-10-31)
 
@@ -728,9 +728,9 @@ widerlegt), ein Kritiker. Einzelheiten: scratchpad `coverage/review_r10.json`.
   bekannt läse.
 - Von mir entschieden (Toni sagen): Eine Änderung, die 0.1.0 in seiner
   letzten Runde nach deren Push schrieb, gilt bei einer Datei, die der
-  Sync-Speicher nicht mehr hat, als oben (TODO B3). Eine ausstehende Datei,
+  Sync-Speicher nicht mehr hat, als oben (TODO C5). Eine ausstehende Datei,
   die sich dauerhaft nicht lesen lässt, hält Beitritt und Wiederaufnahme auf,
-  bis sie lesbar ist oder entfernt wird (TODO B3).
+  bis sie lesbar ist oder entfernt wird (TODO C5).
 
 ## Prüfrunde 11 (PR #130, 2026-10-31)
 
@@ -747,7 +747,7 @@ widerlegt), ein Kritiker; alle Befunde klein. Einzelheiten: scratchpad
   braucht sie nicht mehr und tritt trotzdem bei.
 - Von mir entschieden (Toni sagen): Ist die eingefrorene Grenze beschädigt,
   gilt keine Runde des alten Builds als bekannt: Seine Reste gehen ganz hoch
-  (TODO B3).
+  (TODO C5).
 
 ## Prüfrunde 12 (PR #130, 2026-10-31)
 
@@ -805,4 +805,4 @@ Einzelheiten: scratchpad `coverage/review_r14.json`.
   bleibt, wie sie ist. „Fortfahren“ wartet bis zu zehn Minuten auf eine
   laufende Runde. Eine Datei, die ein früherer Build beschädigt hochlud (E2E
   an), lesen Geräte, die ihre Länge schon kennen, nicht neu; eine fertige
-  Datei ohne eine ganze Zeile bleibt in `pending/` (TODO B3).
+  Datei ohne eine ganze Zeile bleibt in `pending/` (TODO C5).
