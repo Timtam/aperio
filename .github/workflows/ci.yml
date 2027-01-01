@@ -165,19 +165,21 @@ jobs:
           cargo check -p host-core
 
       # The host with everything below it, for a tablet that runs Linux on ARM
-      # (the reMarkable, DESIGN-core-frontends.md). Neither the desktops nor the
-      # phones answer for that: the one's Linux build is x86, the others' ARM is
-      # not Linux. The C that comes along (SQLite, ring) needs its own compiler.
+      # (the reMarkable, DESIGN-core-frontends.md): of 64 bits, and of 32 on the
+      # reMarkable 1 and 2. Neither the desktops nor the phones answer for that:
+      # the one's Linux build is x86, the others' ARM is not Linux. The C that
+      # comes along (SQLite, ring) needs its own compiler.
       - uses: ./.github/actions/apt-packages
         if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
         with:
-          packages: gcc-aarch64-linux-gnu
+          packages: gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
 
       - name: The host compiles for Linux on ARM
         if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
         run: |
-          rustup target add aarch64-unknown-linux-gnu
-          cargo check -p aperio-host --target aarch64-unknown-linux-gnu
+          rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf
+          cargo check -p aperio-host \
+            --target aarch64-unknown-linux-gnu --target armv7-unknown-linux-gnueabihf
 
       # The frontends parse `shared/generated/`, which is produced from the
       # Rust types rather than mirrored by hand. A Rust field that never
