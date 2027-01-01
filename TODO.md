@@ -986,6 +986,16 @@ Vorschläge sind nicht aufgenommen.
       Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
       verschobenen nicht zu unterscheiden.
 
+- [ ] **Gerätekalender, Serien: Selbstprobe in der Testfassung des Handys**
+      (Toni, 2027-01-01; vor dem nächsten Handy-Bau): ein Knopf, der in einem
+      Kalender des Geräts eine Wegwerf-Serie anlegt, ändert, verschiebt und
+      löscht, danach aufräumt und einen Bericht zum Schicken zeigt. Die
+      Termine, die schon da sind, fasst er nicht an. Zu messen ist auf dem
+      iPhone, was aus geänderten Terminen wird, wenn die ganze Serie
+      umzieht, ob ein Speichern nach geändertem oder gelöschtem erstem Termin
+      die Serie teilt, und was `occurrenceDate` bei ganztägigen sagt; auf
+      Android, ob eine abgesagte Zeile mit den Werten der Serie wieder
+      erscheint.
 - [ ] **Gerätekalender, Serien: vier kleine Reste** (Prüfrunde 1 von „Serien im
       Gerätekalender“, 2027-01-01):
   - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
