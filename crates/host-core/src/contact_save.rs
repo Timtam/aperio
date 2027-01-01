@@ -462,11 +462,12 @@ pub async fn contact_losses(
     lost.extend(left_out(contact, &limits));
     if !lost.iter().any(|loss| loss.part == ContactPart::Members) {
         let (_, left) = host.members_there(target.as_ref(), contact.members.as_deref())?;
-        if !left.is_empty() {
-            lost.push(ContactLoss {
-                part: ContactPart::Members,
-                values: left.iter().map(GroupMember::called).collect(),
-            });
+        // Whom nobody knows is nobody's loss.
+        let named = left.iter().map(GroupMember::called);
+        let values: Vec<String> = named.filter(|name| !name.is_empty()).collect();
+        if !values.is_empty() {
+            let part = ContactPart::Members;
+            lost.push(ContactLoss { part, values });
         }
     }
     Ok(lost)

@@ -14,7 +14,7 @@ use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::{
     has_no_year, status_i18n_key, task_repeat_words, Contact, ContactAddress, ContactValue, Event,
-    Reminder, Task, TaskEffort, TaskPriority,
+    GroupMember, Reminder, Task, TaskEffort, TaskPriority,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 
@@ -283,12 +283,9 @@ impl Told for Contact {
                             .into(),
                     );
                 }
-                let names = members.iter().map(|member| {
-                    let name = member.name.as_deref().map(str::trim);
-                    let name = name.filter(|name| !name.is_empty());
-                    Slot::from(name.unwrap_or(&member.email))
-                });
-                listed(names.collect())
+                let names = members.iter().map(GroupMember::called);
+                let names = names.filter(|name| !name.is_empty());
+                listed(names.map(Slot::from).collect())
             }
         })
     }
