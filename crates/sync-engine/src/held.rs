@@ -27,6 +27,10 @@ pub(crate) struct HeldRow {
     pub at: Option<DateTime<Utc>>,
 }
 
+/// The file what a device holds is written down in, among its pending logs. It is there from
+/// the moment the device takes in a dataset until it has it.
+pub const HELD_FILE: &str = "held.json";
+
 /// The rows of a device, each before what is in it or names it, and what it deleted last.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Held(pub(crate) Vec<HeldRow>);
@@ -54,27 +58,6 @@ impl Held {
         }));
         in_order(&mut rows);
         Ok(Self(rows))
-    }
-
-    /// These rows and those of `earlier`; of a row in both the one that changed later.
-    pub fn with(self, earlier: Held) -> Held {
-        let Held(mut rows) = self;
-        let keys = rows.iter().enumerate();
-        let keys = keys.filter_map(|(at, row)| Some((row.change.row_key()?, at)));
-        let keys: HashMap<RowKey, usize> = keys.collect();
-        for row in earlier.0 {
-            // One without a key is only ever added to, so it is there.
-            let Some(key) = row.change.row_key() else {
-                continue;
-            };
-            match keys.get(&key) {
-                Some(&stands) if row.at > rows[stands].at => rows[stands] = row,
-                Some(_) => {}
-                None => rows.push(row),
-            }
-        }
-        in_order(&mut rows);
-        Held(rows)
     }
 
     /// The rows something is held of, those deleted among them.
@@ -135,7 +118,7 @@ fn emptied(key: &RowKey, at: DateTime<Utc>) -> Option<SyncEvent> {
 }
 
 /// The changes that leave nothing of what `snapshot` says is empty, or deleted though this
-/// device `held` it. An account stays: what belongs to it here would not come back with it.
+/// device `held` it and other rows go with it. Whatever else is deleted is weighed for itself.
 pub(crate) fn gone_in(snapshot: &Snapshot, held: &Held) -> SyncResult<Vec<SyncEvent>> {
     let body = read_body(&snapshot.body)?;
     let rows = rows_of(&body)?;
@@ -146,11 +129,16 @@ pub(crate) fn gone_in(snapshot: &Snapshot, held: &Held) -> SyncResult<Vec<SyncEv
     let gone = clocks_of(&body).filter(|(key, _)| !there.contains(key));
     Ok(gone
         .filter_map(|(key, clock)| match clock.deleted {
-            true if key.kind == "account" || !held.contains(&key) => None,
+            true if !takes_along(key.kind) || !held.contains(&key) => None,
             true => key.deletion(),
             false => emptied(&key, clock.changed),
         })
         .collect())
+}
+
+/// Whether other rows go with one of `kind`.
+fn takes_along(kind: &str) -> bool {
+    matches!(kind, "calendar" | "task_list" | "task" | "event")
 }
 
 fn clocks_of(body: &AperioSnapshotBody) -> impl Iterator<Item = (RowKey, &SnapshotRowClock)> {
@@ -340,7 +328,7 @@ mod tests {
     }
 
     /// Whatever the order they come in: what a row is in stands before it, and what was deleted
-    /// last. Of two times the later one counts.
+    /// last.
     #[test]
     fn rows_stand_after_what_they_are_in() {
         let list = |id: &str, parent: Option<&str>| {
@@ -352,24 +340,19 @@ mod tests {
             SyncEvent::TaskCreated(fields(id, task))
         };
         let gone = |id: &str| SyncEvent::TaskDeleted(IdPayload { id: id.into() });
-        let now = Held(vec![
+        let mut held = Held(vec![
             row(4, gone("gone")),
-            row(1, task("below", Some("above"))),
-            row(1, task("same", None)),
-        ]);
-        let earlier = Held(vec![
-            row(3, task("gone", None)),
             row(3, task("below", Some("above"))),
-            row(0, gone("same")),
+            row(1, task("same", None)),
             row(2, task("above", None)),
             row(2, list("list", Some("over"))),
             row(2, list("over", None)),
         ]);
-        let held = ids(&now.with(earlier));
+        in_order(&mut held.0);
         let order = ["over", "list", "same", "above", "below", "gone"];
         let times = [2, 2, 1, 2, 3, 4];
         let expected: Vec<_> = order.map(String::from).into_iter().zip(times).collect();
-        assert_eq!(held, expected);
+        assert_eq!(ids(&held), expected);
 
         // Rows that stand in each other come to an end.
         let ring = [list("a", Some("b")), list("b", Some("a"))];

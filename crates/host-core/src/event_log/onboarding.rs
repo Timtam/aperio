@@ -43,7 +43,7 @@ use crate::event_log::{
 };
 use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
-use sync_engine::{Held, SYNC_UNREADABLE_LOGS_PREF_KEY};
+use sync_engine::{Held, HELD_FILE, SYNC_UNREADABLE_LOGS_PREF_KEY};
 
 /// `user_prefs` key holding the user-chosen device name. Surfaces in
 /// other devices' "known devices" lists via `meta.json`. Optional —
@@ -417,7 +417,7 @@ impl OnboardingService {
         // as applied (DESIGN-sync-snapshot-coverage.md).
         let mut starting_cursor: DateTime<Utc> = DateTime::<Utc>::MIN_UTC;
         let mut snapshot_applied = false;
-        let mut holds = None;
+        let holds;
         // A dataset this device was never part of had nothing of what an older
         // build left pending: nothing of it counts as pushed there, and it is
         // settled against this dataset anew (review round 9 of #130). A
@@ -432,7 +432,7 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
-        let held = self.hold(self.snapshot_builder.held()?).await?;
+        let held = self.hold().await?;
         let secrets = self.applier.held_secrets()?;
         let mut known = match &snapshot {
             Some(snapshot) => sync_engine::rows_named(snapshot)?,
@@ -471,6 +471,9 @@ impl OnboardingService {
             }
             None => {
                 debug!("no remote snapshot present; applying every log");
+                // Nothing says that what was applied here before still stands:
+                // another dataset may have gone over it.
+                holds = Some(SnapshotHolds::Named(HashSet::new()));
             }
         }
 
@@ -893,15 +896,18 @@ impl OnboardingService {
 
     /// Where what this device held is while it takes in a dataset.
     fn held_path(&self) -> PathBuf {
-        self.pending_dir.join("held.json")
+        self.pending_dir.join(HELD_FILE)
     }
 
     /// Writes down what this device holds until it took in a dataset, whose rows go over these.
-    /// Where an app ended in between, what it held counts too.
-    async fn hold(&self, mut held: Held) -> SyncResult<Held> {
+    /// Where a join broke off, that is what it held before: what stands here since is of the
+    /// other dataset, which is not for this one to hear, or a change of its own, which is
+    /// pending.
+    async fn hold(&self) -> SyncResult<Held> {
         if let Some(left) = self.held_before().await {
-            held = held.with(left);
+            return Ok(left);
         }
+        let held = self.snapshot_builder.held()?;
         let bytes = serde_json::to_vec(&held)?;
         self.write_whole(&self.held_path(), &bytes).await?;
         Ok(held)
@@ -1592,7 +1598,8 @@ fn lock_out_older_builds(meta: &mut MetaJson, app_version: &str) {
 /// What a snapshot the same pass applied holds (review round 6 of #130): the
 /// events it names, or, naming none, every change up to its time. The rows
 /// hold its values now, so an own or earlier applied change it does not hold
-/// is weighed against them, never held.
+/// is weighed against them, never held. A join without a snapshot names none:
+/// every change is weighed.
 enum SnapshotHolds {
     Named(HashSet<String>),
     Until(DateTime<Utc>),
@@ -1895,8 +1902,7 @@ mod tests {
             let key = sync_core::RowKey::named("color_label", id.clone()).unwrap();
             let whole = sync_engine::RowWrite::Whole;
             sync_engine::SyncStore::advance_row_clock(&store, &key, Utc::now(), whole).unwrap();
-            let held = svc.snapshot_builder.held().unwrap();
-            svc.hold(held).await.unwrap();
+            svc.hold().await.unwrap();
             svc.forget_dataset().unwrap();
             local.delete_color_label(&id).unwrap();
 

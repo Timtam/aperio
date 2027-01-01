@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use super::*;
 use crate::accounts::AdapterKind;
 use crate::db::DbHandle;
+use crate::overrides::{ContainerKind, OverridesRepo};
 use crate::startup::{open, Opened};
 
 const PASSPHRASE: &str = "correct horse battery";
@@ -930,6 +931,123 @@ async fn the_newer_password_stands() {
             let held = device.secrets.retrieve(&work, SecretSlot::Password);
             assert_eq!(held.unwrap(), newer);
         }
+    }
+}
+
+/// A join that fails at its end leaves the device with the dataset it had: that stands again,
+/// and hears nothing of the other one, only what was done here since.
+#[tokio::test]
+async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
+    for compacted in [true, false] {
+        let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (stays, leaves, other) = (Device::new(), Device::new(), Device::new());
+        stays.starts(home.path(), None).await;
+        leaves.joins(home.path(), None).await.unwrap();
+        let [list, heading] = leaves.makes_list("List");
+        let task = leaves.task_in(&list, Some(&heading), None);
+        leaves.tells(SyncEvent::TaskCreated, &task, &leaves.task(&task).unwrap());
+        leaves.makes("Both");
+        leaves.round().await.unwrap();
+        other.joins(home.path(), None).await.unwrap();
+        other.moves(elsewhere.path()).await;
+        other.local().delete_task_list(&list).unwrap();
+        let gone = SyncEvent::TaskListDeleted(IdPayload { id: list.clone() });
+        other.parts.sync.writer.append(gone);
+        other.deletes("Both");
+        other.makes("Foreign");
+        other.round().await.unwrap();
+        if !compacted {
+            std::fs::remove_file(home.path().join("snapshot.json")).unwrap();
+        }
+
+        let target = Stubborn::at(&other);
+        target.refuses.store(true, Ordering::SeqCst);
+        let onboarding = leaves.host().onboarding;
+        let refused = onboarding.accept_remote(target.as_ref(), None).await;
+        refused.unwrap_err();
+        assert!(leaves.has("Foreign") && !leaves.has("Both"));
+        leaves.makes("Since");
+        // Nothing goes up before the device has its dataset again.
+        let back = Stubborn::at(&leaves);
+        back.refuses.store(true, Ordering::SeqCst);
+        leaves.round().await.unwrap_err();
+        stays.round().await.unwrap();
+        assert_eq!(stays.names(), ["Both"]);
+        back.refuses.store(false, Ordering::SeqCst);
+        leaves.round().await.unwrap();
+        stays.round().await.unwrap();
+        for device in [&leaves, &stays] {
+            assert!(device.has("Both") && device.has("Since"));
+            let task = device.task(&task).expect("its list stands");
+            assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
+        }
+        assert!(!stays.has("Foreign"));
+    }
+}
+
+/// What changed here after another device deleted it stands as it was, and so does what only
+/// this device hangs on it. A group that was dissolved is as long gone as it says.
+#[tokio::test]
+async fn what_changed_after_its_deletion_was_never_gone() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    let group = |device: &Device, id: &str, event: &str| {
+        let at = Utc::now().to_rfc3339();
+        let member = |event: &str| {
+            serde_json::json!({
+                "calendar_id": "c", "event_id": event, "title": "", "starts_at": "", "added_at": at
+            })
+        };
+        let members = [member(&format!("{id}-1")), member(event)];
+        let group = serde_json::json!({
+            "id": id, "created_at": at, "updated_at": at, "members": members
+        });
+        let group: cal_core::EventGroup = serde_json::from_value(group).unwrap();
+        device.local().upsert_event_group_from_sync(&group).unwrap();
+        device.tells(SyncEvent::EventGroupUpdated, id, &group);
+    };
+    let grouped = |device: &Device| -> Vec<(String, usize)> {
+        let groups = device.local().dump_event_groups_for_snapshot().unwrap();
+        let groups = groups.into_iter().map(|it| (it.id, it.members.len()));
+        groups.collect()
+    };
+    first.starts(before.path(), None).await;
+    first.makes("Label");
+    group(&first, "changed", "old");
+    group(&first, "other", "old-2");
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    let label = second.label("Label");
+    let overrides = OverridesRepo::new(&second.shared);
+    let kind = ContainerKind::Calendar;
+    overrides
+        .set_color_label("external", kind, label.id.as_str())
+        .unwrap();
+
+    first.deletes("Label");
+    for id in ["changed", "other"] {
+        let at = Utc::now().to_rfc3339();
+        first.local().delete_event_group_from_sync(id, &at).unwrap();
+        let gone = SyncEvent::EventGroupDissolved(IdPayload { id: id.into() });
+        first.parts.sync.writer.append(gone);
+    }
+    second.renames("Label", "Renamed");
+    group(&second, "changed", "new");
+    let since = Utc::now();
+    first.moves(after.path()).await;
+    assert!(second.moves(after.path()).await);
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    for device in [&second, &first] {
+        assert_eq!(device.names(), ["Renamed"]);
+        assert_eq!(grouped(device), [("changed".to_owned(), 2)]);
+    }
+    assert_eq!(overrides.list_color_overrides().unwrap().len(), 1);
+    let stones = second.local().dump_event_group_tombstones_for_snapshot();
+    let stones = stones.unwrap();
+    assert_eq!(stones.len(), 2);
+    for stone in stones {
+        assert!(stone.dissolved_at < since.to_rfc3339(), "{stone:?}");
     }
 }
 

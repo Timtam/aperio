@@ -49,7 +49,7 @@ pub use compactor::{
     PREF_BYTES_SINCE_SNAPSHOT, PREF_LOGS_SINCE_SNAPSHOT, PREF_MAX_AGE_DAYS, PREF_MAX_BYTES,
     PREF_MAX_LOGS,
 };
-pub use held::{rows_named, Held};
+pub use held::{rows_named, Held, HELD_FILE};
 pub use orchestrator::{
     merge_applied_log_lengths, LeftoversCutoff, RoundHold, SyncOrchestrator, SyncRoundHooks,
     UnreadableLogs, CATCH_UP_RETRY, HOLD_ROUNDS_WAIT, SYNC_APPLIED_LOG_LENGTHS_PREF_KEY,
