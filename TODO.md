@@ -191,28 +191,6 @@ zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
   Ansicht erreicht sie nicht. Ein Ausweg bräuchte eigene Zeittexte, die iOS
   ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
 
-### A10 · Adapter in eigene Repositories herauslösen (§20) `[~]`
-
-Entscheidung vom 2026-09-07: Kern + UI bleiben ein Repo, die **Adapter** ziehen
-aus — sie waren von Anfang an eigenständige Projekte, dafür gibt es das
-Plugin-System. Ablösbar sind **12**: `adapter-local` und
-`adapter-device-calendar` haben keine `-plugin`/`-cdylib`-Schicht, sie sind über
-`host_core::builtin_adapters` fest eingebaut.
-
-Erst entkoppeln, dann umziehen. Die ersten fünf Pakete sind für sich wertvoll,
-auch falls nie ein Repo entsteht.
-
-- [ ] Danach erst: Versionierung der fünf Vertragskisten, `adapter-caldav`s
-  Zugriff auf `shared/contracts/` auflösen — und ein erster Umzug mit **einem**
-  Adapter als Probe. **Vikunja, nicht webdav**: `host-core` greift an sechs
-  Stellen in `adapter_webdav_plugin` hinein und die App kodiert webdavs
-  Init-Config-Schema an drei lebenden Stellen (`sync_target/build.rs`); vikunja
-  nennt `host-core` gar nicht. Beide Zugriffe von `adapter-caldav` sind für die
-  Probe irrelevant — weder vikunja noch webdav haben einen.
-- Offene Entscheidung: behält Mobile git-Abhängigkeiten auf alle zwölf
-  `-plugin`-Kisten? iOS verbietet dlopen, „eigenständig" kann dort nie mehr
-  heißen als „gepinnte Quell-Revision".
-
 ### A11 · Kern und Oberflächen trennen `[~]`
 
 Vorbereitung dafür, dass die UIs (Desktop, Mobile, später reMarkable) in
@@ -245,7 +223,8 @@ Siehe DESIGN §4.2.
     - [x] 2-12: was je Kalender eingestellt ist, Töne, Signaturen, Adressen
       für Antworten.
     - [x] 2-13: was dieses Gerät zeigt, im Host gemerkt.
-      - [ ] Beim Auszug entfällt die einmalige Übergabe der alten Auswahl
+      - [ ] Sobald alle Geräte einen Bau vom 2026-12-30 oder später haben,
+        entfällt die einmalige Übergabe der alten Auswahl
         (`handOverVisibility.ts` in beiden Oberflächen).
       - [ ] Kalender, Listen und Adressbücher eines Kontos, das sich nicht
         öffnen ließ (etwa ohne Anmeldung), stehen in keiner Liste und ihre
@@ -350,8 +329,7 @@ Siehe DESIGN §4.2.
       was Toni in den ersten Runden aufgefallen ist, ist gebaut
       (`aperio-cal/remarkable` #10 bis #12, zuletzt die Einstellungen).
       Veröffentlicht wird sie, wenn Toni es sagt.
-    - [ ] Konten und Abgleichsziel auch auf dem Tablet ändern: bisher geht das
-      nur auf einem anderen Gerät.
+    - [x] Konten und Abgleichsziel auch auf dem Tablet ändern (2027-01-01).
     - [ ] Auch für die anderen reMarkable-Tablets bauen (Toni, 2027-01-01):
       bisher nur für das Paper Pro Move. Nachgesehen am 2027-01-01 (Wikipedia,
       AppLoad, Rezepte im Vellum-Katalog); AppLoad gibt es für alle.
@@ -531,11 +509,6 @@ Siehe DESIGN §4.2.
       - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
         gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
         dazwischen, erfahren sie es nicht (§4.13).
-      - [ ] Eine CardDAV-Gruppe, die Apple angelegt hat, nennt ihre
-        Mitglieder nur mit ihrer UID. Aperio zeigt sie nicht an, und ein
-        gewöhnliches Speichern der Gruppe wirft sie vermutlich weg, weil
-        `rebuild_vcard` nur `mailto:` schreibt: nachprüfen, beim Speichern
-        behalten und beim Lesen auflösen (`whole_group` kann das schon).
       - [ ] Zieht eine Kontaktgruppe um, während das neue Konto nicht
         erreichbar ist, und nimmt dieses später nicht alle Mitglieder an,
         bleibt das Original stehen, ohne dass Aperio sagt, warum. Beim
@@ -835,6 +808,7 @@ Siehe DESIGN §4.2.
   ↳ Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
 - [ ] Eine Abgleichrunde, in der jeder Upload scheitert (Platte voll, Ordner schreibgeschützt), gilt als gelungen (gefunden 2027-01-01): `push_failures` steht im Bericht der Runde, aber niemand liest es. Die Änderungen bleiben auf dem Gerät und gehen später hinaus, nur erfährt man nichts davon.
 - [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Gerät, das die August-Übernahme auf eine eigene Ordner-Zeile zeigen ließ, verliert diesen Ordner aber beim Trennen mit der Zeile (wie vorher) und kann danach ebenfalls keinen setzen. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
+- [ ] Ein Beitritt, der scheitert, wird zurückgenommen (seit 2027-01-01). Eine Änderung, die in denselben Millisekunden ins Protokoll geht, kann dabei übersehen werden: Auf dem Gerät bleibt sie, die anderen erfahren aber erst mit der nächsten Änderung derselben Zeile davon.
 ### B4 · Mini-Kalender-Sidebar-Widget (§5.3) `[ ]`
 - [ ] Optionales, ein-/ausblendbares Datums-Widget für schnelle Navigation in der Sidebar.
 
@@ -971,16 +945,42 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
-- [ ] **Google: Eine Kontaktgruppe zu speichern entfernt Mitglieder ohne
-      E-Mail-Adresse** (Nebenbefund aus Stufe 6-2c der ausstehenden
-      Änderungen, geprüft 2026-12-23): Aperio zeigt in einer Gruppe nur
-      Personen mit Adresse. Beim Speichern vergleicht `update_contact_group`
-      (adapters/google/adapter-google/src/contacts.rs) die gezeigten Mitglieder mit
-      denen bei Google und nimmt alle übrigen heraus, auch wenn du nur den
-      Namen geändert hast. Haben zwei Kontakte dieselbe Adresse, kann statt
-      des einen der andere in der Gruppe landen. Vorschlag: Mitglieder nur
-      anfassen, wenn die Liste geändert wurde, und nur die herausnehmen, die
-      Aperio gezeigt hatte.
+- [ ] **Eine Aufgabe, deren Wiederholung Aperio nicht lesen kann, gilt als
+      einmalig** (gefunden 2027-01-01 beim Umzug von Todoist): Todoists Sätze
+      („every other monday“), manche RRULE bei CalDAV und Apples eigene
+      Regeln kennt das Modell nicht. Der Adapter behält sie beim Schreiben,
+      der Kern erfährt aber nicht, dass die Aufgabe wiederkehrt: Die
+      Oberflächen zeigen es nicht, und ein Abhaken, das wartet oder dessen
+      Antwort verloren ging, kann nach dem nächsten Durchgang auch diesen
+      abhaken. Lösung: ein Feld an `cal_core::Task`, das `completes_a_turn`
+      und `Change::turn` lesen und das jeder Adapter setzt.
+
+- [ ] **Google-Kontaktgruppen, zwei Reste** (2027-01-01): Eine getippte
+      Adresse, zu der es keinen Kontakt gibt, fehlt in der gespeicherten
+      Gruppe, ohne dass Aperio es sagt. Und wen Google nicht aus seiner
+      letzten Gruppe entlässt (`canNotRemoveLastContactGroupResourceNames`),
+      der bleibt darin, ebenfalls ohne Hinweis.
+
+- [ ] **CalDAV und Exchange lesen Kontakte und Aufgaben, bevor sie sich die
+      Marke für Änderungen holen** (2027-01-01): Was sich dazwischen beim
+      Anbieter ändert, sieht Aperio erst mit der nächsten Änderung derselben
+      Zeile. Die Marke zuerst holen.
+
+- [ ] **Exchange: Ein Fehler in der Antwort verdeckt die übrigen**
+      (2027-01-01): `check_for_fault` hört beim ersten auf. Bei einem Aufruf
+      über mehrere Elemente erfährt Aperio von den anderen nichts.
+
+- [ ] **Gerätekalender: ein Vorkommen löschen, das schon gelöscht ist**
+      (2027-01-01): Aperio sagt dann, der Termin sei woanders geändert
+      worden, und zeigt ihn danach nicht mehr. Richtiger wäre, das Löschen
+      gelten zu lassen. Auf Android verrät es die abgesagte Ausnahme der
+      Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
+      verschobenen nicht zu unterscheiden.
+
+- [ ] **Todoist: eine Aufgabe zwischen zwei Listen desselben Kontos
+      verschieben, ohne sie neu anzulegen** (2027-01-01): `item_move` kann
+      das, Kommentare und Verlauf blieben erhalten. Heute legt Aperio sie am
+      Ziel neu an und löscht das Original, wie überall.
 
 - [ ] **Wiederkehrende Aufgabe bei Vikunja und Exchange: vom eigentlichen Tag
       aus weiterzählen** (S12, 2026-12-27): Lokal und bei CalDAV zählt Aperio
@@ -1711,30 +1711,6 @@ rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
 `@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
 zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
 
-### B17 · Todoist: auf API v1 umziehen `[ ]`
-
-- [ ] **Kein Todoist-Konto funktioniert mehr.** Todoist hat REST v2 und
-      Sync v9 abgeschaltet; beide antworten `410 Gone` (geprüft
-      2026-12-19 bei der Kartierung von Stufe 1b-2, ohne Anmeldung), nur
-      `/api/v1` antwortet noch. Der Adapter spricht fest REST v2 und
-      Sync v9 (`adapters/todoist/adapter-todoist/src/api.rs`, `PRODUCTION_BASE_URL`,
-      `PRODUCTION_SYNC_URL`). Jeder Aufruf scheitert also als Protokollfehler
-      („Todoist HTTP 410“), bis auf das Lesen der Freigaben einer Liste:
-      `list_task_list_shares` verwirft jeden Fehler außer „ausgelastet“ und
-      meldet niemanden (beim Umzug prüfen, ob das so bleiben soll). Umzug auf API v1: neue Basis-Adressen, Seiten
-      über `next_cursor` (`{results, next_cursor}`), Kennungen aus Buchstaben
-      und Ziffern (alte Zahlen-Kennungen über `id_mappings`), Fehler überall
-      als JSON. Gecachte Aufgaben tragen die alten Kennungen; ob sie beim
-      ersten Lesen neu angelegt oder umgeschrieben werden, ist beim Bau zu
-      klären. Messbar erst mit einem Todoist-Testkonto.
-- [ ] **Danach: eine abgehakte Aufgabe gilt in der Warteschlange als weg.**
-      Todoists Liste nennt nur offene Aufgaben. Geht die Antwort auf ein
-      Abhaken verloren, liest der Planer die Liste, findet die Aufgabe nicht
-      und legt die Änderung als abgelehnt ab, obwohl sie ankam. Wo eine Liste
-      Erledigtes weglässt, muss er vorher die einzelne Aufgabe erfragen
-      (`Remaining::Gone` in `cal_core::operation`). Heute ohne Wirkung, weil
-      kein Todoist-Aufruf durchkommt.
-
 ### B18 · Ein Kalender, den zwei Konten führen `[ ]`
 
 - [ ] **Er steht zweimal da, unter demselben Konto.** Google vergibt für einen
@@ -1894,14 +1870,6 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
     Jede neue Version ist wieder eine kleine Anfrage.
   ↳ Ohne den Katalog ginge es auch: das Paket selbst bauen und signieren, den
   öffentlichen Schlüssel auf das Tablet legen, `vellum add <datei>.apk`.
-- [ ] **Liste der Lizenzen der verwendeten Bibliotheken** für Desktop, Handy
-  und Tablet (Nebenbefund der Vellum-Recherche, 2027-01-01): Keine der drei
-  Apps liefert eine mit, es gibt auch keine auf der Website. MIT, BSD und
-  Apache verlangen, dass ihr Hinweis mit dem gebauten Programm weitergegeben
-  wird. Die Liste soll beim Bauen aus den Lockfiles entstehen (Rust-Kisten,
-  bei Desktop und Handy auch die npm-Pakete). Offen ist, womit sie erzeugt
-  wird und wo man sie in den Apps findet; eine Seite „Über Aperio“ gibt es
-  bisher nicht.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Thunderbird-Integration — optional, via CalDAV möglich (§25)
@@ -2396,7 +2364,7 @@ Vorteil.
       Sperrbildschirm-Widgets gibt es unter Android nicht (nach Android 11
       entfernt), das Countdown-Widget hat also kein Gegenstück.
 
-#### A10 · Adapter in eigene Repositories herauslösen (§20) `[~]` — erledigte Punkte
+#### A10 · Adapter in eigene Repositories herauslösen (§20) `[x]` — erledigt
 
 - [x] **Paket 1 — Manifeste gehören ihrer Kiste.** Jede der 14 Kisten mit
   `plugin.json` exportiert `pub const MANIFEST: &[u8]`; alle 35 relativen
@@ -2533,6 +2501,13 @@ Vorteil.
   OFFEN, Tonis Entscheidung: die `adapter-X`-Logikkiste bleibt bei ihrer
   Domänen-Kiste — auf eins käme man nur, wenn auch der reine HTTP-Client das
   FFI-SDK einbindet.
+- [x] **Der Umzug** (2026-12-30).
+  ↳ Alle zwölf liegen in eigenen Repositorys unter `aperio-cal/…`, jeder mit
+  eigenem Workspace, eigener CI und eigenen Versionen. Jede App holt sich die
+  Adapter selbst über Cargo mit einem Tag; der Kern kennt keinen. Die Apps für
+  Handy und Tablet binden sie fest ein, der Desktop lädt sie zur Laufzeit
+  (`DESIGN-core-frontends.md` §4.3).
+
 #### A11 · Kern und Oberflächen trennen `[~]` — erledigte Punkte
 
 - [x] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
@@ -5253,6 +5228,8 @@ Verschieben zusätzlich EXDATE auf die Quell-Serie (Create-then-exclude, kein Da
 #### B3 · Sync-Restpunkte (§19) `[~]` (Toggle-UI bewusst zurückgestellt) — erledigte Punkte
 
 - [x] Schema-Versions-Nachlauf (§19.13): Der Compactor hebt `meta.json.schema_version` + `min_app_version` an, sobald diese App ein neueres **Sync-Wire-Format** schreibt (der frisch erzeugte Snapshot *ist* das migrierte Artefakt). **Klarstellung:** Der Audit hatte lokale SQLite-Migrationen (`db::CURRENT_SCHEMA_VERSION = 26`) mit dem Sync-Format (`sync_core::SCHEMA_VERSION = 1`) verwechselt — getrennte Dinge; die Versions-*Prüfung* (`ensure_compatible` beim Sync-Start) war bereits implementiert.
+- [x] **Ein Datensatz, der am Abgleichort verschwunden ist, ist ein Fehler** (2027-01-01, [aperio-cal/aperio#493](https://github.com/aperio-cal/aperio/pull/493)).
+  ↳ Bis dahin lief die Runde durch und lud ihre Änderungen in einen leeren Ordner. Jetzt sagt Aperio, dass dort nichts mehr liegt, und fragt, ob dieses Gerät neu beginnen soll. Ein Beitritt führt beide Seiten Zeile für Zeile zusammen, die neuere gilt; scheitert er, steht alles wieder wie vorher, auch Passwörter und Schlüssel.
 - [x] `plugin.updated`-Event wird beim Upgrade emittiert (vorher immer `plugin.installed`; der `is_upgrade`-Flag existierte bereits).
 
 #### B5 · Fenster-Status-Persistenz (§15.3) ✅ erledigt
@@ -6844,6 +6821,22 @@ Entschieden (Toni, 2026-11-01):
   (`weekOpenings`); der Backlog über `src/intl/backlogSections.ts`, sichtbar
   „Diese Woche (3) · KW 45“.
 
+- [x] **Kontaktgruppen behalten beim Speichern alle Mitglieder** (2027-01-01,
+      `aperio-cal/caldav` v0.3.2, `google` v0.3.2, `ews` v0.3.3).
+      ↳ Wer keine Adresse hat, steht mit seinem Namen in der Gruppe, und wen
+      der Anbieter nennt, ohne dass Aperio ihn kennt, der bleibt darin. Ein
+      Mitglied trägt dafür die Kennung des Anbieters
+      (`cal_core::GroupMember::reference`): bei CardDAV die Zeile der Karte,
+      auch `urn:uuid:` von Apple, bei Google den Namen des Kontakts, bei
+      Exchange den Schlüssel. Google und Exchange bekommen nur, was sich an der
+      Liste geändert hat.
+- [x] **Im Gerätekalender trifft ein Ändern oder Löschen das gewählte
+      Vorkommen** (2027-01-01).
+      ↳ Bis dahin änderte das iPhone das erste der Serie und Android die
+      ganze Serie. Eine Aufgabe, die Apples Erinnerungen-App inzwischen
+      geändert hat, wird nicht mehr überschrieben, und ihre Wiederholung
+      bleibt beim Speichern erhalten.
+
 #### B16 · Aufräumrunde: alte Zöpfe abschneiden — erledigte Punkte
 
 - [x] **Zweite Runde, 2026-12-28.** Weg oder zusammengelegt:
@@ -7270,6 +7263,28 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   Exchange-Konto verzögert ab).
 
 ---
+
+#### B17 · Todoist: auf API v1 umziehen `[x]` — erledigt
+
+- [x] **Der Adapter spricht API v1** (2027-01-01, `aperio-cal/todoist`
+      v0.3.2).
+      ↳ REST v2 und Sync v9 antworten seit 2026 mit `410 Gone`. Gebaut ist er
+      nach Todoists Dokumentation mit nachgestellten Antworten; an einem
+      echten Konto gemessen ist er noch nicht. Die Kennungen sind neu:
+      Listen und Aufgaben werden frisch gelesen, und was je Liste auf dem
+      Gerät eingestellt war, gilt für die neuen nicht.
+- [x] **Eine abgehakte Aufgabe gilt in der Warteschlange nicht mehr als weg.**
+      ↳ Der Adapter liest auch, was in den letzten 30 Tagen erledigt wurde. Ob
+      ein Durchgang einer wiederkehrenden Aufgabe schon abgehakt ist, sagt
+      derselbe Aufruf.
+
+#### D · Geplant / Optional — erledigte Punkte
+
+- [x] **Liste der Lizenzen der verwendeten Bibliotheken** für Desktop, Handy
+      und Tablet (2027-01-01).
+      ↳ „Über Aperio“, der letzte Eintrag der Einstellungen, nennt Version,
+      Lizenz und jede Bibliothek mit dem Text ihrer Lizenz. Die Liste
+      entsteht beim Bauen (`crates/licence-list`, DESIGN §17.7).
 
 ## ✅ Bestätigt umgesetzt (keine Lücke — vom Audit adversarial verifiziert)
 

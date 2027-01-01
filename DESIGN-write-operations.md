@@ -137,7 +137,7 @@ PR 7 bleibt, wie gebaut: `Error::provider_busy`, `Error::never_landed`, `Error::
 - Plan-Zustand über App-Updates (§3.8).
 - Geheimnisse in Plan-Daten und gespeicherten Fehlertexten (§4 Punkt 27).
 - Parität: Desktop und Handy tragen während des Umzugs zwei Wege; jeder PR hält beide im Gleichschritt.
-- Todoist hat die Schnittstellen abgeschaltet, die Aperio nutzt (410; TODO B17).
+- Todoist hatte die Schnittstellen abgeschaltet, die Aperio nutzte (410); seit dem 2027-01-01 spricht der Adapter API v1.
 
 ## 9. Ausstehende Änderungen: takten, anhalten, weitermachen (Toni, 2026-12-17)
 
@@ -207,7 +207,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
 - **Was fehlt:**
   - Es gibt nirgends Wiederholen mit wachsender Pause und keine Netzerkennung (kein NWPathMonitor oder ConnectivityManager). DESIGN.md §18.3 verspricht aber eine Ansage bei Verbindungsverlust.
   - Die ABI stand bei dieser Bestandsaufnahme auf 5/5 (`crates/plugin-core/src/version.rs`; Revision 5 entfernte in der Aufräumrunde vom Dezember 2026 ungenutzte Plätze). Seit Stufe 2-2b steht sie auf 6/6 (das Fehlerobjekt); heute auf 7/7.
-  - Vorbedingungen schicken nur CalDAV, CardDAV und Google People. Google Calendar/Tasks, Graph, Vikunja und Todoist schicken keine, Exchange schreibt `AlwaysOverwrite` (`adapters/ews/adapter-ews/src/soap.rs:733`). Seit Stufe 6-2b und 6-2c schicken Google Calendar für Termine und Exchange für Termine und Kontakte eine.
+  - Vorbedingungen schicken nur CalDAV, CardDAV und Google People. Google Calendar/Tasks, Graph, Vikunja und Todoist schicken keine, Exchange schreibt `AlwaysOverwrite` (`adapters/ews/adapter-ews/src/soap.rs:733`). Seit Stufe 6-2b und 6-2c schicken Google Calendar für Termine und Exchange für Termine und Kontakte eine. Todoist liest seit dem 2027-01-01 die Aufgabe vor dem Schreiben und vergleicht.
   - (Vor Stufe 7.) Eine eigene Google-Kennung gibt es nur bei Serien mit gelöschten oder geänderten Terminen (`adapters/google/adapter-google/src/api.rs:844`) und beim Import einer fremden Einladung, deren Datei keine UID nennt (`api.rs:914`); sie wird je Aufruf neu gezogen und nicht gespeichert. Das berichtigt `DESIGN-write-operations.md:21` und `:25`.
   - (Vor Stufe 6-1.) Der Schreibweg existiert doppelt: Desktop-Befehle und `cal-ffi`-Host.
   - Das Routing liegt nur im Speicher und fällt auf das lokale Konto zurück (`crates/host-core/src/registry.rs:722-751`).
@@ -797,7 +797,7 @@ Toni beantwortete am 2026-12-19 alle Fragen aus der Kritik (F1-F15) und zu den a
 - **G9:** „Nie losgeschickt“ (`Unreached`) reist in Stufe 2 nur als Daten mit (gebaut in 2-2d: `ErrorClass::Unreached`). Die Oberflächen sagten weiter „kann angekommen sein“, bis die Warteschlange entschied, was mit einer nie gesendeten Änderung geschieht; seit Stufe 4 heißt es „nichts geändert“.
 - **G10:** Der PR, der Fehler als Daten bis in die Oberfläche bringt, wartet nicht auf einen Test am echten iPhone; die Daten stecken im Meldungstext. Tonis Test danach bestätigt es.
 - **G11:** Das Frist-Anheften liest am Handy nur die ausgewählten Listen, wie am Desktop (seit #324).
-- Todoist zieht später auf API v1 um, als eigene Arbeit (TODO B17).
+- Todoist zieht später auf API v1 um, als eigene Arbeit (gebaut 2027-01-01).
 
 **Nachtrag (Toni, 2026-12-20, vor Stufe 1b-1b)**
 - **G12:** Eine Wartezeit, die ein ausgelasteter Anbieter nennt, gilt höchstens eine Stunde. Eine längere wird gekürzt, und das Protokoll nennt es. Ein aufgebrauchtes Kontingent ist keine Auslastung (Entscheidung 275) und davon nicht betroffen.

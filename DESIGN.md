@@ -1027,7 +1027,7 @@ Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `c
 | **Generisch iCal (.ics)** | Datei / URL | Keine / Basic |
 | **CalDAV / CardDAV (generisch)** | CalDAV RFC 4791 + CardDAV RFC 6352 | Basic / OAuth2 |
 | **Vikunja** (nur Aufgaben) | Vikunja REST API | API-Token / OAuth2 |
-| **Todoist** (nur Aufgaben) | Todoist REST API v2 | OAuth2 / API-Token |
+| **Todoist** (nur Aufgaben) | Todoist API v1 | API-Token |
 | **Lokal** | Kein externes Protokoll | Keine |
 
 > **Lokaler Kalender:** Termine und Aufgaben werden ausschließlich in der lokalen SQLite-Datenbank gespeichert und haben kein API-Gegenstück. Geräteübergreifende Synchronisation erfolgt vollständig über das Event Log (Abschnitt 19) – `event.*`-, `task.*`- und `task_list.*`-Ereignisse werden wie bei externen Kalendern ins Log geschrieben, jedoch nie an eine externe API weitergeleitet. Lokale Kalender sind beliebig oft anlegbar (siehe Abschnitt 6.4) und immer aufgabenfähig. Sie eignen sich für private Termine und Aufgaben, die bewusst keinem Cloud-Dienst anvertraut werden sollen.
@@ -1909,7 +1909,7 @@ Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste 
 **Abschnitts-Zuordnung (Schreiben):** Eine Aufgabe lässt sich zwischen Abschnitten verschieben oder aus einem Abschnitt herausnehmen (`section_id → null`), soweit der Adapter es zulässt:
 
 - **Lokal:** direkt (`section_id`-Spalte).
-- **Todoist:** über die Sync-API (`item_move` — REST v2 ignoriert Abschnittswechsel im Update; nur bei tatsächlicher Änderung gefeuert, sonst keine Umsortierung).
+- **Todoist:** mit dem Befehl `item_move` über `/sync` (das Ändern einer Aufgabe ignoriert den Abschnitt; nur bei tatsächlicher Änderung gefeuert, sonst keine Umsortierung).
 - **Vikunja (≥0.24):** Buckets hängen an einer per-Projekt-Kanban-*View*, nicht mehr am Task. **Lesen:** `?expand=buckets` liefert die per-View-Bucket-Mitgliedschaft, die wir auf die Kanban-View des Projekts matchen (`bucket_id` am Task ist seit 0.24 leer). **Schreiben:** der dedizierte Endpunkt `POST /projects/{p}/views/{v}/buckets/{bucket}/tasks`; vorher wird der aktuelle Bucket gelesen und **nur bei echter Änderung** verschoben (kein Reordering bei unbeteiligten Edits; kann der aktuelle Bucket nicht gelesen werden, wird gar nicht verschoben). „Kein Abschnitt" → `default_bucket_id` der View (sonst linkester Bucket), da Vikunja-Kanban keinen bucket-losen Zustand kennt. Still übersprungen wird der Move nur, wo der Kern den Bucket nicht bestimmen kann: ältere Server ohne View-Endpunkte oder ein unlesbarer aktueller Bucket. Scheitert der Move selbst, steht der Edit beim Bearbeiten zum Teil, mit Grund (siehe „Jeder spätere Fehler zählt als „zum Teil gespeichert““); eine volle Spalte (Vikunja-Code 10004) heißt `section-full`. Nur ein gewöhnliches Anlegen legt einen gescheiterten Move weiter bloß ins Protokoll.
 
 ### 8.3 Anwendung & Barrierefreiheit
@@ -2167,7 +2167,7 @@ Vikunja ist eine selbst-hostbare Open-Source-Aufgabenverwaltung (AGPLv3) mit RES
 
 #### Todoist (`adapter-todoist`, nativ gebundelt)
 
-Todoist ist ein kommerzieller, weit verbreiteter Aufgabendienst mit REST-API. Capability: `tasks`. Authentifizierung per OAuth2 oder API-Token.
+Todoist ist ein kommerzieller, weit verbreiteter Aufgabendienst. Capability: `tasks`. Angebunden ist er über seine API v1 (`https://api.todoist.com/api/v1`, Seiten über `next_cursor`, mehrere Befehle auf einmal über `/sync`) mit einem API-Token. REST v2 und Sync v9 hat Todoist 2026 abgeschaltet. Gelesen werden die offenen Aufgaben und die der letzten 30 Tage, die erledigt sind. Wiederholungen schreibt Todoist als Satz („every monday“): Aperio behält ihn, auch wenn es ihn nicht in eine Regel übersetzen kann.
 
 #### API-Integration bestehender Adapter
 
@@ -2178,7 +2178,7 @@ Todoist ist ein kommerzieller, weit verbreiteter Aufgabendienst mit REST-API. Ca
 | **EWS** | EWS Task-Items | ❌ | Bidirektional |
 | **iCal (.ics)** | VTODO lesend | – | Nur lesend |
 | **Vikunja** | Vikunja REST API | ✅ Nativ | Bidirektional |
-| **Todoist** | Todoist REST API v2 | ✅ (`parent_id`) | Bidirektional |
+| **Todoist** | Todoist API v1 | ✅ (`parent_id`) | Bidirektional |
 | **Lokal** | Keine externe API | ✅ Via `parent_id` | – (Event Log) |
 
 Microsoft Graph liefert seit 2026-11 keine Aufgaben mehr: Microsoft hat To Do
@@ -2196,7 +2196,8 @@ Aperio hält zwei unabhängige Datums-Slots pro Aufgabe: `scheduled_date` (+ opt
 | **EWS Tasks** | `StartDate`, `DueDate` | `StartDate` ↔ `scheduled_*`, `DueDate` ↔ `deadline_*`. |
 | **Google Tasks** | nur `due` | **One-Way-Drift möglich.** Schreiben: zuerst `scheduled_date` → `due`; ist nur `deadline_date` gesetzt, geht das stattdessen raus. Lesen: Google's `due` landet immer in `scheduled_date`. Folge: eine Aperio-Aufgabe mit `deadline_date` (ohne `scheduled_date`) landet in Google als `due` und kommt beim nächsten Sync als `scheduled_date` zurück — die "by"-Semantik geht beim Round-trip verloren. Akzeptiert als Trade-off, weil Google Tasks keine zwei Slots kennt. |
 | **iCal (.ics)** | `DTSTART`, `DUE` (lesend) | Wie CalDAV, aber read-only. |
-| **Vikunja / Todoist** | jeweiliges Schema | TBD beim Implementierungs-Commit; vermutlich analog Google (ein einziges Datums-Feld → `scheduled_date`). |
+| **Vikunja** | jeweiliges Schema | TBD beim Implementierungs-Commit; vermutlich analog Google (ein einziges Datums-Feld → `scheduled_date`). |
+| **Todoist** | `due`, `deadline` | `due` ↔ `scheduled_date`, `scheduled_time` und die Dauer, `deadline` ↔ `deadline_date`. Die Frist hat bei Todoist keine Uhrzeit. |
 | **Lokal** | direkt aus / in DB | Spalten 1:1; keine Übersetzung nötig. |
 
 #### Aufgaben-Zuweisung an andere Nutzer (Assignees)
@@ -2612,7 +2613,7 @@ Ohne Rückfrage festgelegt:
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 
-**Phasen.** (0) Fundament: Modell + Trait-Methoden + FFI-vtable für `list_task_list_members`/`current_user` + Account-Identität. ✅ (1) Vikunja end-to-end. ✅ (2) UI (Picker + Badge). ✅ (3) Todoist (single, geteilte Projekte). ✅ — `assignee_id` lesen/schreiben (REST v2), `assignees[0]` mit Warnung bei >1, Update sendet `assignee_id: null` zum Entfernen; `collaborators` als Mitglieder-Pool und zum Auflösen des Anzeigenamens (nur geholt, wenn überhaupt zugewiesen). `current_user` bleibt `None` (Todoist REST hat kein `/user` — „mir zugewiesen"-Hervorhebung wäre ein Sync-API-Nachzug). _Out of scope:_ MS To Do/Planner; Cross-Account-Zuweisung (Task in Konto A an Nutzer aus Konto B).
+**Phasen.** (0) Fundament: Modell + Trait-Methoden + FFI-vtable für `list_task_list_members`/`current_user` + Account-Identität. ✅ (1) Vikunja end-to-end. ✅ (2) UI (Picker + Badge). ✅ (3) Todoist (single, geteilte Projekte). ✅ — `responsible_uid` lesen, `assignee_id` schreiben, `assignees[0]` mit Warnung bei >1, Update sendet `assignee_id: null` zum Entfernen; `collaborators` als Mitglieder-Pool und zum Auflösen des Anzeigenamens (nur geholt, wenn überhaupt zugewiesen). Wer du bist, sagt `GET /user` (seit API v1). _Out of scope:_ MS To Do/Planner; Cross-Account-Zuweisung (Task in Konto A an Nutzer aus Konto B).
 
 #### Mitglieder-/Freigabe-Verwaltung einer Liste
 
@@ -2620,7 +2621,7 @@ Ergänzend zur Zuweisung: Mitglieder einer Liste / eines Projekts direkt aus Ape
 
 | Operation | Vikunja | Todoist |
 |---|---|---|
-| Auflisten | `GET /projects/{id}/users` (direkte Shares **mit Recht**) — anders als `projectusers` (effektiver Pool ohne editierbare Rechte) | `GET /projects/{id}/collaborators` (REST, read-only) |
+| Auflisten | `GET /projects/{id}/users` (direkte Shares **mit Recht**) — anders als `projectusers` (effektiver Pool ohne editierbare Rechte) | `/sync` mit `collaborators` und `collaborator_states` (auch wer noch nicht angenommen hat) |
 | Hinzufügen | `PUT /projects/{id}/users` `{user_id=Username, right}` — **sofort** | Sync-Command `share_project {email}` — **E-Mail-Einladung, Annahme nötig** (Status `invited`) |
 | Entfernen | `DELETE /projects/{id}/users/{userID}` | Sync-Command `delete_collaborator {email}` |
 | Recht setzen | `POST /projects/{id}/users/{userID}` `{right}` — **0/1/2 = Lesen/Schreiben/Admin** | ❌ keine per-Projekt-Rolle |
@@ -2649,7 +2650,7 @@ Sichtbar nur, wenn der Adapter der Liste Mitgliederverwaltung kann (lokale Liste
 
 **Capability.** Pro Adapter im Manifest (`tasks.manageable` + `tasks.member_add_by: search | email`). `manageable` gated das Sidebar-„Mitglieder"-Menü (Vikunja + Todoist = true; lokal/Google = false), `member_add_by` schaltet den Dialog zwischen User-Suche (Vikunja) und E-Mail-Einladung (Todoist). Rollen + Pending sind datengetrieben (`right = null` ⇒ kein Dropdown, `pending` ⇒ Badge).
 
-**Phasen.** ✅ (1) Vikunja end-to-end: Modell + Trait/FFI + Adapter (Shares lesen, add/remove/set_right, User-Suche) + Mitglieder-Dialog mit Rechten. (1b) Teams. ✅ (2) Todoist: `collaborators` + `collaborator_states`, `share_project`/`delete_collaborator` (Sync-API v9), Pending-Zustand; UI auf E-Mail-Einladung ohne Rollen. Mitgliedschaft schlüsselt auf der **E-Mail** (was `delete_collaborator` braucht), `right = None`. _Out of scope:_ MS; instanzweite Nutzer-/Team-Administration (nur projekt-/listenbezogene Freigabe).
+**Phasen.** ✅ (1) Vikunja end-to-end: Modell + Trait/FFI + Adapter (Shares lesen, add/remove/set_right, User-Suche) + Mitglieder-Dialog mit Rechten. (1b) Teams. ✅ (2) Todoist: `collaborators` + `collaborator_states`, `share_project`/`delete_collaborator` (über `/sync`), Pending-Zustand; UI auf E-Mail-Einladung ohne Rollen. Mitgliedschaft schlüsselt auf der **E-Mail** (was `delete_collaborator` braucht), `right = None`. _Out of scope:_ MS; instanzweite Nutzer-/Team-Administration (nur projekt-/listenbezogene Freigabe).
 
 ### 9.8 Separate Aufgaben-Ansicht (`Ctrl+6`)
 
@@ -4039,13 +4040,13 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
 | **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Termine und Kontakte: der `ChangeKey` der Basis (`ConflictResolution="NeverOverwrite"`; vor dem Löschen gelesen und verglichen, denn `DeleteItem` kennt keine Vorbedingung). Aufgaben: heute keine (`AlwaysOverwrite`), geplant ebenso |
 | **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; nur ein `409` liest als Konflikt |
-| **Todoist** | `sync_token` (Todoist Sync API); Aperio liest heute jedes Projekt ganz über REST (`adapter-todoist/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Todoist** | `sync_token` (`/sync`); Aperio liest heute jedes Projekt ganz (`adapter-todoist/src/tasks.rs`) | Aperio liest die Aufgabe vor dem Schreiben und vergleicht `updated_at`; auch ein `409`/`412` liest als Konflikt |
 
 Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht** über das Event Log zwischen Geräten ausgetauscht – jedes Gerät führt seinen eigenen Sync-Zustand mit der API.
 
 #### Konfliktauflösung beim Push
 
-Für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben und vergleicht (`DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar, für Termine und Kontakte Exchange. Bei beiden macht Aperio die Schritte 3 und 4 schon: Es liest neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`, `contact_versions`).
+Für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja; Todoist vergleicht vor jedem Schreiben selbst), liest Aperio vor einem fortgesetzten Schreiben und vergleicht (`DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar, für Termine und Kontakte Exchange. Bei beiden macht Aperio die Schritte 3 und 4 schon: Es liest neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`, `contact_versions`).
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
