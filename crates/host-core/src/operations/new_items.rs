@@ -608,6 +608,26 @@ impl Operations {
         }
     }
 
+    /// Keep that what `request` asked for goes out now, so that [`Self::is_heeded`] knows it.
+    pub(crate) fn heed(&self, request: &str) {
+        let kept = self
+            .db
+            .with_immediate_tx(|tx| journal::heed(tx, request, now_ms()));
+        if let Err(err) = kept {
+            tracing::warn!(%err, "a request is not kept; asked again, it counts once more");
+        }
+    }
+
+    /// Whether what `request` asked for, a change of something that stands, went out before.
+    /// Whatever became of it then: what waits or was turned away is in the list.
+    pub(crate) fn is_heeded(&self, request: &str) -> bool {
+        let heeded = |c: &Connection| journal::is_heeded(c, request);
+        self.db.with_read_conn(heeded).unwrap_or_else(|err| {
+            tracing::warn!(%err, "whether a request was carried out is unknown");
+            false
+        })
+    }
+
     /// [`parent_in`] as the store stands now.
     pub(crate) fn parent_now(&self, account: &str, list: &str, parent: String) -> Option<String> {
         let now = |c: &Connection| parent_in(c, (account, list), &parent);

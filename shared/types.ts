@@ -55,6 +55,7 @@ export type { WriteRefusal } from './generated/WriteRefusal';
 
 // The pending changes (DESIGN-write-operations.md §9.4.7): see `pendingChanges.ts`.
 export type { Said } from './generated/Said';
+export type { Asked } from './generated/Asked';
 export type { SavedBy } from './generated/SavedBy';
 export type { PendingMark } from './generated/PendingMark';
 

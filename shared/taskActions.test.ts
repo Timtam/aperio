@@ -30,7 +30,7 @@ describe('something done with a task', () => {
     const { actions, calls } = acting(() =>
       done('Fertig.', { stands: 'partly', task: TASK, to_create: ['Brot'] }),
     );
-    expect(await actions.press(TASK, 'completed', 'widget')).toEqual({
+    expect(await actions.press(TASK, 'completed', { by: 'widget', request: 'tick' })).toEqual({
       said: 'Fertig.',
       stands: 'partly',
       task: TASK,
@@ -39,7 +39,15 @@ describe('something done with a task', () => {
     expect(calls).toEqual([
       [
         'change_task_status',
-        { change: { task: TASK, status: 'completed', by: 'widget', today: expect.any(String) } },
+        {
+          change: {
+            task: TASK,
+            status: 'completed',
+            by: 'widget',
+            request: 'tick',
+            today: expect.any(String),
+          },
+        },
       ],
     ]);
   });

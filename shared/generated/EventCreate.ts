@@ -125,6 +125,7 @@ key?: string | null,
 resumes?: string | null, by?: SavedBy, 
 /**
  * The id (a UUID) of a request that is kept until it was heard what became of it, as
- * one asked of Siri is. Asked for again under the same id, nothing more is created.
+ * one asked of Siri is, or a tick on the widget. Asked for again under the same id,
+ * nothing more is created or changed.
  */
 request?: string | null, };
