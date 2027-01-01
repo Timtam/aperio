@@ -986,17 +986,17 @@ Vorschläge sind nicht aufgenommen.
       Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
       verschobenen nicht zu unterscheiden.
 
-- [ ] **Gerätekalender, Serien: Selbstprobe in der Testfassung des Handys**
-      (Toni, 2027-01-01; vor dem nächsten Handy-Bau): ein Knopf, der in einem
-      Kalender des Geräts eine Wegwerf-Serie anlegt, ändert, verschiebt und
-      löscht, danach aufräumt und einen Bericht zum Schicken zeigt. Die
-      Termine, die schon da sind, fasst er nicht an. Zu messen ist auf dem
-      iPhone, was aus geänderten Terminen wird, wenn die ganze Serie
-      umzieht, ob ein Speichern nach geändertem oder gelöschtem erstem Termin
-      die Serie teilt, und was `occurrenceDate` bei ganztägigen sagt; auf
-      Android, ob eine abgesagte Zeile mit den Werten der Serie wieder
-      erscheint.
-- [ ] **Gerätekalender, Serien: vier kleine Reste** (Prüfrunde 1 von „Serien im
+- [ ] **Gerätekalender, Serien: den Bericht der Selbstprobe auswerten**
+      (Toni, 2027-01-01): Auf dem Handy führt „Protokolle“ → „Gerätekalender
+      prüfen“ fünfzehn Abläufe mit Wegwerf-Serien vor, auf Android noch einmal
+      mit Serien, die das Konto schon kennt (`rust/src/self_test.rs` in
+      `aperio-cal/mobile`). Der Bericht sagt, was aus geänderten Terminen
+      wird, wenn die ganze Serie umzieht, ob ein Speichern nach geändertem
+      oder gelöschtem erstem Termin die Serie teilt, wie das iPhone ganze Tage
+      nennt, und ob Android den alten Platz eines gelöschten Termins weiter
+      ausblendet. Danach kommt die Selbstprobe mit ihrem Bildschirm wieder
+      heraus.
+- [ ] **Gerätekalender, Serien: fünf kleine Reste** (Prüfrunde 1 von „Serien im
       Gerätekalender“, 2027-01-01):
   - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
     geänderter; die Wiederholung steht nicht dabei (`RowToOpen::is_changed`).
@@ -1006,6 +1006,9 @@ Vorschläge sind nicht aufgenommen.
     jede Aktualisierung seines Monats eine Änderung melden.
   - Geht eine Änderung an eine gruppierte Kopie im Gerätekalender, deren Termin
     gelöscht ist, liest sich das als Fehler (`event_carry.rs`).
+  - Android, in einem Kalender ohne Konto: Endet eine Serie vor ihrem ersten
+    unveränderten Termin, bleibt sie als Serie ohne Termine zurück, die keine
+    Ansicht zeigt (gefunden mit dem Nachbau der Selbstprobe).
 - [ ] **Gerätekalender auf Android: eine Serie um genau einen Abstand
       verschieben, von der ein Termin gelöscht ist** (2027-01-01): Eine
       tägliche Serie rückt auf den nächsten Tag. Der alte Platz des
