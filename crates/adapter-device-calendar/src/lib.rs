@@ -596,6 +596,9 @@ struct DeviceReminder {
     created_at: Option<String>,
     #[serde(default)]
     updated_at: Option<String>,
+    /// Another one after every change, where the platform says so.
+    #[serde(default)]
+    version: Option<String>,
     /// The reminder's RFC-5545 RRULE body (no `RRULE:` prefix), when EventKit
     /// reports a recurrence rule. Parsed to a structured `TaskRecurrence` so
     /// Aperio can offer a scoped delete; `None` for a one-off reminder.
@@ -702,7 +705,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         created_at,
         updated_at,
         completed_at,
-        etag: None,
+        etag: d.version,
     })
 }
 
@@ -1148,11 +1151,16 @@ impl TasksFeature for DeviceAdapter {
 
     async fn update_task(&self, task: Task) -> Result<Task> {
         self.require(Store::Reminders)?;
-        // The caller's row may be older than the rule the platform holds.
         let stands = self.get_tasks(&task.list_id).await?;
-        let stands = stands.iter().find(|stored| stored.id == task.id);
-        let stood = stands.and_then(|stored| stored.recurrence.as_ref());
-        let write = reminder_write_update(&task, stood)?;
+        let Some(stands) = stands.into_iter().find(|stored| stored.id == task.id) else {
+            return Err(Error::NotFound("the reminder is not in its list".into()));
+        };
+        // Taken for a change of the user's, an older row would take back what was done since, a
+        // repeat for one. The host lays the change over what stands there then.
+        if task.etag.is_some() && task.etag != stands.etag {
+            return Err(Error::Conflict("the reminder was changed since".into()));
+        }
+        let write = reminder_write_update(&task, stands.recurrence.as_ref())?;
         let json = self.provider.update_reminder(&to_json(&write)?)?;
         map_reminder(parse(&json)?)
     }
@@ -1587,6 +1595,7 @@ mod tests {
             completed_at: None,
             created_at: Some("2026-06-20T08:00:00Z".into()),
             updated_at: None,
+            version: None,
             recurrence: None,
         }
     }
@@ -1887,6 +1896,39 @@ mod tests {
         task.scheduled_date = None;
         ready(adapter.update_task(task)).unwrap_err();
         assert_eq!(provider.writes(), 2, "nothing is written");
+    }
+
+    /// What was done to a reminder since Aperio read it is not taken back.
+    #[test]
+    fn an_older_reminder_is_not_written() {
+        let stored = r#"{"id":"r1","list_id":"l1","title":"Bins","due_date":"2026-06-25",
+            "recurrence":"FREQ=WEEKLY","version":"2"}"#;
+        let provider = std::sync::Arc::new(Recording {
+            answer: stored.into(),
+            ..Recording::answering(r#""tzid":null"#)
+        });
+        let adapter = DeviceAdapter::new(provider.clone());
+        let seen = Task {
+            recurrence: None,
+            etag: Some("1".into()),
+            ..map_reminder(parse(stored).unwrap()).unwrap()
+        };
+        let refused = ready(adapter.update_task(seen.clone())).unwrap_err();
+        assert!(matches!(refused, Error::Conflict(_)), "{refused:?}");
+        let elsewhere = Task {
+            id: "r2".into(),
+            ..seen.clone()
+        };
+        let refused = ready(adapter.update_task(elsewhere)).unwrap_err();
+        assert!(matches!(refused, Error::NotFound(_)), "{refused:?}");
+        assert_eq!(provider.writes(), 0);
+
+        let now = Task {
+            etag: Some("2".into()),
+            ..seen
+        };
+        ready(adapter.update_task(now)).unwrap();
+        assert_eq!(provider.last_written()["repeat"]["change"], "clear");
     }
 
     /// A timed event as the native side sends it, with `zones` spliced into
