@@ -865,13 +865,7 @@ impl SyncOrchestrator {
         // this, and a file it skipped by name may hold events it never
         // applied, on any device. The stale resume above already did. A
         // failure leaves the device as it was; the next round retries.
-        //
-        // Where a join of another dataset broke off, this device has part of
-        // that one over its own rows: it says nothing here before it has this
-        // dataset again.
-        if self.pending_dir.join(crate::HELD_FILE).exists() {
-            recovered.push(self.hooks.catch_up(adapter.as_ref()).await?);
-        } else if !resumed && !self.coverage_exact() && self.catch_up_due() {
+        if !resumed && !self.coverage_exact() && self.catch_up_due() {
             if let Err(err) = self
                 .store
                 .set_pref(SYNC_CATCH_UP_TRIED_AT_PREF_KEY, &Utc::now().to_rfc3339())

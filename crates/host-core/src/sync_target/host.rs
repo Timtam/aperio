@@ -237,28 +237,14 @@ impl SyncHost<'_> {
                 let adapter = wrapped(plain, key);
                 let came = match stays && self.onboarding.takes_part(meta) {
                     true => None,
-                    false => Some(
-                        self.onboarding
-                            .accept_remote(adapter.as_ref(), None)
-                            .await?,
-                    ),
+                    false => Some(self.taken_in(adapter.as_ref(), None).await?),
                 };
                 (adapter, key, came)
             }
         };
-        match &key {
-            Some(key) => self.keep_key(key)?,
-            // The flag is never up beside a plain adapter: it is what lets credentials into
-            // the log (`credential_sync`).
-            None => {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
-            }
-        }
-        self.orchestrator.configure(adapter);
-        select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
-        self.keep_place()?;
+        let named = || select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal);
+        self.goes_on(adapter, key, came.as_ref(), named).await?;
         if key.is_some() {
-            self.flag_encrypted()?;
             match &came {
                 Some(came) => self.tell_credentials_of(came),
                 None if meta.is_none() => self.tell_credentials(),
@@ -378,16 +364,77 @@ impl SyncHost<'_> {
             _ => None,
         };
         let adapter = wrapped(plain, key);
-        let joined = self
-            .onboarding
-            .accept_remote(adapter.as_ref(), filled(device_name));
-        let report = joined.await?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
+        let report = self.taken_in(adapter.as_ref(), filled(device_name)).await?;
+        let named = || self.connected(target);
+        self.goes_on(adapter, key, Some(&report), named).await?;
         if key.is_some() {
             self.tell_credentials_of(&report);
         }
         Ok(report)
+    }
+
+    /// Takes in the dataset `adapter` reaches. Where that fails and cannot be taken back either,
+    /// this device syncs with none until it can, at its next start or join.
+    async fn taken_in(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+    ) -> Done<OnboardingReport> {
+        let came = self.onboarding.accept_remote(adapter, device_name).await;
+        if came.is_err() && !self.onboarding.stands() {
+            self.orchestrator.deconfigure();
+        }
+        Ok(came?)
+    }
+
+    /// Syncs with the dataset `adapter` reaches from now on: `named` writes down which account
+    /// that is, and the rest of it is written down here. Where that fails, a dataset that `came`
+    /// is taken back, and this device goes on as before.
+    async fn goes_on(
+        &self,
+        adapter: Arc<dyn SyncAdapter>,
+        key: Option<Key>,
+        came: Option<&OnboardingReport>,
+        named: impl FnOnce() -> Done<()>,
+    ) -> Done<()> {
+        let key_before = e2e_key(self.secrets);
+        let done = async {
+            // The flag is never up beside a plain adapter: it is what lets credentials into
+            // the log (`credential_sync`).
+            if key.is_none() {
+                let prefs = self.prefs();
+                prefs.delete(PREF_E2E_ENABLED).map_err(Refusal::internal)?;
+            }
+            self.orchestrator.configure(adapter);
+            if let Some(key) = &key {
+                self.keep_key(key)?;
+            }
+            named()?;
+            self.keep_place()?;
+            if key.is_some() {
+                self.flag_encrypted()?;
+            }
+            match came {
+                Some(came) => Ok(self.onboarding.joined(came).await?),
+                None => Ok(()),
+            }
+        };
+        let done: Done<()> = done.await;
+        if done.is_err() && came.is_some() {
+            self.orchestrator.deconfigure();
+            self.onboarding.give_up().await?;
+            match &key_before {
+                Some(key) => self.keep_key(key)?,
+                None => self.forget_key(),
+            }
+            let accounts = AccountsRepo::new(self.db);
+            let (prefs, pins, loaded) = (self.prefs(), self.pins(), self.loaded());
+            let before = build_selected(&prefs, &accounts, self.secrets, &pins, &loaded);
+            if let Ok(before) = before {
+                self.orchestrator.configure(before);
+            }
+        }
+        done
     }
 
     /// Start a dataset on a target with what this device holds, encrypted where a passphrase
@@ -402,8 +449,8 @@ impl SyncHost<'_> {
         let plain = self.described(target)?;
         let _hold = self.orchestrator.hold_rounds().await?;
         let (adapter, key, report) = self.begun(plain, device_name, passphrase).await?;
-        self.orchestrator.configure(adapter);
-        self.written_down(target, key)?;
+        let named = || self.connected(target);
+        self.goes_on(adapter, key, None, named).await?;
         if key.is_some() {
             self.tell_credentials();
         }
@@ -426,27 +473,13 @@ impl SyncHost<'_> {
         Ok((adapter, key, report))
     }
 
-    /// The account row, its credentials, the pointer at it, and the key.
-    fn written_down(&self, target: Described<'_>, key: Option<Key>) -> Done<()> {
-        connect(
-            &self.prefs(),
-            &AccountsRepo::new(self.db),
-            self.secrets,
-            &self.loaded(),
-            target.kind,
-            target.values,
-        )?;
-        self.keep_place()?;
-        match key {
-            Some(key) => {
-                self.keep_key(&key)?;
-                self.flag_encrypted()
-            }
-            None => {
-                let _ = self.prefs().delete(PREF_E2E_ENABLED);
-                Ok(())
-            }
-        }
+    /// The account row, its credentials and the pointer at it.
+    fn connected(&self, target: Described<'_>) -> Done<()> {
+        let accounts = AccountsRepo::new(self.db);
+        let (prefs, loaded) = (self.prefs(), self.loaded());
+        let Described { kind, values } = target;
+        connect(&prefs, &accounts, self.secrets, &loaded, kind, values)?;
+        Ok(())
     }
 
     // ── encryption (§19.7) ─────────────────────────────────────────────────
@@ -557,9 +590,7 @@ impl SyncHost<'_> {
         meta.e2e_enabled = false;
         meta.e2e_params = None;
         plain.push_meta(&meta).await?;
-        let _ = self
-            .secrets
-            .delete(SECRET_ACCOUNT_E2E, SecretSlot::SyncEncryptionKey);
+        self.forget_key();
         Ok(done)
     }
 
@@ -622,6 +653,11 @@ impl SyncHost<'_> {
                 &BASE64.encode(key),
             )
             .map_err(|err| Refusal::internal(format!("store the sync key: {err}")))
+    }
+
+    fn forget_key(&self) {
+        let slot = SecretSlot::SyncEncryptionKey;
+        let _ = self.secrets.delete(SECRET_ACCOUNT_E2E, slot);
     }
 
     fn flag_encrypted(&self) -> Done<()> {

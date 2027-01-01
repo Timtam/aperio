@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use cal_core::DayLog;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use sync_core::{
     AccountPayload, EventPayload, RowKey, SettingsPayload, Snapshot, SyncEvent, SyncResult,
@@ -21,18 +21,14 @@ use crate::whitelist::is_synced_key;
 
 /// A row, as the change that writes or deletes it whole. `at` is when it changed last, where
 /// that is known.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub(crate) struct HeldRow {
     pub change: SyncEvent,
     pub at: Option<DateTime<Utc>>,
 }
 
-/// The file what a device holds is written down in, among its pending logs. It is there from
-/// the moment the device takes in a dataset until it has it.
-pub const HELD_FILE: &str = "held.json";
-
 /// The rows of a device, each before what is in it or names it, and what it deleted last.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Held(pub(crate) Vec<HeldRow>);
 
 impl Held {
@@ -58,12 +54,6 @@ impl Held {
         }));
         in_order(&mut rows);
         Ok(Self(rows))
-    }
-
-    /// The rows something is held of, those deleted among them.
-    pub fn named(&self) -> HashSet<RowKey> {
-        let rows = self.0.iter();
-        rows.filter_map(|row| row.change.row_key()).collect()
     }
 }
 

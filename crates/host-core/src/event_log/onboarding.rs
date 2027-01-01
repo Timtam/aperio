@@ -38,12 +38,12 @@ use tracing::{debug, info, warn};
 
 use crate::db::SharedConn;
 use crate::event_log::{
-    ApplyReport, EventLogApplier, SnapshotBuilder, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
+    before_join, ApplyReport, EventLogApplier, SnapshotBuilder, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
     SYNC_CURSOR_PREF_KEY,
 };
 use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
-use sync_engine::{Held, HELD_FILE, SYNC_UNREADABLE_LOGS_PREF_KEY};
+use sync_engine::{HeldSecret, SYNC_UNREADABLE_LOGS_PREF_KEY};
 
 /// `user_prefs` key holding the user-chosen device name. Surfaces in
 /// other devices' "known devices" lists via `meta.json`. Optional —
@@ -148,6 +148,9 @@ pub struct OnboardingReport {
     pub detail: ApplyReport,
     /// The accounts of this device the dataset hears of for the first time.
     pub accounts_told: Vec<String>,
+    /// What the dataset is to hear of this device, once it syncs with it
+    /// ([`OnboardingService::joined`]).
+    told: Vec<EventEnvelope>,
 }
 
 impl OnboardingReport {
@@ -395,13 +398,30 @@ impl OnboardingService {
     /// short id prefix in the UI).
     ///
     /// The orchestrator is NOT configured here — the caller installs
-    /// the adapter into the orchestrator after a successful onboard.
-    /// That keeps a half-finished onboarding from leaving the rounds
-    /// running against an inconsistent remote.
+    /// the adapter into the orchestrator after a successful onboard, and
+    /// says so here ([`Self::joined`]). That keeps a half-finished
+    /// onboarding from leaving the rounds running against an inconsistent
+    /// remote. Until then the join can be taken back ([`Self::give_up`]),
+    /// as one that fails here is.
     pub async fn accept_remote(
         &self,
         adapter: &dyn SyncAdapter,
         device_name: Option<&str>,
+    ) -> SyncResult<OnboardingReport> {
+        self.give_up().await?;
+        let secrets = self.applier.held_secrets()?;
+        let joined = self.take_in(adapter, device_name, &secrets).await;
+        if joined.is_err() && self.give_up().await? {
+            self.applier.weigh_secrets(&secrets)?;
+        }
+        joined
+    }
+
+    async fn take_in(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+        secrets: &[HeldSecret],
     ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
         let meta = sync_core::dataset_meta(adapter).await?;
@@ -432,8 +452,8 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
-        let held = self.hold().await?;
-        let secrets = self.applier.held_secrets()?;
+        before_join::keep(&self.db).map_err(before_join::failed)?;
+        let held = self.snapshot_builder.held()?;
         let mut known = match &snapshot {
             Some(snapshot) => sync_engine::rows_named(snapshot)?,
             None => HashSet::new(),
@@ -497,10 +517,10 @@ impl OnboardingService {
         let told = self.applier.weigh_held(held, &known)?;
         report.accounts_told = accounts_in(&told);
         let newer = self.applier.weigh_secrets(secrets)?;
+        report.told = told;
         if meta.e2e_enabled {
             report.accounts_told.extend(newer);
         }
-        self.queue(&told).await?;
 
         // Persist the cursor so the next scheduler round doesn't re-pull the
         // same backlog: the snapshot's time, or the newest foreign file's. If
@@ -532,7 +552,6 @@ impl OnboardingService {
             self.save_device_name(name)?;
         }
         self.mark_onboarded()?;
-        self.forget_held().await;
 
         // §19.11.7: pull every custom sound the freshly-applied
         // snapshot + logs reference. Best-effort: a failure here
@@ -580,9 +599,6 @@ impl OnboardingService {
         &self,
         adapter: &dyn SyncAdapter,
     ) -> SyncResult<OnboardingReport> {
-        if self.held_path().exists() {
-            return self.accept_remote(adapter, None).await;
-        }
         adapter.test_connection().await?;
         let meta = sync_core::dataset_meta(adapter).await?;
 
@@ -689,13 +705,7 @@ impl OnboardingService {
     /// joined or resumed from a snapshot before this existed, so a file it
     /// skipped by name may hold events it never applied. One pass over every
     /// log file (`Self::apply_every_log`); afterwards the record is exact.
-    ///
-    /// Where a join of another dataset broke off, this device has part of that one, and its
-    /// former dataset may hold in its snapshot alone what that went over: it joins anew.
     pub async fn catch_up(&self, adapter: &dyn SyncAdapter) -> SyncResult<OnboardingReport> {
-        if self.held_path().exists() {
-            return self.accept_remote(adapter, None).await;
-        }
         let mut report = OnboardingReport {
             remote_was_empty: false,
             ..Default::default()
@@ -894,40 +904,38 @@ impl OnboardingService {
         })
     }
 
-    /// Where what this device held is while it takes in a dataset.
-    fn held_path(&self) -> PathBuf {
-        self.pending_dir.join(HELD_FILE)
+    /// This device syncs with the dataset `report` is of: the next round tells the others what
+    /// it brought.
+    pub async fn joined(&self, report: &OnboardingReport) -> SyncResult<()> {
+        self.queue(&report.told).await?;
+        before_join::let_go(&self.db).map_err(before_join::failed)
     }
 
-    /// Writes down what this device holds until it took in a dataset, whose rows go over these.
-    /// Where a join broke off, that is what it held before: what stands here since is of the
-    /// other dataset, which is not for this one to hear, or a change of its own, which is
-    /// pending.
-    async fn hold(&self) -> SyncResult<Held> {
-        if let Some(left) = self.held_before().await {
-            return Ok(left);
+    /// Takes back a join that is not [through](Self::joined), and answers whether there was one:
+    /// this device has what it had before, and what was changed here meanwhile. Nothing else may
+    /// join or sync.
+    pub async fn give_up(&self) -> SyncResult<bool> {
+        if !before_join::put_back(&self.db).map_err(before_join::failed)? {
+            return Ok(false);
         }
-        let held = self.snapshot_builder.held()?;
-        let bytes = serde_json::to_vec(&held)?;
-        self.write_whole(&self.held_path(), &bytes).await?;
-        Ok(held)
+        info!("a join that was not finished is taken back");
+        self.change_again().await?;
+        Ok(true)
     }
 
-    /// What this device held when a join broke off.
-    async fn held_before(&self) -> Option<Held> {
-        let left = tokio::fs::read(self.held_path()).await.ok()?;
-        let left = serde_json::from_slice(&left);
-        left.map_err(|err| warn!(?err, "what was held before does not read"))
-            .ok()
+    /// Whether no join is left that is neither [through](Self::joined) nor
+    /// [taken back](Self::give_up).
+    pub fn stands(&self) -> bool {
+        matches!(before_join::is_kept(&self.db), Ok(false))
     }
 
-    async fn forget_held(&self) {
-        let path = self.held_path();
-        if let Err(err) = tokio::fs::remove_file(&path).await {
-            if path.exists() {
-                warn!(?err, "what this device held stays written down");
-            }
-        }
+    /// Lays this device's own pending changes over its rows, each where it is the newer.
+    pub(crate) async fn change_again(&self) -> SyncResult<()> {
+        let own = self.own_pending(false, true, false).await?;
+        let holds = Some(SnapshotHolds::Named(HashSet::new()));
+        let mut report = OnboardingReport::default();
+        let pass = self.apply_every_log(Vec::new(), &mut report, holds, own);
+        pass.await.map(|_| ())
     }
 
     /// Writes a file that is there whole or not at all.
@@ -1207,6 +1215,7 @@ impl OnboardingService {
         device_name: Option<&str>,
         e2e_params: Option<sync_core::EncryptionParams>,
     ) -> SyncResult<OnboardingReport> {
+        self.give_up().await?;
         adapter.test_connection().await?;
         // Pointing at a (possibly different) remote invalidates every
         // remote-missing sound verdict from the previous backend.
@@ -1240,11 +1249,6 @@ impl OnboardingService {
                 "adopt_local deleted the old dataset's log files"
             );
         }
-        // What a join that broke off went over stands again, where it is the newer.
-        if let Some(left) = self.held_before().await {
-            let all = left.named();
-            self.applier.weigh_held(left, &all)?;
-        }
         let snapshot_ts = Utc::now();
         let mut snapshot = self.snapshot_builder.build_at(snapshot_ts, None)?;
         // A dataset started without a passphrase is plaintext: no secret in
@@ -1274,7 +1278,6 @@ impl OnboardingService {
             self.save_device_name(name)?;
         }
         self.mark_onboarded()?;
-        self.forget_held().await;
 
         Ok(OnboardingReport {
             remote_was_empty,
@@ -1491,8 +1494,7 @@ impl OnboardingService {
     }
 
     /// Forget every row's clock (`sync_row_clock`), and where this device
-    /// syncs: it joins a dataset, maybe another one, and does not take part in
-    /// the one before any more, even if the join breaks off.
+    /// syncs: it joins a dataset, maybe another one.
     fn forget_dataset(&self) -> SyncResult<()> {
         UserPrefsRepo::new(&self.db)
             .delete(PREF_PLACE)
@@ -1886,47 +1888,39 @@ mod tests {
         )
     }
 
-    /// An app that ends while it takes in a dataset has the rows of that over its own. What it
-    /// held counts, whatever it does next: joins again, goes on with its former dataset, or
-    /// begins one.
+    /// An app that ends while it takes in a dataset has the rows of that over its own. Whatever
+    /// it does next, it has what it had before, and no more.
     #[tokio::test]
-    async fn a_join_that_broke_off_loses_nothing() {
-        for next in ["join", "round", "stale round", "begin"] {
+    async fn a_join_that_broke_off_is_taken_back() {
+        for next in ["join", "begin", "round"] {
             let (dir, db) = fresh_db();
             let pending = dir.path().join("pending");
             let svc = build_service_with_pending(db.shared(), pending.clone());
             let local = Arc::new(LocalAdapter::new(db.shared()));
-            let store = crate::event_log::DesktopSyncStore::new(db.shared(), Arc::clone(&local));
             let label = local.create_color_label("Own", "#112233").unwrap();
-            let id = label.id.as_str().to_owned();
-            let key = sync_core::RowKey::named("color_label", id.clone()).unwrap();
-            let whole = sync_engine::RowWrite::Whole;
-            sync_engine::SyncStore::advance_row_clock(&store, &key, Utc::now(), whole).unwrap();
-            svc.hold().await.unwrap();
+            before_join::keep(&db.shared()).unwrap();
             svc.forget_dataset().unwrap();
-            local.delete_color_label(&id).unwrap();
+            local.delete_color_label(label.id.as_str()).unwrap();
+            local.create_color_label("Foreign", "#112233").unwrap();
 
             let remote = FakeAdapter::new();
             remote.install_meta(MetaJson::fresh("1.0.0"));
-            let done = match next {
-                "join" => svc.accept_remote(&remote, None).await,
-                "round" => svc.catch_up(&remote).await,
-                "stale round" => svc.resume_from_stale(&remote).await,
-                _ => svc.adopt_local(&remote, None, None).await,
-            };
-            done.unwrap();
+            match next {
+                "join" => {
+                    let report = svc.accept_remote(&remote, None).await.unwrap();
+                    svc.joined(&report).await.unwrap();
+                }
+                "begin" => drop(svc.adopt_local(&remote, None, None).await.unwrap()),
+                _ => assert!(svc.give_up().await.unwrap()),
+            }
+            assert!(!svc.give_up().await.unwrap(), "{next}");
 
             let names = local.list_color_labels().unwrap();
-            assert_eq!(names.len(), 1, "{next}");
+            let names: Vec<_> = names.iter().map(|label| &*label.name).collect();
+            assert_eq!(names, ["Own"], "{next}");
             // What goes up with the next round, or is in the new dataset's snapshot.
-            let files = std::fs::read_dir(&pending).unwrap();
-            let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
-            assert_eq!(
-                files.len(),
-                usize::from(next != "begin"),
-                "{next}: {files:?}"
-            );
-            assert!(!pending.join("held.json").exists());
+            let files = std::fs::read_dir(&pending).into_iter().flatten().count();
+            assert_eq!(files, usize::from(next == "join"), "{next}");
         }
     }
 

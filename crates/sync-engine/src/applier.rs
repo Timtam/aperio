@@ -507,7 +507,7 @@ impl EventLogApplier {
     }
 
     /// The secrets of this device's accounts of which it knows when they changed, to weigh
-    /// beside what it [holds](Held): that one is written down, they never are.
+    /// beside what it [holds](Held).
     pub fn held_secrets(&self) -> SyncResult<Vec<HeldSecret>> {
         let clocks = self.store.row_clocks().map_err(store_to_sync)?;
         let held = clocks.into_iter().filter_map(|(key, clock)| {
@@ -531,7 +531,7 @@ impl EventLogApplier {
 
     /// Puts back every secret that changed here later than in the dataset this device took in
     /// since, with the time it changed. Answers their accounts, of which the others are to hear.
-    pub fn weigh_secrets(&self, held: Vec<HeldSecret>) -> SyncResult<Vec<String>> {
+    pub fn weigh_secrets(&self, held: &[HeldSecret]) -> SyncResult<Vec<String>> {
         let mut told = Vec::new();
         for held in held {
             let clock = self.store.row_clock(&held.key).map_err(store_to_sync)?;
@@ -549,7 +549,7 @@ impl EventLogApplier {
             let write = RowWrite::Whole;
             let dated = self.store.advance_row_clock(&held.key, held.at, write);
             dated.map_err(store_to_sync)?;
-            told.push(held.account);
+            told.push(held.account.clone());
         }
         Ok(told)
     }

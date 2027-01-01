@@ -934,11 +934,12 @@ async fn the_newer_password_stands() {
     }
 }
 
-/// A join that fails at its end leaves the device with the dataset it had: that stands again,
-/// and hears nothing of the other one, only what was done here since.
+/// A join that does not reach its end leaves the device with the dataset it had, which hears
+/// nothing of the other one: whether it is refused, taken back once it came, or the app ends
+/// before it is written down. What was changed here meanwhile stands.
 #[tokio::test]
 async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
-    for compacted in [true, false] {
+    for (comes, ends) in [(false, false), (true, false), (true, true)] {
         let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (stays, leaves, other) = (Device::new(), Device::new(), Device::new());
         stays.starts(home.path(), None).await;
@@ -956,33 +957,67 @@ async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
         other.deletes("Both");
         other.makes("Foreign");
         other.round().await.unwrap();
-        if !compacted {
-            std::fs::remove_file(home.path().join("snapshot.json")).unwrap();
-        }
 
         let target = Stubborn::at(&other);
-        target.refuses.store(true, Ordering::SeqCst);
+        target.refuses.store(!comes, Ordering::SeqCst);
         let onboarding = leaves.host().onboarding;
-        let refused = onboarding.accept_remote(target.as_ref(), None).await;
-        refused.unwrap_err();
-        assert!(leaves.has("Foreign") && !leaves.has("Both"));
+        let joined = onboarding.accept_remote(target.as_ref(), None).await;
+        assert_eq!(joined.is_ok(), comes);
+        assert_eq!((leaves.has("Foreign"), leaves.has("Both")), (comes, !comes));
         leaves.makes("Since");
-        // Nothing goes up before the device has its dataset again.
-        let back = Stubborn::at(&leaves);
-        back.refuses.store(true, Ordering::SeqCst);
-        leaves.round().await.unwrap_err();
-        stays.round().await.unwrap();
-        assert_eq!(stays.names(), ["Both"]);
-        back.refuses.store(false, Ordering::SeqCst);
+        leaves.parts.sync.writer.flush().await;
+        assert_eq!(!ends && onboarding.give_up().await.unwrap(), comes && !ends);
+        let leaves = match ends {
+            true => leaves.reopened(),
+            false => leaves,
+        };
+        assert_eq!(leaves.names(), ["Both", "Since"]);
         leaves.round().await.unwrap();
         stays.round().await.unwrap();
         for device in [&leaves, &stays] {
-            assert!(device.has("Both") && device.has("Since"));
+            assert_eq!(device.names(), ["Both", "Since"]);
             let task = device.task(&task).expect("its list stands");
             assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
         }
-        assert!(!stays.has("Foreign"));
     }
+}
+
+/// Where a dataset came but cannot be written down as this device's, it goes again, and the
+/// device syncs as before, with the key it had.
+#[tokio::test]
+async fn a_dataset_that_cannot_be_written_down_goes_again() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (leaves, other) = (Device::new(), Device::new());
+    leaves.starts(home.path(), Some(PASSPHRASE)).await;
+    leaves.makes("Own");
+    leaves.round().await.unwrap();
+    other.starts(elsewhere.path(), Some("another one")).await;
+    other.makes("Foreign");
+    other.round().await.unwrap();
+
+    let here = leaves.host().place().unwrap();
+    let refuse = format!(
+        "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs
+         WHEN NEW.key = 'sync.place' AND NEW.value <> '{here}'
+         BEGIN SELECT RAISE(ABORT, 'full'); END"
+    );
+    leaves
+        .shared
+        .lock()
+        .unwrap()
+        .execute_batch(&refuse)
+        .unwrap();
+    let refused = leaves.joins(elsewhere.path(), Some("another one")).await;
+    assert_eq!(refused, Err("internal"));
+    assert_eq!(leaves.names(), ["Own"]);
+    let allow = "DROP TRIGGER refuses";
+    leaves.shared.lock().unwrap().execute_batch(allow).unwrap();
+    leaves.makes("Since");
+    leaves.round().await.unwrap();
+    assert_eq!(leaves.reopened().names(), ["Own", "Since"]);
+    let joins = Device::new();
+    joins.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+    assert_eq!(joins.names(), ["Own", "Since"]);
 }
 
 /// What changed here after another device deleted it stands as it was, and so does what only
@@ -1072,15 +1107,6 @@ async fn a_device_comes_back_to_a_dataset() {
     assert_eq!(stays.names(), leaves.names());
     // Choosing what is chosen brings nothing.
     assert_eq!(leaves.selects(None).await, Ok(false));
-    // After a join that broke off it does.
-    let (folder, other) = (tempfile::tempdir().unwrap(), Device::new());
-    other.starts(folder.path(), None).await;
-    let target = Stubborn::at(&other);
-    target.refuses.store(true, Ordering::SeqCst);
-    let onboarding = leaves.host().onboarding;
-    let refused = onboarding.accept_remote(target.as_ref(), None).await;
-    refused.unwrap_err();
-    assert_eq!(leaves.selects(None).await, Ok(true));
 }
 
 /// Whoever agreed to a dataset does not begin one where it went meanwhile, and a snapshot
