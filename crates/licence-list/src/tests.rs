@@ -163,6 +163,112 @@ fn a_library_is_passed_on_with_its_texts() {
     assert!(both[1].contains("Redistribution and use"));
 }
 
+/// What no file of the library itself is about gets the known text: its one file is about the
+/// other licence, or belongs to something it took over.
+#[test]
+fn a_text_that_is_missing_is_added() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let file = folder.path().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let texts = |licence| texts_of("it", licence, Files::of(folder.path(), true), "Ada");
+    write("LICENSE.spdx", "PackageName: it");
+    write("vendor/LICENSE", "Taken over");
+    let both = texts("MIT");
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(both[0].starts_with("Copyright (c) Ada"));
+    assert_eq!(both[1], "Taken over");
+    write("LICENSE.MIT", "Own");
+    assert_eq!(texts("MIT"), ["Own", "Taken over"]);
+    assert_eq!(texts("MIT OR BSD-3-Clause"), ["Own", "Taken over"]);
+    let both = texts("BSD-3-Clause AND MIT");
+    assert_eq!(both[1..], ["Own", "Taken over"]);
+    assert!(both[0].contains("endorse"), "{both:?}");
+    // One that names none is about all of them.
+    write("LICENSE", "All");
+    assert_eq!(texts("BSD-3-Clause AND MIT"), ["All", "Own", "Taken over"]);
+    let with = known("Apache-2.0 WITH LLVM-exception", "Ada").unwrap();
+    assert!(with[0].contains("Apache License") && with[1].contains("LLVM Exceptions"));
+}
+
+/// Our own crates are no libraries: not the app itself, whatever licence lies beside it, and
+/// none that has no licence file. One that was taken over is.
+#[test]
+fn our_own_crates_are_none_of_the_libraries() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = |source: Option<&str>, is_root: bool| {
+        let package: Package = serde_json::from_value(json!({
+            "id": "it", "name": "it", "version": "1.0.0", "authors": [], "targets": [],
+            "manifest_path": folder.path().join("Cargo.toml"), "source": source, "license": "MIT"
+        }))
+        .unwrap();
+        let mut list = List::default();
+        list.add_crate(&package, is_root);
+        let names = list.libraries.into_keys().map(|(name, _)| name);
+        names.collect::<Vec<_>>()
+    };
+    let adapter = Some("git+https://github.com/aperio-cal/caldav?tag=v1#1");
+    let other = Some("registry+https://github.com/rust-lang/crates.io-index");
+    assert!(names(None, false).is_empty());
+    assert!(names(adapter, false).is_empty());
+    assert_eq!(names(other, false), ["it"]);
+    fs::write(folder.path().join("LICENSE-MIT"), "MIT").unwrap();
+    assert!(names(None, true).is_empty());
+    assert_eq!(names(None, false), ["it"]);
+}
+
+/// The npm packages come with what they say of themselves. A build that is passed on needs all
+/// of them but those for another system.
+#[test]
+fn the_npm_packages_are_read_where_they_are_installed() {
+    let folder = tempfile::tempdir().unwrap();
+    let list = |is_passed_on: bool| {
+        let mut list = List::default();
+        list.packages_for(folder.path(), &["tool"], is_passed_on);
+        Licences::read(&list.said().to_string())
+    };
+    let stops = || {
+        let asked = std::panic::AssertUnwindSafe(|| drop(list(true)));
+        let why = std::panic::catch_unwind(asked).expect_err("it stops");
+        let why = why.downcast_ref::<String>().cloned();
+        why.unwrap_or_else(|| "the licences of the npm packages are missing".into())
+    };
+    assert!(list(false).libraries().is_empty());
+    assert!(stops().contains("npm packages are missing"));
+
+    let write = |name: &str, said: Value| {
+        let file = folder.path().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, said.to_string()).unwrap();
+    };
+    let needs = json!({ "a": "1", "tool": "1", "late": "1", "elsewhere": "1" });
+    let places = json!({
+        "": { "dependencies": needs }, "node_modules/a": {}, "node_modules/tool": {},
+        "node_modules/late": {}, "node_modules/elsewhere": { "optional": true }
+    });
+    write("package-lock.json", json!({ "packages": places }));
+    let author = json!({ "name": "Ada" });
+    write(
+        "node_modules/a/package.json",
+        json!({ "name": "a", "version": "1.2.3", "license": "MIT", "author": author }),
+    );
+    write("node_modules/tool/package.json", json!({ "name": "tool" }));
+    let read = list(false);
+    let rows = read.libraries();
+    assert_eq!((rows.len(), &*rows[0].title), (1, "a 1.2.3"));
+    assert_eq!(&*rows[0].licence, "MIT");
+    assert!(read.text(0).unwrap().starts_with("Copyright (c) Ada\n"));
+    assert!(stops().contains("node_modules/late is not installed"));
+    write(
+        "node_modules/late/package.json",
+        json!({ "name": "late", "version": "1.0.0", "license": "ISC" }),
+    );
+    fs::write(folder.path().join("node_modules/late/LICENSE"), "Late").unwrap();
+    assert_eq!(list(true).libraries().len(), 2);
+}
+
 #[test]
 #[should_panic(expected = "it brings no licence text")]
 fn a_library_without_a_text_stops_the_build() {

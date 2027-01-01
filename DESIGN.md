@@ -3991,7 +3991,9 @@ dem ganzen Text ihrer Lizenz: Die meisten darf man nur mit ihrem Urhebervermerk 
   Manifest der Crate, die es mitbringt (`package.metadata.licences`). Bei fremden Bibliotheken
   zählt jede Lizenzdatei, auch eine tief in ihren Ordnern: Sie gehört zu etwas Übernommenem.
 - **Eine Bibliothek ohne Lizenztext bricht den Build ab.** Nennt sie nur den Namen ihrer Lizenz,
-  kommt deren Text aus `crates/licence-list/texts`.
+  kommt deren Text aus `crates/licence-list/texts`. Das gilt auch, wenn ihre Dateien nur eine von
+  zwei nötigen Lizenzen enthalten oder allein zu etwas Übernommenem gehören. Ein Release-Bau
+  bricht außerdem ab, wenn ein npm-Paket aus dem Lockfile nicht installiert ist.
 - Die App gibt das Ergebnis beim Öffnen mit (`Setup.licences`). `about` nennt die Bibliotheken
   nach Namen sortiert, `library_licence` den Text einer davon.
 

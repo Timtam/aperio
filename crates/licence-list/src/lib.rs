@@ -25,14 +25,33 @@ use serde_json::{json, Value};
 pub const FILE: &str = "licences.json";
 
 /// The texts of licences some libraries name and do not bring along. `{holder}` is who wrote them.
-const TEXTS: [(&str, &str); 6] = [
+const TEXTS: [(&str, &str); 7] = [
     ("MIT", include_str!("../texts/MIT.txt")),
     ("Apache-2.0", include_str!("../texts/Apache-2.0.txt")),
     ("BSD-2-Clause", include_str!("../texts/BSD-2-Clause.txt")),
     ("BSD-3-Clause", include_str!("../texts/BSD-3-Clause.txt")),
     ("MPL-2.0", include_str!("../texts/MPL-2.0.txt")),
     ("BSL-1.0", include_str!("../texts/BSL-1.0.txt")),
+    ("Unicode-3.0", include_str!("../texts/Unicode-3.0.txt")),
 ];
+
+/// What `WITH` adds to one of them.
+const LLVM_EXCEPTION: &str = include_str!("../texts/LLVM-exception.txt");
+
+/// Who wrote what Rust's own library is made of, for the systems the apps are built for. It is
+/// what Rust says itself, in `share/doc/rust/COPYRIGHT-library.html`.
+const OF_RUST: &str = "The Rust Project Developers
+Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign
+Copyright (c) 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2013-2014 RAD Game Tools and Valve Software
+Copyright (c) 2014 Alex Crichton
+Copyright (c) 2015 Andrew Gallant
+Copyright (c) 2015 The Gimli Developers
+Copyright (c) 2016 Amanieu d'Antras
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+Copyright (c) 2019 The Crossbeam Project Developers
+Copyright (c) Jonas Schievink";
 
 /// The libraries of an app.
 #[derive(Default)]
@@ -96,9 +115,10 @@ impl List {
         }
         self.named([Named {
             name: "Rust standard library".into(),
-            licence: "MIT OR Apache-2.0".into(),
+            licence: "(MIT OR Apache-2.0) AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
+                .into(),
             source: "https://github.com/rust-lang/rust".into(),
-            holder: "The Rust Project contributors".into(),
+            holder: OF_RUST.into(),
             text: None,
         }]);
     }
@@ -113,10 +133,12 @@ impl List {
         for more in brings.into_iter().flatten() {
             let said = |key: &str| more[key].as_str().map(str::to_owned);
             let file = said("file").expect("what a crate brings names its licence file");
+            let file = folder.join(file);
+            again_after(&file);
             let library = Library {
                 licence: said("licence").expect("what a crate brings names its licence"),
                 source: said("source"),
-                texts: vec![unwrapped(&read(&folder.join(file)))],
+                texts: vec![unwrapped(&read(&file))],
             };
             let name = said("name").expect("what a crate brings has a name");
             self.libraries.insert((name, String::new()), library);
@@ -131,6 +153,9 @@ impl List {
         }
         if is_ours && (is_root || files.are_none()) {
             return;
+        }
+        if package.source.is_none() {
+            files.all().for_each(|it| again_after(it));
         }
         let licence = package.license.clone().unwrap_or_default();
         let holder = package.authors.join(", ");
@@ -153,24 +178,32 @@ impl List {
     /// names those that only help to build, with what only they need.
     ///
     /// Where nothing is installed there are none: a check of the Rust code alone needs no npm.
-    /// A build that is passed on does.
+    /// A build that is passed on does, and everything the lockfile names.
     pub fn packages(&mut self, folder: impl AsRef<Path>, without: &[&str]) {
-        let folder = folder.as_ref();
+        let is_passed_on = env::var("PROFILE").is_ok_and(|it| it == "release");
+        self.packages_for(folder.as_ref(), without, is_passed_on);
+    }
+
+    fn packages_for(&mut self, folder: &Path, without: &[&str], is_passed_on: bool) {
         again_after(&folder.join("package-lock.json"));
-        again_after(&folder.join("node_modules/.package-lock.json"));
         if !folder.join("node_modules").is_dir() {
-            let is_passed_on = env::var("PROFILE").is_ok_and(|it| it == "release");
             assert!(
                 !is_passed_on,
                 "the licences of the npm packages are missing: `npm ci` first"
             );
             return;
         }
+        again_after(&folder.join("node_modules/.package-lock.json"));
         let lock = read(&folder.join("package-lock.json"));
         let lock: Lock = serde_json::from_str(&lock).expect("package-lock.json is read");
         for place in lock.used(without) {
-            // One for another system is not installed.
             let Ok(package) = fs::read_to_string(folder.join(&place).join("package.json")) else {
+                // One for another system.
+                let may_be_missing = lock.packages[&place].optional;
+                assert!(
+                    may_be_missing || !is_passed_on,
+                    "{place} is not installed: `npm ci` first"
+                );
                 continue;
             };
             let package: Value = serde_json::from_str(&package).expect("a package.json is read");
@@ -357,7 +390,19 @@ impl Files {
     }
 
     fn are_none(&self) -> bool {
-        self.own.is_empty() && self.within.is_empty()
+        self.all().next().is_none()
+    }
+
+    fn all(&self) -> impl Iterator<Item = &PathBuf> {
+        self.own.iter().chain(&self.within)
+    }
+
+    /// Whether nothing of the library itself says `part` of its `licence`. A file that names no
+    /// licence says all of it.
+    fn lack(&self, part: &str, licence: &str) -> bool {
+        let (all, part) = (words_of(licence), words_of(part));
+        let names_one = self.own.iter().all(|it| is_about(it, &all));
+        names_one && !self.own.iter().any(|it| is_about(it, &part))
     }
 }
 
@@ -377,10 +422,10 @@ fn is_of_licences(name: &str) -> bool {
 /// Whether the file `name` is for a machine. What a text ends in can be anything, as in
 /// `LICENSE.MIT` and `LICENSE-2.0`.
 fn is_code(name: &str) -> bool {
-    const KINDS: [&str; 31] = [
+    const KINDS: [&str; 32] = [
         "c", "cjs", "cpp", "css", "cts", "go", "h", "hbs", "hpp", "html", "java", "js", "json",
-        "jsx", "kt", "lock", "map", "mjs", "mts", "png", "py", "rs", "sh", "svg", "swift", "toml",
-        "ts", "tsx", "xml", "yaml", "yml",
+        "jsx", "kt", "lock", "map", "mjs", "mts", "png", "py", "rs", "sh", "spdx", "svg", "swift",
+        "toml", "ts", "tsx", "xml", "yaml", "yml",
     ];
     let kind = name.rsplit_once('.').map(|(_, kind)| kind);
     kind.is_some_and(|it| KINDS.contains(&it))
@@ -388,44 +433,56 @@ fn is_code(name: &str) -> bool {
 
 /// The texts of a library, from its `files`. Of several licences to choose from MIT alone, where
 /// it stands by itself: it says the least. What is of none of them stays, as it is about what the
-/// library took over. Without a file the known text of the one it names.
+/// library took over. For what no file of its own is about the known text stands in.
 fn texts_of(name: &str, licence: &str, mut files: Files, holder: &str) -> Vec<String> {
-    let choice: Vec<&str> = licence.split(['/', ' ', '(', ')']).collect();
-    let is_ours_to_choose = !choice.contains(&"AND") && choice.contains(&"MIT");
-    // As in `LICENSE-APACHE` for `Apache-2.0`.
-    let others = choice.iter().map(|it| it.to_lowercase());
-    let others = others.filter_map(|it| it.split('-').next().map(str::to_owned));
-    let others: Vec<String> = others
-        .filter(|it| !["", "mit", "or", "with"].contains(&&**it))
-        .collect();
-    let says = |file: &PathBuf, what: &dyn Fn(&str) -> bool| {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let name = name.to_lowercase();
-        name.split(|it: char| !it.is_alphanumeric()).any(what)
-    };
-    if is_ours_to_choose && files.own.iter().any(|it| says(it, &|word| word == "mit")) {
-        let is_other = |word: &str| others.iter().any(|it| word.starts_with(it));
-        files.own.retain(|it| !says(it, &is_other));
-    }
-    let files = files.own.iter().chain(&files.within);
-    let texts = files.map(|it| unwrapped(&read(it)));
-    let texts: Vec<String> = texts.filter(|it| !it.is_empty()).collect();
-    if !texts.is_empty() {
-        return texts;
-    }
+    let parts: Vec<&str> = licence.split(" AND ").collect();
+    let missing = parts.iter().filter(|it| files.lack(it, licence));
     let holder = match holder.trim() {
         "" => format!("the authors of {name}"),
         holder => holder.to_owned(),
     };
-    let known = licence.split(" AND ").map(|part| {
-        let part: Vec<&str> = part.split(['/', ' ', '(', ')']).collect();
-        let text = TEXTS.iter().find(|(known, _)| part.contains(known));
-        let (_, text) = text.unwrap_or_else(|| {
+    let missing = missing.flat_map(|part| {
+        known(part, &holder).unwrap_or_else(|| {
             panic!("{name} brings no licence text, and nobody here knows one of `{licence}`")
-        });
-        unwrapped(&text.replace("{holder}", &holder))
+        })
     });
-    known.collect()
+    let missing: Vec<String> = missing.collect();
+    let (mit, others): (Vec<_>, Vec<_>) = words_of(licence).into_iter().partition(|it| it == "mit");
+    let is_there = !mit.is_empty() && files.own.iter().any(|it| is_about(it, &mit));
+    if parts.len() == 1 && is_there {
+        files.own.retain(|it| !is_about(it, &others));
+    }
+    let texts = files.all().map(|it| unwrapped(&read(it)));
+    missing.into_iter().chain(texts).collect()
+}
+
+/// The text of `part`, one licence or several to choose from, and of what it is `WITH`.
+fn known(part: &str, holder: &str) -> Option<Vec<String>> {
+    let is_sign = |it: char| "/() ".contains(it);
+    let words: Vec<&str> = part.split(is_sign).collect();
+    let (id, text) = TEXTS.iter().find(|(known, _)| words.contains(known))?;
+    let mut texts = vec![unwrapped(&text.replace("{holder}", holder))];
+    if part.contains(&format!("{id} WITH LLVM-exception")) {
+        texts.push(unwrapped(LLVM_EXCEPTION));
+    }
+    Some(texts)
+}
+
+/// What the licences in `licence` are called in the name of a file, as `apache` for `Apache-2.0`
+/// in `LICENSE-APACHE`.
+fn words_of(licence: &str) -> Vec<String> {
+    let words = licence.split(['/', ' ', '(', ')']);
+    let words = words.filter(|it| !["", "AND", "OR", "WITH"].contains(it));
+    let first = words.filter_map(|it| it.split('-').next());
+    first.map(str::to_lowercase).collect()
+}
+
+/// Whether the name of `file` says one of `words`.
+fn is_about(file: &Path, words: &[String]) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_lowercase();
+    let mut said = name.split(|it: char| !it.is_alphanumeric());
+    said.any(|said| words.iter().any(|it| said.starts_with(&**it)))
 }
 
 /// What `cargo metadata` says, as far as it is asked here.
@@ -531,6 +588,9 @@ struct Locked {
     /// It stands for a folder of ours, which is at [`Self::resolved`].
     #[serde(default)]
     link: bool,
+    /// It may be missing where it is installed, mostly as it is for another system.
+    #[serde(default)]
+    optional: bool,
     resolved: Option<String>,
 }
 
