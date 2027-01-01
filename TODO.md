@@ -352,6 +352,25 @@ Siehe DESIGN §4.2.
       Veröffentlicht wird sie, wenn Toni es sagt.
     - [ ] Konten und Abgleichsziel auch auf dem Tablet ändern: bisher geht das
       nur auf einem anderen Gerät.
+    - [ ] Auch für die anderen reMarkable-Tablets bauen (Toni, 2027-01-01):
+      bisher nur für das Paper Pro Move. Nachgesehen am 2027-01-01 (Wikipedia,
+      AppLoad, Rezepte im Vellum-Katalog); AppLoad gibt es für alle.
+      - Zwei Prozessorarten, also zwei Programme: 64 Bit (`aarch64`) für Move,
+        Paper Pro und Paper Pure, das läuft vermutlich schon wie gebaut;
+        32 Bit (`armv7`) für reMarkable 1 und 2, das baut unsere CI noch nicht.
+        Zu prüfen sind dort der C-Code (SQLite, `ring`), die Fassung der glibc
+        und der Speicher (das reMarkable 1 hat nur 512 MB).
+      - Ein zweites Format: 3 zu 4 statt des schmalen Move, mit 1404 × 1872
+        Punkten (reMarkable 1, 2 und Paper Pure, 10,3 Zoll) und 1620 × 2160
+        (Paper Pro, 11,8 Zoll). `app/manifest.json` steht auf `move`, und die
+        Tests der Oberfläche kennen nur 954 × 1696. Auf der größeren Fläche
+        sollen Schrift und Knöpfe gleich groß bleiben und mehr zu sehen sein.
+      - Drei ohne Farbe (reMarkable 1, 2 und Paper Pure): Was dort an der Farbe
+        eines Kalenders hängt, braucht auch einen Namen oder ein Zeichen.
+      - Ein Paket für jede Prozessorart, und in der Anleitung steht, welches
+        Gerät welches braucht.
+      - Zum Ausprobieren haben wir nur das Move. Für jedes andere braucht es
+        jemanden, der es hat, oder es heißt so lange „ungetestet“.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
@@ -1888,10 +1907,10 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
     macht es so. Ein fertig gebautes Programm nehmen die Betreuer ungern, ein
     eigenes Quellarchiv mit anderem Inhalt als im Repository haben sie bei
     einem anderen Programm beanstandet.
-  - [ ] Im Rezept stehen: nur `aarch64`; die anderen Modelle ausgeschlossen,
-    solange `app/manifest.json` auf das Move eingestellt ist (oder vorher
-    entscheiden, ob Aperio auch dort laufen soll); `appload` als Bedingung,
-    die Systemfassung prüft AppLoad schon selbst. Beim Entfernen bleiben die
+  - [ ] Im Rezept stehen: `aarch64`, und `armv7`, sobald es das gibt; die
+    Modelle ausgeschlossen, für die noch nicht gebaut wird (A11, Stufe 7:
+    die anderen Tablets); `appload` als Bedingung, die Systemfassung prüft
+    AppLoad schon selbst. Beim Entfernen bleiben die
     Daten in `/home/root/.local/share/aperio`, nur `vellum purge`
     (`VELLUM_PURGE=1`) löscht sie.
   - [ ] Eingereicht wird von Toni: Vellum nimmt Anfragen nur von Menschen an,
