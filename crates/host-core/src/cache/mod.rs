@@ -248,12 +248,12 @@ pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub(crate) use series::kept_series_rows;
 pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
+pub(crate) use swr::{changes_since, reread_contacts, reread_tasks};
 pub use swr::{
     covers, event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events,
     refresh_sections, refresh_tasks, spawn_item_refresh, spawn_read_refresh, ReadRefresh,
     SWR_TTL_SECS,
 };
-pub(crate) use swr::{reread_contacts, reread_tasks};
 
 /// The "unbounded" snapshot window recorded for folder-complete containers
 /// (their cache holds the WHOLE collection, so any view range is covered).
@@ -1694,7 +1694,6 @@ impl CacheStore {
 
     /// The rows as the provider had them: what a write is compared with. What
     /// is shown is [`Self::shown_contacts`].
-    #[cfg(test)]
     pub(crate) fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
         self.read_by_list("cache_contacts", account, list)
     }

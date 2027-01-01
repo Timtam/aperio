@@ -2619,6 +2619,63 @@ async fn full_resync_preserves_unfetched_resources() {
     assert_eq!(b.title, "Updated");
 }
 
+/// A book of which the second read leaves out one contact without saying that it is gone.
+struct PartialBook(Vec<String>);
+
+#[async_trait]
+impl cal_core::ContactsFeature for PartialBook {
+    async fn list_contact_lists(&self) -> cal_core::Result<Vec<cal_core::ContactList>> {
+        unreachable!()
+    }
+    async fn get_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
+        unreachable!("the delta is used")
+    }
+    async fn get_contacts_delta(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> cal_core::Result<cal_core::ChangeSet<Contact>> {
+        Ok(cal_core::ChangeSet {
+            changes: vec![contact("X:b|2")],
+            unfetched: self.0.clone(),
+            full_resync: true,
+            ..Default::default()
+        })
+    }
+    async fn search_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
+        unreachable!()
+    }
+    async fn create_contact(&self, _: &str, _: cal_core::NewContact) -> cal_core::Result<Contact> {
+        unreachable!()
+    }
+    async fn update_contact(&self, _: Contact) -> cal_core::Result<Contact> {
+        unreachable!()
+    }
+    async fn delete_contact(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
+        unreachable!()
+    }
+}
+
+/// A contact the adapter could not read stays; one it says nothing of is gone.
+#[tokio::test]
+async fn full_resync_preserves_unfetched_contacts() {
+    let store = setup();
+    let rows = ["X:a|1", "X:b|1", "X:c|1"].map(contact);
+    for (unread, left) in [
+        (vec!["a".into()], vec!["X:a|1", "X:b|2"]),
+        (vec![], vec!["X:b|2"]),
+    ] {
+        store.replace_list_contacts(ACC, LIST, &rows).unwrap();
+        let book = PartialBook(unread);
+        let changed = super::swr::refresh_contacts(&store, &book, ACC, LIST).await;
+        assert!(changed.unwrap());
+        let kept = store.read_contacts(ACC, LIST).unwrap();
+        let mut ids: Vec<&str> = kept.iter().map(|row| row.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, left);
+    }
+}
+
 #[test]
 fn read_events_by_native_matches_the_native_column() {
     let store = setup();

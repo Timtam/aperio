@@ -10,7 +10,7 @@ use cal_core::change::{Change, Remaining};
 use cal_core::contact_diff::{laid_over, still_the_one_to_delete};
 use cal_core::{Contact, ContactsFeature, Error, ItemRef};
 
-use crate::cache::{same_contact, CacheStore};
+use crate::cache::{changes_since, native_id, same_contact, CacheStore};
 
 /// How often a write goes out: each time but the first because somebody changed
 /// the contact between the read and the write.
@@ -25,16 +25,30 @@ enum Now {
 }
 
 async fn as_it_is_now(adapter: &dyn ContactsFeature, book: &str, id: &str) -> Now {
-    match adapter.get_contacts(book).await {
-        Ok(rows) => match rows.into_iter().find(|row| same_contact(&row.id, id)) {
-            Some(row) => Now::Standing(Box::new(row)),
-            None => Now::Gone,
-        },
+    let (rows, unread) = match whole_book(adapter, book).await {
+        Ok(read) => read,
         Err(err) => {
             tracing::warn!(%err, book, "the book of a changed contact could not be read again");
-            Now::Unknown
+            return Now::Unknown;
         }
+    };
+    match rows.into_iter().find(|row| same_contact(&row.id, id)) {
+        Some(row) => Now::Standing(Box::new(row)),
+        None if unread.iter().any(|unread| unread == native_id(id)) => Now::Unknown,
+        None => Now::Gone,
     }
+}
+
+/// Every contact of `book`, and the native ids of those that are there and did not read.
+async fn whole_book(
+    adapter: &dyn ContactsFeature,
+    book: &str,
+) -> cal_core::Result<(Vec<Contact>, Vec<String>)> {
+    let all = adapter.get_contacts_delta(book, None);
+    Ok(match changes_since(adapter.offers_changes(), all).await? {
+        Some(all) => (all.changes, all.unfetched),
+        None => (adapter.get_contacts(book).await?, Vec::new()),
+    })
 }
 
 fn gone(id: &str) -> Error {
