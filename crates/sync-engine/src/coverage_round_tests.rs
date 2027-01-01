@@ -629,6 +629,33 @@ async fn a_torn_read_is_fetched_again_and_left_once_torn_again_at_its_size() {
     );
 }
 
+/// What another file brings may need what a file read half brings: both come again.
+#[tokio::test]
+async fn what_did_not_fit_in_beside_a_torn_file_is_fetched_again() {
+    for torn in [false, true] {
+        let (_tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+        mark_exact(&hooks.store);
+        let mut other = session("dev-tablet", 2_000, 1);
+        let mut needs: EventEnvelope = serde_json::from_slice(&other.bytes).unwrap();
+        needs.event = SyncEvent::TaskCreated(sync_core::EventPayload {
+            id: "task".into(),
+            fields: serde_json::json!({ "list_id": "in the other file" }),
+        });
+        other.bytes = serde_json::to_vec(&needs).unwrap();
+        adapter.push_log(&other).await.unwrap();
+        let whole = String::from_utf8(session("dev-desktop", 1_000, 1).bytes).unwrap();
+        let half = format!("{whole}\n{{\"id\":\"ev");
+        let bytes = if torn { &half } else { &whole };
+        peer_file(&adapter, bytes.as_bytes()).await;
+
+        orchestrator.sync_now().await.expect("round");
+
+        let known = if torn { 0 } else { other.bytes.len() as u64 };
+        let name = other.name.to_filename();
+        assert_eq!(applied_length(&hooks.store, &name), Some(known));
+    }
+}
+
 // ---- Review rounds 5 and 6 of #130: what goes up, once ----------------------
 
 /// An own pending file of envelopes at `secs`, named at the first, each line

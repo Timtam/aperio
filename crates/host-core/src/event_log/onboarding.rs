@@ -450,7 +450,7 @@ impl OnboardingService {
                     snapshot_ts = %snapshot.metadata.snapshot_timestamp,
                     "consuming remote snapshot during onboarding",
                 );
-                self.applier.empty(&snapshot)?;
+                self.applier.clear(&snapshot, &held)?;
                 match self.snapshot_builder.apply_of(&snapshot, meta.e2e_enabled) {
                     Ok(outcome) => {
                         starting_cursor = snapshot.metadata.snapshot_timestamp;
@@ -493,14 +493,11 @@ impl OnboardingService {
         known.extend(pass.rows);
         let told = self.applier.weigh_held(held, &known)?;
         report.accounts_told = accounts_in(&told);
+        let newer = self.applier.weigh_secrets(secrets)?;
         if meta.e2e_enabled {
-            let newer = self.applier.weigh_secrets(secrets)?;
             report.accounts_told.extend(newer);
         }
         self.queue(&told).await?;
-        if let Err(err) = tokio::fs::remove_file(self.held_path()).await {
-            warn!(?err, "what this device held stays written down");
-        }
 
         // Persist the cursor so the next scheduler round doesn't re-pull the
         // same backlog: the snapshot's time, or the newest foreign file's. If
@@ -532,6 +529,7 @@ impl OnboardingService {
             self.save_device_name(name)?;
         }
         self.mark_onboarded()?;
+        self.forget_held().await;
 
         // §19.11.7: pull every custom sound the freshly-applied
         // snapshot + logs reference. Best-effort: a failure here
@@ -579,6 +577,9 @@ impl OnboardingService {
         &self,
         adapter: &dyn SyncAdapter,
     ) -> SyncResult<OnboardingReport> {
+        if self.held_path().exists() {
+            return self.accept_remote(adapter, None).await;
+        }
         adapter.test_connection().await?;
         let meta = sync_core::dataset_meta(adapter).await?;
 
@@ -685,7 +686,13 @@ impl OnboardingService {
     /// joined or resumed from a snapshot before this existed, so a file it
     /// skipped by name may hold events it never applied. One pass over every
     /// log file (`Self::apply_every_log`); afterwards the record is exact.
+    ///
+    /// Where a join of another dataset broke off, this device has part of that one, and its
+    /// former dataset may hold in its snapshot alone what that went over: it joins anew.
     pub async fn catch_up(&self, adapter: &dyn SyncAdapter) -> SyncResult<OnboardingReport> {
+        if self.held_path().exists() {
+            return self.accept_remote(adapter, None).await;
+        }
         let mut report = OnboardingReport {
             remote_was_empty: false,
             ..Default::default()
@@ -890,19 +897,31 @@ impl OnboardingService {
     }
 
     /// Writes down what this device holds until it took in a dataset, whose rows go over these.
-    /// An app that ended in between left them: they count too, unless this device went on with
-    /// its former dataset and has all of that again.
+    /// Where an app ended in between, what it held counts too.
     async fn hold(&self, mut held: Held) -> SyncResult<Held> {
+        if let Some(left) = self.held_before().await {
+            held = held.with(left);
+        }
+        let bytes = serde_json::to_vec(&held)?;
+        self.write_whole(&self.held_path(), &bytes).await?;
+        Ok(held)
+    }
+
+    /// What this device held when a join broke off.
+    async fn held_before(&self) -> Option<Held> {
+        let left = tokio::fs::read(self.held_path()).await.ok()?;
+        let left = serde_json::from_slice(&left);
+        left.map_err(|err| warn!(?err, "what was held before does not read"))
+            .ok()
+    }
+
+    async fn forget_held(&self) {
         let path = self.held_path();
-        if let Ok(left) = tokio::fs::read(&path).await {
-            match serde_json::from_slice(&left) {
-                Ok(left) if !self.coverage_exact() => held = held.with(left),
-                Ok(_) => {}
-                Err(err) => warn!(?err, "what was held before does not read"),
+        if let Err(err) = tokio::fs::remove_file(&path).await {
+            if path.exists() {
+                warn!(?err, "what this device held stays written down");
             }
         }
-        self.write_whole(&path, &serde_json::to_vec(&held)?).await?;
-        Ok(held)
     }
 
     /// Writes a file that is there whole or not at all.
@@ -1215,6 +1234,11 @@ impl OnboardingService {
                 "adopt_local deleted the old dataset's log files"
             );
         }
+        // What a join that broke off went over stands again, where it is the newer.
+        if let Some(left) = self.held_before().await {
+            let all = left.named();
+            self.applier.weigh_held(left, &all)?;
+        }
         let snapshot_ts = Utc::now();
         let mut snapshot = self.snapshot_builder.build_at(snapshot_ts, None)?;
         // A dataset started without a passphrase is plaintext: no secret in
@@ -1244,6 +1268,7 @@ impl OnboardingService {
             self.save_device_name(name)?;
         }
         self.mark_onboarded()?;
+        self.forget_held().await;
 
         Ok(OnboardingReport {
             remote_was_empty,
@@ -1855,31 +1880,46 @@ mod tests {
     }
 
     /// An app that ends while it takes in a dataset has the rows of that over its own. What it
-    /// held counts at the next try, unless it went on with its former dataset since.
+    /// held counts, whatever it does next: joins again, goes on with its former dataset, or
+    /// begins one.
     #[tokio::test]
     async fn a_join_that_broke_off_loses_nothing() {
-        for went_on in [false, true] {
+        for next in ["join", "round", "stale round", "begin"] {
             let (dir, db) = fresh_db();
             let pending = dir.path().join("pending");
             let svc = build_service_with_pending(db.shared(), pending.clone());
-            let local = LocalAdapter::new(db.shared());
+            let local = Arc::new(LocalAdapter::new(db.shared()));
+            let store = crate::event_log::DesktopSyncStore::new(db.shared(), Arc::clone(&local));
             let label = local.create_color_label("Own", "#112233").unwrap();
-            svc.hold(svc.snapshot_builder.held().unwrap())
-                .await
-                .unwrap();
-            local.delete_color_label(label.id.as_str()).unwrap();
-            if went_on {
-                svc.save_coverage_exact_since(Utc::now()).unwrap();
-            }
+            let id = label.id.as_str().to_owned();
+            let key = sync_core::RowKey::named("color_label", id.clone()).unwrap();
+            let whole = sync_engine::RowWrite::Whole;
+            sync_engine::SyncStore::advance_row_clock(&store, &key, Utc::now(), whole).unwrap();
+            let held = svc.snapshot_builder.held().unwrap();
+            svc.hold(held).await.unwrap();
+            svc.forget_dataset().unwrap();
+            local.delete_color_label(&id).unwrap();
+
             let remote = FakeAdapter::new();
             remote.install_meta(MetaJson::fresh("1.0.0"));
-            svc.accept_remote(&remote, None).await.unwrap();
+            let done = match next {
+                "join" => svc.accept_remote(&remote, None).await,
+                "round" => svc.catch_up(&remote).await,
+                "stale round" => svc.resume_from_stale(&remote).await,
+                _ => svc.adopt_local(&remote, None, None).await,
+            };
+            done.unwrap();
 
             let names = local.list_color_labels().unwrap();
-            assert_eq!(names.len(), usize::from(!went_on));
+            assert_eq!(names.len(), 1, "{next}");
+            // What goes up with the next round, or is in the new dataset's snapshot.
             let files = std::fs::read_dir(&pending).unwrap();
             let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
-            assert_eq!(files.len(), usize::from(!went_on), "{files:?}");
+            assert_eq!(
+                files.len(),
+                usize::from(next != "begin"),
+                "{next}: {files:?}"
+            );
             assert!(!pending.join("held.json").exists());
         }
     }

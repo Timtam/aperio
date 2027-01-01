@@ -76,6 +76,12 @@ impl Held {
         in_order(&mut rows);
         Held(rows)
     }
+
+    /// The rows something is held of, those deleted among them.
+    pub fn named(&self) -> HashSet<RowKey> {
+        let rows = self.0.iter();
+        rows.filter_map(|row| row.change.row_key()).collect()
+    }
 }
 
 /// Sorts `rows` as [`Held`] has them.
@@ -128,15 +134,22 @@ fn emptied(key: &RowKey, at: DateTime<Utc>) -> Option<SyncEvent> {
     }
 }
 
-/// The changes that leave nothing of what `snapshot` says is empty.
-pub(crate) fn emptied_in(snapshot: &Snapshot) -> SyncResult<Vec<SyncEvent>> {
+/// The changes that leave nothing of what `snapshot` says is empty, or deleted though this
+/// device `held` it. An account stays: what belongs to it here would not come back with it.
+pub(crate) fn gone_in(snapshot: &Snapshot, held: &Held) -> SyncResult<Vec<SyncEvent>> {
     let body = read_body(&snapshot.body)?;
     let rows = rows_of(&body)?;
     let there = rows.iter().filter_map(|row| row.change.row_key());
     let there: HashSet<RowKey> = there.collect();
-    let gone = clocks_of(&body).filter(|(key, clock)| !clock.deleted && !there.contains(key));
+    let held = held.0.iter().filter(|row| !row.change.is_delete());
+    let held: HashSet<RowKey> = held.filter_map(|row| row.change.row_key()).collect();
+    let gone = clocks_of(&body).filter(|(key, _)| !there.contains(key));
     Ok(gone
-        .filter_map(|(key, clock)| emptied(&key, clock.changed))
+        .filter_map(|(key, clock)| match clock.deleted {
+            true if key.kind == "account" || !held.contains(&key) => None,
+            true => key.deletion(),
+            false => emptied(&key, clock.changed),
+        })
         .collect())
 }
 

@@ -883,10 +883,11 @@ impl SyncOrchestrator {
                 ),
             }
         }
-        let round_meta = (!resumed).then_some(&meta);
+        // Either may have pushed the record anew.
+        let round_meta = recovered.is_empty().then_some(&meta);
 
         let mut report = SyncRoundReport {
-            took_dataset: resumed,
+            took_dataset: !recovered.is_empty(),
             ..SyncRoundReport::default()
         };
         // What a resume or a catch-up applied counts as this round's: the
@@ -1010,7 +1011,14 @@ impl SyncOrchestrator {
                     }
                 }
                 match self.applier.apply_envelopes(envelopes) {
-                    Ok(applied) => report.merge_apply(applied),
+                    Ok(applied) => {
+                        // What did not fit in may need what the torn file brings: all of them
+                        // are fetched again with it.
+                        if applied.failed > 0 && !torn.is_empty() {
+                            applied_lengths.iter_mut().for_each(|(_, known)| *known = 0);
+                        }
+                        report.merge_apply(applied);
+                    }
                     Err(err) => {
                         warn!(?err, "apply phase of sync round failed");
                         report.apply_failures += 1;

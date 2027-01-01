@@ -4607,18 +4607,18 @@ Alle vorhandenen Log-Dateien werden heruntergeladen, auch solche mit einem Namen
 **Was vorher auf dem Gerät war, wird danach abgewogen** (2027-01-01). Vor Schritt 5 hält Aperio jede Zeile dieses Geräts fest, auch die gelöschten, mit der Zeit ihrer letzten Änderung (`SnapshotBuilder::held`). Nach Schritt 6 entscheidet je Zeile das Neuere (`EventLogApplier::weigh_held`):
 
 - Kennt der Datensatz die Zeile nicht, bekommen die anderen Geräte sie.
-- Ist die Änderung von hier neuer, steht sie wieder da und geht an die anderen. Eine Löschung zählt wie eine Änderung, in beide Richtungen.
+- Ist die Änderung von hier neuer, steht sie wieder da und geht an die anderen. Eine Löschung zählt wie eine Änderung, in beide Richtungen. Nur eine Löschung, die noch auf ihre Runde wartet, folgt der gewöhnlichen Regel (Abschnitt 19.3): Sie gilt auch gegen eine spätere Änderung einzelner Felder.
 - Ist sie älter, oder weiß niemand, wann sich die Zeile hier geändert hat, bleibt der Stand des Datensatzes.
 - Was in einem Kalender oder einer Liste steckt, die dort gelöscht wurde, wird niemandem gemeldet.
-
+- Was der Snapshot als gelöscht nennt, löscht das Gerät zuerst auch hier (`EventLogApplier::clear`). Nur so ist zu sehen, was mit einer Liste ging und mit ihr wiederkommen muss. Ein Konto bleibt bis zum Abwägen stehen; was hier an ihm hängt, käme sonst nicht mit ihm zurück.
 - Kommt eine dort gelöschte Liste so zurück, kommt mit, was hier in ihr steckte, auch wenn der Datensatz es kannte: Die Löschung hatte es überall mitgenommen.
 - Ein geleerter Tag und eine zurückgesetzte Einstellung haben keine Zeile mehr, nur noch eine Zeit. Auch das zählt als Änderung.
 
-Gemeldet wird mit der Zeit der Änderung; eine Zeile, deren Zeit niemand kennt, gilt als älter als alles. Nur was mit einer Liste zurückkommt, gilt als jünger als deren Löschung, sonst ginge es auf einem später dazukommenden Gerät wieder mit ihr unter. Eine Aufgabe von letzter Woche kann so vor ihrer gestern umbenannten Liste kommen. Deshalb wird, was sich noch nicht anwenden lässt, nach allen anderen Änderungen noch einmal versucht (`apply_envelopes`), und eine Runde wendet die Änderungen aller geholten Dateien zusammen an statt Datei für Datei.
+Gemeldet wird mit der Zeit der Änderung; eine Zeile, deren Zeit niemand kennt, gilt als älter als alles. Nur was mit einer Liste zurückkommt, gilt als jünger als deren Löschung, sonst ginge es auf einem später dazukommenden Gerät wieder mit ihr unter. Eine Aufgabe von letzter Woche kann so vor ihrer gestern umbenannten Liste kommen. Deshalb wird, was sich noch nicht anwenden lässt, nach allen anderen Änderungen noch einmal versucht (`apply_envelopes`), und eine Runde wendet die Änderungen aller geholten Dateien zusammen an statt Datei für Datei. Ist eine Überschrift oder eine übergeordnete Aufgabe bis dahin gelöscht, kommt die Aufgabe ohne sie. War eine der Dateien nur halb da und hat etwas nicht gepasst, holt die nächste Runde alle noch einmal.
 
-Die Zugangsdaten der Konten, die der Datensatz so zum ersten Mal sieht, gehen bei Verschlüsselung mit. Kennen beide Seiten ein Konto, gilt auch hier das Neuere; ein Gerät merkt sich die Zeit einer Änderung darum auch dort, wo ohne Verschlüsselung niemand von ihr erfährt (`EventLogWriter::note`).
+Die Zugangsdaten der Konten, die der Datensatz so zum ersten Mal sieht, gehen bei Verschlüsselung mit. Kennen beide Seiten ein Konto, gilt auch hier das Neuere; ein Gerät merkt sich die Zeit einer Änderung darum auch dort, wo ohne Verschlüsselung niemand von ihr erfährt (`EventLogWriter::note`). Gemeldet werden auch sie mit der Zeit ihrer Änderung (`EventLogWriter::repeat`).
 
-Was festgehalten ist, liegt bis zum Ende des Beitritts als `held.json` bei den eigenen Log-Dateien, ohne Zugangsdaten. Bricht die App dabei ab, zählt es beim nächsten Versuch mit.
+Was festgehalten ist, liegt bis zum Ende des Beitritts als `held.json` bei den eigenen Log-Dateien, ohne Zugangsdaten. Bricht der Beitritt ab, zählt es mit, gleich was das Gerät danach tut: erneut beitreten, mit seinem früheren Datensatz weitermachen oder einen neuen beginnen.
 
 #### Schritt 7 – Sound-Dateien nachladen
 

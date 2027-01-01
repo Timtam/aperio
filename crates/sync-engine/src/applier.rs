@@ -54,7 +54,7 @@ use tracing::{debug, warn};
 use cal_core::spawn::{note_moves, note_other_side};
 use cal_core::task_diff::TaskField;
 
-use crate::held::{emptied_in, links_of, unlink, Held, HeldRow};
+use crate::held::{gone_in, links_of, unlink, Held, HeldRow};
 use crate::{
     ConflictKind, NewConflict, RowWrite, SecretSlot, SecretStore, SnapshotAccount, StoreError,
     SyncStore,
@@ -325,6 +325,16 @@ pub struct ApplyReport {
     pub conflicts: usize,
 }
 
+/// What [`EventLogApplier::without_deleted`] leaves of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    Whole,
+    /// It names one thing less.
+    Less,
+    /// It is in something that is deleted, and went along.
+    Nothing,
+}
+
 /// The applier itself.
 pub struct EventLogApplier {
     /// Local store seam — idempotency (`sync_applied_events`), conflict
@@ -407,13 +417,14 @@ impl EventLogApplier {
         self.apply_envelopes_inner(envelopes, true, context)
     }
 
-    /// Empties what `snapshot` says is empty: only its rows went over this device's.
-    pub fn empty(&self, snapshot: &Snapshot) -> SyncResult<()> {
+    /// Takes away what `snapshot` says is deleted or empty: only its rows go over this device's.
+    /// A list goes with what is in it, and that comes back with it ([`Self::weigh_held`]).
+    pub fn clear(&self, snapshot: &Snapshot, held: &Held) -> SyncResult<()> {
         let merge = Merge {
             clock: None,
             quiet: true,
         };
-        for event in emptied_in(snapshot)? {
+        for event in gone_in(snapshot, held)? {
             let envelope = EventEnvelope::new(self.local_device_id.clone(), event);
             self.apply_one(&envelope, merge)?;
         }
@@ -451,7 +462,7 @@ impl EventLogApplier {
             let links = links_of(&change).into_iter();
             let links = links.filter(|link| link.goes_along);
             let went = links.filter_map(|link| back.get(&link.row).copied()).max();
-            let goes_along = self.without_deleted(&mut change)?;
+            let left = self.without_deleted(&mut change)?;
             let mut envelope = EventEnvelope::new(self.local_device_id.clone(), change);
             // Of a row without a time every change anybody knows of is newer.
             envelope.timestamp = at.unwrap_or(DateTime::UNIX_EPOCH);
@@ -461,8 +472,7 @@ impl EventLogApplier {
                 envelope.timestamp = envelope.timestamp.max(after);
             }
             if is_known {
-                // A delete only gives way to a newer write of the whole row.
-                let since = match is_gone || time.deleted {
+                let since = match time.deleted {
                     true => time.written,
                     false => time.changed,
                 };
@@ -477,7 +487,7 @@ impl EventLogApplier {
                     envelope.timestamp = envelope.timestamp.max(since.unwrap_or_default());
                 }
             }
-            if goes_along {
+            if left == Left::Nothing {
                 continue;
             }
             // What does not fit in here, in something that went along, would not there either.
@@ -520,7 +530,7 @@ impl EventLogApplier {
     }
 
     /// Puts back every secret that changed here later than in the dataset this device took in
-    /// since. Answers their accounts, of which the others are to hear.
+    /// since, with the time it changed. Answers their accounts, of which the others are to hear.
     pub fn weigh_secrets(&self, held: Vec<HeldSecret>) -> SyncResult<Vec<String>> {
         let mut told = Vec::new();
         for held in held {
@@ -528,11 +538,17 @@ impl EventLogApplier {
             if clock.is_some_and(|clock| clock.changed >= held.at) {
                 continue;
             }
-            let stored = self.secrets.store(&held.account, held.slot, &held.secret);
-            if let Err(err) = stored {
-                warn!(?err, account_id = %held.account, "could not put a credential back");
-                continue;
+            let here = self.secrets.retrieve(&held.account, held.slot);
+            if here.map_or(true, |here| here != held.secret) {
+                let stored = self.secrets.store(&held.account, held.slot, &held.secret);
+                if let Err(err) = stored {
+                    warn!(?err, account_id = %held.account, "could not put a credential back");
+                    continue;
+                }
             }
+            let write = RowWrite::Whole;
+            let dated = self.store.advance_row_clock(&held.key, held.at, write);
+            dated.map_err(store_to_sync)?;
             told.push(held.account);
         }
         Ok(told)
@@ -554,20 +570,21 @@ impl EventLogApplier {
         self.apply_one(&deletion, merge).map(|_| ())
     }
 
-    /// Takes out of `change` what it names and the dataset deleted. Whether that takes the row
-    /// along.
-    fn without_deleted(&self, change: &mut SyncEvent) -> SyncResult<bool> {
+    /// Takes out of `change` what it names and the dataset deleted.
+    fn without_deleted(&self, change: &mut SyncEvent) -> SyncResult<Left> {
+        let mut left = Left::Whole;
         for link in links_of(change) {
             let clock = self.store.row_clock(&link.row).map_err(store_to_sync)?;
             if !clock.is_some_and(|clock| clock.deleted) {
                 continue;
             }
             if link.goes_along {
-                return Ok(true);
+                return Ok(Left::Nothing);
             }
             unlink(change, link.field);
+            left = Left::Less;
         }
-        Ok(false)
+        Ok(left)
     }
 
     fn apply_envelopes_inner(
@@ -589,7 +606,8 @@ impl EventLogApplier {
         let mut report = ApplyReport::default();
         // A change may be older than what it needs: a list renamed today is told as of today by
         // the device that brings it into a dataset, and its task as of last week. So what fails
-        // is weighed again after the others, for as long as that gets one in.
+        // is weighed again after the others, for as long as that gets one in. By then the heading
+        // it stands under may be deleted: it comes in without.
         loop {
             let before = envelopes.len();
             let mut failed = Vec::new();
@@ -598,7 +616,11 @@ impl EventLogApplier {
                     failed.push((env, err));
                 }
             }
-            if failed.is_empty() || failed.len() == before {
+            let mut fits_better = false;
+            for (env, _) in &mut failed {
+                fits_better |= self.without_deleted(&mut env.event)? == Left::Less;
+            }
+            if failed.is_empty() || failed.len() == before && !fits_better {
                 for (env, err) in &failed {
                     warn!(
                         event_id = %env.id,

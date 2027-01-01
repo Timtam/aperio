@@ -30,8 +30,8 @@ use crate::account_local;
 use crate::account_setup::place_digest;
 use crate::accounts::{Account, AccountsRepo};
 use crate::credential_sync::{
-    downgrade_log_to_plaintext, e2e_enabled, emit_local_credentials, strip_credential_events,
-    strip_credentials_from_snapshot, PREF_E2E_ENABLED,
+    downgrade_log_to_plaintext, e2e_enabled, emit_local_credentials, repeat_credentials_of,
+    strip_credential_events, strip_credentials_from_snapshot, PREF_E2E_ENABLED,
 };
 use crate::db::SharedConn;
 use crate::event_log::{DeviceSummary, OnboardingReport, OnboardingService, SyncPreview};
@@ -633,17 +633,14 @@ impl SyncHost<'_> {
     /// The secrets from before the encryption never went into the log; they do now, so the
     /// other devices need not ask for them.
     fn tell_credentials(&self) {
-        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets, |_| {
-            true
-        });
+        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets);
     }
 
-    /// The credentials of the accounts a dataset got with this device. Those of the others are
-    /// not told: they would be stamped with now, and those it holds may be newer.
+    /// The credentials of the accounts a dataset got with this device. It has those of the
+    /// others.
     fn tell_credentials_of(&self, came: &OnboardingReport) {
-        let told = &came.accounts_told;
-        let which = |id: &str| told.iter().any(|it| it == id);
-        emit_local_credentials(self.event_log, self.db, self.plugins, self.secrets, which);
+        let (log, told) = (self.event_log, &came.accounts_told);
+        repeat_credentials_of(told, log, self.db, self.plugins, self.secrets);
     }
 
     // ── the dataset ────────────────────────────────────────────────────────

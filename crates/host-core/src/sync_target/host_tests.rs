@@ -637,7 +637,14 @@ async fn the_newer_side_stands_after_a_merge() {
     let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (first, second) = (Device::new(), Device::new());
     first.starts(before.path(), None).await;
-    for name in ["Same", "First", "Second", "GoneFirst", "GoneSecond"] {
+    for name in [
+        "Same",
+        "First",
+        "Second",
+        "GoneFirst",
+        "GoneSecond",
+        "GoneEarlier",
+    ] {
         first.makes(name);
     }
     first.sets(SETTING, "false");
@@ -649,6 +656,8 @@ async fn the_newer_side_stands_after_a_merge() {
 
     assert!(!first.moves(after.path()).await);
     second.renames("First", "Older");
+    second.deletes("GoneEarlier");
+    first.renames("GoneEarlier", "Kept");
     first.renames("First", "Newer");
     first.renames("Second", "Older");
     second.renames("Second", "Latest");
@@ -670,7 +679,7 @@ async fn the_newer_side_stands_after_a_merge() {
     }
 
     assert!(second.moves(after.path()).await);
-    let names = ["Latest", "Made", "Newer", "Same"];
+    let names = ["Kept", "Latest", "Made", "Newer", "Same"];
     for device in [&second, &first] {
         device.round().await.unwrap();
         assert_eq!(device.names(), names);
@@ -750,40 +759,54 @@ async fn what_was_deleted_meanwhile_takes_along_what_is_in_it() {
 /// told or not, on the one that renamed it as on the others.
 #[tokio::test]
 async fn what_comes_back_brings_what_is_in_it() {
-    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (first, second, third) = (Device::new(), Device::new(), Device::new());
-    first.starts(before.path(), None).await;
-    let [list, heading] = first.makes_list("List");
-    let known = first.task_in(&list, Some(&heading), None);
-    first.tells(SyncEvent::TaskCreated, &known, &first.task(&known).unwrap());
-    first.round().await.unwrap();
-    second.joins(before.path(), None).await.unwrap();
+    for told in [true, false] {
+        let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, second, third) = (Device::new(), Device::new(), Device::new());
+        first.starts(before.path(), None).await;
+        let [list, heading] = first.makes_list("List");
+        let known = first.task_in(&list, Some(&heading), None);
+        first.tells(SyncEvent::TaskCreated, &known, &first.task(&known).unwrap());
+        first.round().await.unwrap();
+        second.joins(before.path(), None).await.unwrap();
 
-    first.moves(after.path()).await;
-    first.local().delete_task_list(&list).unwrap();
-    let gone = IdPayload { id: list.clone() };
-    first
-        .parts
-        .sync
-        .writer
-        .append(SyncEvent::TaskListDeleted(gone));
-    first.round().await.unwrap();
-    let below = second.task_in(&list, Some(&heading), Some(&known));
-    let mut renamed = second.local().get_task_list_by_id(&list).unwrap().unwrap();
-    renamed.name = "Renamed".into();
-    second.local().update_task_list(renamed.clone()).unwrap();
-    second.tells(SyncEvent::TaskListUpdated, &list, &renamed);
+        let deletes = |device: &Device| {
+            device.local().delete_task_list(&list).unwrap();
+            let gone = SyncEvent::TaskListDeleted(IdPayload { id: list.clone() });
+            device.parts.sync.writer.append(gone);
+        };
+        if told {
+            first.moves(after.path()).await;
+            deletes(&first);
+            first.round().await.unwrap();
+        } else {
+            deletes(&first);
+            first.moves(after.path()).await;
+            first.round().await.unwrap();
+            // Only the snapshot still says so, as after a compaction.
+            let logs = after.path().join("log");
+            let files: Vec<_> = std::fs::read_dir(&logs).unwrap().collect();
+            assert!(!files.is_empty());
+            files
+                .into_iter()
+                .for_each(|file| std::fs::remove_file(file.unwrap().path()).unwrap());
+        }
+        let below = second.task_in(&list, Some(&heading), Some(&known));
+        let mut renamed = second.local().get_task_list_by_id(&list).unwrap().unwrap();
+        renamed.name = "Renamed".into();
+        second.local().update_task_list(renamed.clone()).unwrap();
+        second.tells(SyncEvent::TaskListUpdated, &list, &renamed);
 
-    assert!(second.moves(after.path()).await);
-    second.round().await.unwrap();
-    first.round().await.unwrap();
-    third.joins(after.path(), None).await.unwrap();
-    for device in [&second, &first, &third] {
-        let list = device.local().get_task_list_by_id(&list).unwrap();
-        assert_eq!(list.unwrap().name, "Renamed");
-        for task in [&known, &below] {
-            let task = device.task(task).expect("it is in the list");
-            assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
+        assert!(second.moves(after.path()).await);
+        second.round().await.unwrap();
+        first.round().await.unwrap();
+        third.joins(after.path(), None).await.unwrap();
+        for device in [&second, &first, &third] {
+            let list = device.local().get_task_list_by_id(&list).unwrap();
+            assert_eq!(list.unwrap().name, "Renamed");
+            for task in [&known, &below] {
+                let task = device.task(task).expect("it is in the list");
+                assert_eq!(task.section_id.as_deref(), Some(heading.as_str()));
+            }
         }
     }
 }
@@ -824,31 +847,43 @@ async fn what_the_snapshot_says_is_gone_goes() {
     const DAY: &str = "2026-12-31";
     let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (first, second) = (Device::new(), Device::new());
+    let accounts = AccountsRepo::new(&first.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let work = work.unwrap().id;
+    let knows = |device: &Device| {
+        let account = AccountsRepo::new(&device.shared).get(&work);
+        account.unwrap().is_some()
+    };
     first.starts(before.path(), None).await;
     first.makes("Label");
     first.sets(SETTING, "true");
     first.marks(DAY, &["good"]);
     first.round().await.unwrap();
     second.joins(before.path(), None).await.unwrap();
-    assert!(second.has("Label") && second.marked(DAY));
+    assert!(second.has("Label") && second.marked(DAY) && knows(&second));
 
     first.deletes("Label");
     first.resets(SETTING);
+    accounts.delete(&work).unwrap();
+    let gone = SyncEvent::AccountDeleted(IdPayload { id: work.clone() });
+    first.parts.sync.writer.append(gone);
     first.marks(DAY, &[]);
     // No round follows: no log says it.
     first.moves(after.path()).await;
     assert!(second.moves(after.path()).await);
-    assert!(!second.has("Label") && !second.marked(DAY));
+    assert!(!second.has("Label") && !second.marked(DAY) && !knows(&second));
     assert_eq!(second.setting(SETTING), None);
 }
 
-/// Of a password that changed on both sides the newer one stands, though a dataset without
-/// encryption heard nothing of it.
+/// Of a password that changed on both sides the newer one stands, though datasets without
+/// encryption heard nothing of it, and a join broke off at its end.
 #[tokio::test]
 async fn the_newer_password_stands() {
     for changes_last in [false, true] {
         let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (stays, leaves) = (Device::new(), Device::new());
+        let plain = tempfile::tempdir().unwrap();
+        Device::new().starts(plain.path(), None).await;
         let accounts = AccountsRepo::new(&stays.shared);
         let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
         let work = work.unwrap().id;
@@ -879,6 +914,13 @@ async fn the_newer_password_stands() {
             }
         }
         stays.round().await.unwrap();
+        assert!(leaves.moves(plain.path()).await);
+        let target = Stubborn::at(&stays);
+        target.refuses.store(true, Ordering::SeqCst);
+        let onboarding = leaves.host().onboarding;
+        let refused = onboarding.accept_remote(target.as_ref(), None).await;
+        refused.unwrap_err();
+        target.refuses.store(false, Ordering::SeqCst);
         leaves.knows(home.path());
         assert_eq!(leaves.selects(Some(PASSPHRASE)).await, Ok(true));
         leaves.round().await.unwrap();
