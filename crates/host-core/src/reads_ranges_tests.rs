@@ -198,8 +198,9 @@ async fn a_month_opened_while_another_is_read_comes_after_it() {
             if changes.is_none() {
                 assert_eq!(paced.asked(), [spring, autumn], "{told}");
             }
-            // And the view hears of it.
-            assert_eq!(paging.f.heard().is_empty(), empty, "{told}");
+            // And the view hears of it, of an empty month too: until then it says that this
+            // one is not read.
+            assert!(!paging.f.heard().is_empty(), "{told}");
         }
     }
 }
@@ -297,4 +298,41 @@ async fn what_waits_is_read_by_what_holds_then() {
     assert_eq!(other.asked(), [autumn]);
     assert_eq!(paging.opens(autumn).await, [name(autumn)]);
     assert!(paging.opens(spring).await.is_empty());
+}
+
+/// A view says of a month nobody has read that it is not loaded yet. It is told to look again
+/// once that was read, also where nothing is in it, and no more after that.
+#[tokio::test]
+async fn an_empty_month_is_told_of_once() {
+    for changes in [None, Some(false), Some(true)] {
+        let paging = Paging::new(Paced {
+            empty: true,
+            ..Paced::new(changes)
+        });
+        let spring = month(2031, 3);
+        let has_read = || paging.f.reads().has_read(CAL, spring);
+        paging.opens(spring).await;
+        assert!(!has_read(), "{changes:?}");
+        assert!(paging.f.heard().is_empty(), "{changes:?}");
+        paging.paced.answer(1).await;
+        assert!(has_read(), "{changes:?}");
+        assert_eq!(paging.f.heard(), [format!("events {CAL}")], "{changes:?}");
+
+        paging.f.age(crate::cache::SWR_TTL_SECS + 60);
+        paging.opens(spring).await;
+        paging.paced.answer(1).await;
+        assert_eq!(paging.paced.asked().len(), 2, "{changes:?}");
+        assert_eq!(paging.f.heard().len(), 1, "{changes:?}");
+    }
+}
+
+/// One that cannot be read stays unread.
+#[tokio::test]
+async fn a_month_that_cannot_be_read_stays_unread() {
+    let paging = Paging::new(Paced::new(None));
+    *paging.paced.fails.lock().unwrap() = Some(cal_core::Error::Network("lost".into()));
+    paging.opens(month(2031, 3)).await;
+    paging.paced.answer(1).await;
+    assert!(!paging.f.reads().has_read(CAL, month(2031, 3)));
+    assert!(paging.f.reads().has_read("local-calendar", month(2031, 3)));
 }

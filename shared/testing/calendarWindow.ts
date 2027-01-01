@@ -61,6 +61,7 @@ export function windowOf(
     groups: [],
     offers: events.map(() => OFFERS),
     tasks: tasks.map((task) => ({ task, below: null, above: null })),
+    unread: null,
     days: keys.map((day) => inOrder({
       day,
       look_alike: null,

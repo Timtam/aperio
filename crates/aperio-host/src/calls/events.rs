@@ -133,6 +133,10 @@ impl Host {
         range: DateRange,
         device: Option<&str>,
     ) -> HostResult<CalendarWindow> {
+        let reads = self.reads();
+        // Asked before the rows are read: what arrives in between is told of.
+        let is_unread = |id: &&String| !reads.has_read(id, range);
+        let unread: Vec<_> = calendar_ids.iter().filter(is_unread).collect();
         let view = self.events_in_view(calendar_ids, range, device).await?;
         let groups = groups_in_view(&self.db, &self.writer, &view);
         let declines = EventGroupsRepo::new(&self.db.shared()).declined_suggestions();
@@ -140,18 +144,20 @@ impl Host {
             tracing::warn!(%err, "nothing is offered to be grouped");
         }
         let window = view.with_groups(groups, declines.ok().as_deref());
-        let reads = self.reads();
         let calendars = reads.calendars(&self.plugin_manager, FALLBACK_LANG).await;
         let calendars = calendars.unwrap_or_else(|err| {
             tracing::warn!(%err, "the rows offer what they would in any calendar");
             Vec::new()
         });
-        Ok(
-            window.with_offers(calendars.iter().map(|row| ListedCalendar {
-                calendar: &row.inner,
-                is_birthdays: row.birthdays.is_some(),
-            })),
-        )
+        let listed = calendars
+            .iter()
+            .filter(|row| unread.contains(&&row.inner.id));
+        let names: Vec<_> = listed.map(|row| row.inner.name.as_str()).collect();
+        let offers = calendars.iter().map(|row| ListedCalendar {
+            calendar: &row.inner,
+            is_birthdays: row.birthdays.is_some(),
+        });
+        Ok(window.with_unread(&names).with_offers(offers))
     }
 
     /// One calendar that cannot be read does not keep the others from being
