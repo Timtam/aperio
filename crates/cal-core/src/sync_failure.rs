@@ -3,9 +3,17 @@
 
 use crate::message::{key, words, Message};
 
+/// The code of a round that went on though not every change of this device went up.
+pub const NOT_SENT: &str = "not_sent";
+
 /// The failure in words. One nobody can do anything about keeps the words of the engine: a
 /// general sentence would be shorter and cost the one detail that makes a report useful.
 pub fn sync_failure(code: Option<&str>, message: &str) -> Message {
+    if code == Some(NOT_SENT) {
+        return key("dialogs.settings.sync.errorNotSent")
+            .with("message", message)
+            .into();
+    }
     let known = code.and_then(known_sync_failure);
     known.unwrap_or_else(|| words(message).into())
 }
@@ -65,6 +73,17 @@ mod tests {
             say("de", &sync_failure(Some("network"), "reset")),
             "Netzwerkfehler."
         );
+    }
+
+    #[test]
+    fn what_did_not_go_up_stays_here_and_says_why() {
+        let said = sync_failure(Some(NOT_SENT), "disk full");
+        assert_eq!(
+            say("de", &said),
+            "Nicht alle Änderungen dieses Geräts ließen sich hochladen. Was fehlt, bleibt auf \
+             ihm und wird übertragen, sobald das Hochladen wieder gelingt. Ursache: disk full"
+        );
+        assert!(say("en", &said).ends_with("Cause: disk full"));
     }
 
     #[test]

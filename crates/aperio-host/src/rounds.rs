@@ -211,7 +211,11 @@ impl Host {
             return;
         }
         match self.push(trigger).await {
-            Ok(files) => tracing::info!(files, ?trigger, "sent what was new"),
+            Ok(SyncRoundReport {
+                pushed_logs: files,
+                not_sent,
+                ..
+            }) => tracing::info!(files, ?not_sent, ?trigger, "sent what was new"),
             Err(err) => tracing::warn!(%err, ?trigger, "what was new could not be sent"),
         }
     }
@@ -286,8 +290,8 @@ impl Host {
         result
     }
 
-    /// Only send what is new here. How many files that were.
-    async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
+    /// Only send what is new here.
+    async fn push(&self, trigger: SyncTrigger) -> HostResult<SyncRoundReport> {
         let started = Instant::now();
         let front = self.front.watch();
         self.open_anew_if_outdated();
@@ -361,8 +365,9 @@ impl Host {
     }
 
     /// A round is over, and `front` was watched since it began. Said where somebody asked
-    /// for it, and where it stands otherwise now than before. One that was cut off as the
-    /// app was left is no news once it is back: that stay has a round of its own.
+    /// for it, what it could not do before all else, and where it stands otherwise now than
+    /// before. One that was cut off as the app was left is no news once it is back: that
+    /// stay has a round of its own.
     pub(crate) fn tell_end(
         &self,
         front: &FrontWatch,
@@ -376,7 +381,7 @@ impl Host {
         };
         let is_news = is_heard && self.rounds.is_news(standing.tone);
         let said = match is_asked_for {
-            true if report.is_none() => standing.failure_said(),
+            true if standing.status.last_error_code.is_some() => standing.failure_said(),
             true => standing.announcement(),
             false if is_news => standing.announcement(),
             false => Message::default(),

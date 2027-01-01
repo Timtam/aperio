@@ -681,6 +681,53 @@ fn a_folder_that_is_gone_is_missed() {
     assert_eq!(b.has_event(&event), 1);
 }
 
+/// What does not go up stays here, and that is told: in the state, by what is said, and in
+/// the log. What the others have comes all the same.
+#[test]
+fn what_does_not_go_up_is_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let event = b.make_event("From the other");
+    b.send();
+    a.round().unwrap();
+    let synced_at = a.status()["last_synced_at"].clone();
+    assert!(synced_at.is_string());
+
+    // A change only a newer version reads.
+    wait_for_pending(&a.dir);
+    let of_a_newer =
+        sync_core::LogFileName::new(chrono::Utc::now(), sync_core::DeviceId::new()).to_filename();
+    let pending = a.dir.path().join("sync").join("log").join("pending");
+    let of_a_newer = pending.join(of_a_newer);
+    std::fs::write(&of_a_newer, "{\"of\":\"a newer version\"}\n").unwrap();
+    let another = b.make_event("Another");
+    b.send();
+    a.told("");
+    a.round().unwrap();
+
+    assert_eq!((a.has_event(&event), a.has_event(&another)), (1, 1));
+    let status = a.status();
+    assert_eq!(status["tone"], "error");
+    assert_eq!(status["last_error_code"], "not_sent");
+    assert_eq!(status["sustained_failure"], false);
+    assert_eq!(status["last_synced_at"], synced_at);
+    let told = a.told("sync_status");
+    let said: Message = serde_json::from_value(told.last().unwrap()["said"].clone()).unwrap();
+    let said = spoken::say("de", &said);
+    assert!(
+        said.starts_with("Nicht alle Änderungen dieses Geräts"),
+        "{said}"
+    );
+    let line = &a.log()[0];
+    assert!(!line.success && line.applied > Some(0), "{line:?}");
+
+    std::fs::remove_file(&of_a_newer).unwrap();
+    a.round().unwrap();
+    let status = a.status();
+    assert_eq!(status["tone"], "synced");
+    assert!(status["last_error_code"].is_null());
+}
+
 /// Where another device switched the encryption on, a round is refused, the
 /// status says why, and it goes on once the passphrase is given.
 #[test]

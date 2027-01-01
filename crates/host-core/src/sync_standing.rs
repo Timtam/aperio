@@ -1,7 +1,7 @@
 //! How the sync stands, as every frontend shows and says it.
 
 use cal_core::message::{key, Message, Slot};
-use cal_core::sync_failure::sync_failure;
+use cal_core::sync_failure::{sync_failure, NOT_SENT};
 use serde::Serialize;
 use sync_engine::SyncStatus;
 
@@ -14,7 +14,7 @@ pub enum SyncTone {
     SchemaTooOld,
     /// Two devices changed the same thing, and somebody has to decide.
     Conflict,
-    /// The last round failed.
+    /// The last round failed, or could not send everything.
     Error,
     /// A round runs.
     Uploading,
@@ -42,14 +42,14 @@ pub struct SyncStanding {
     pub needs_you: bool,
     /// The tone in a word or two.
     pub label: Message,
-    /// Why the last round failed; nothing where it did not.
+    /// What the last round could not do, and why; nothing where it did everything.
     pub failure: Message,
     /// What to do where a newer Aperio wrote the dataset.
     pub outdated: Option<Message>,
 }
 
 impl SyncStanding {
-    /// `failure` is what the last round said as it failed.
+    /// `failure` is what the last round said of what it could not do.
     pub fn new(status: SyncStatus, conflicts: u32, failure: Option<&str>) -> Self {
         let code = status.last_error_code.as_deref();
         let tone = match () {
@@ -68,6 +68,7 @@ impl SyncStanding {
                 key("syncStatus.adoptEncryptionRequired")
             }
             (SyncTone::Error, Some("host_key_changed")) => key("syncStatus.hostKeyChanged"),
+            (SyncTone::Error, Some(NOT_SENT)) => key("syncStatus.notSent"),
             (SyncTone::Error, _) if status.sustained_failure => key("syncStatus.sustainedFailure"),
             (SyncTone::Error, Some("network")) => key("syncStatus.noConnection"),
             (SyncTone::Error, _) => key("syncStatus.failed"),
@@ -110,11 +111,13 @@ impl SyncStanding {
         said.into()
     }
 
-    /// What is said of the last round where it failed, whatever else there is.
+    /// What is said of what the last round could not do, whatever else there is.
     pub fn failure_said(&self) -> Message {
         match self.status.last_error_code.as_deref() {
             None => Message::default(),
             Some("auth") => key("syncStatus.announceAuthFailed").into(),
+            // The round did the rest.
+            Some(NOT_SENT) => self.failure.clone(),
             Some(_) => key("syncStatus.announceFailure")
                 .with("message", Slot::Message(self.failure.clone()))
                 .into(),
@@ -245,6 +248,15 @@ pub(crate) mod tests {
                 "Anmeldung fehlgeschlagen",
                 true,
                 "Sync-Anmeldung fehlgeschlagen. Bitte prüfe die Zugangsdaten in den Sync-Einstellungen.",
+            ),
+            (
+                failed(NOT_SENT),
+                0,
+                "Nicht alles hochgeladen",
+                true,
+                "Nicht alle Änderungen dieses Geräts ließen sich hochladen. Was fehlt, bleibt auf \
+                 ihm und wird übertragen, sobald das Hochladen wieder gelingt. Ursache: as the \
+                 engine says",
             ),
         ] {
             assert_eq!(

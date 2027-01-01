@@ -186,10 +186,24 @@ async fn the_log_says_what_each_round_did() {
         ..Default::default()
     };
     log.compaction(&Ok(compacted), took);
+    let partly = SyncRoundReport {
+        fetched_logs: 2,
+        applied: 3,
+        not_sent: Some(sync_engine::Shortfall {
+            code: "io",
+            message: "disk full".into(),
+        }),
+        ..SyncRoundReport::default()
+    };
+    log.round(SyncTrigger::Manual, &Ok(partly), took);
 
     let lines = device.syncs().log().unwrap();
     let words = |line: &SyncLogLine| (german(&line.trigger), german(&line.summary));
     let of = |trigger: &str, summary: &str| (trigger.to_owned(), summary.to_owned());
+    let counts = "0 gesendet · 2 empfangen · 3 angewendet · Fehler: disk full";
+    assert_eq!(words(&lines[0]).1, counts);
+    assert!(!lines[0].success);
+    let lines = &lines[1..];
     assert_eq!(
         words(&lines[0]),
         of("Kompaktierung", "7 alte Log-Dateien entfernt")

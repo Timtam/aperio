@@ -207,6 +207,7 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 `host_core::sync_standing` sagt in einem Stück, was zu zeigen ist: das Wichtigste daran (`tone`), ob jemand etwas tun muss, die Beschriftung und den Grund des letzten Fehlschlags. Der Host erzählt es mit dem Beginn und dem Ende jeder Runde (`sync_status`).
 
 - `said` ist, was es davon zu hören gibt: Beginn und Ausgang einer Runde, um die jemand gebeten hat, sonst nur, was seit der letzten anders ist. Das Handy spricht nur, was `urgent` ist, weil dort jede Ansage VoiceOver unterbricht. Was geschieht, während niemand die App vor sich hat, gilt nicht als gesagt und kommt mit der ersten Runde danach.
+- Was eine Runde trotz Weiterlaufens nicht schaffte, steht in ihrem Bericht mit Grund (`not_sent`, `not_fetched`), und im Protokoll als Zeile mit Zahlen und Fehler. Ließ sich nicht lesen, was die anderen haben, ist die Runde gescheitert; gingen nur nicht alle eigenen Änderungen hoch, heißt der Stand „Nicht alles hochgeladen“, ohne die nächste Runde hinauszuzögern. „Zuletzt synchronisiert“ nennt die letzte Runde, in der beides vollständig war.
 - Beide Oberflächen halten eine Kopie (`shared/syncStanding.ts`), aus dem Ereignis gefüllt.
 
 ### 3.24 Was zwei Geräte zugleich geändert haben

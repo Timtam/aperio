@@ -85,8 +85,8 @@ impl SyncTrigger {
 }
 
 /// One row of the sync log. Success rows carry the four counter
-/// fields populated; failure rows carry `error` instead. A
-/// frontend gets it in words (`crate::sync_actions::SyncLogLine`).
+/// fields populated; failure rows carry `error` instead, and one
+/// that did only a part of it both. A frontend gets it in words (`crate::sync_actions::SyncLogLine`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncLogEntry {
     pub id: i64,
@@ -132,7 +132,8 @@ impl<'a> SyncLogRepo<'a> {
         Self { db }
     }
 
-    /// Write down how a sync round ended.
+    /// Write down how a sync round ended. One that could not carry everything over counts
+    /// what it did, and failed in part.
     pub fn round(
         &self,
         trigger: SyncTrigger,
@@ -146,18 +147,21 @@ impl<'a> SyncLogRepo<'a> {
                 applied: Some(count(report.applied)),
                 conflicts: Some(count(report.conflicts)),
             };
-            (counters, None)
+            let short = [&report.not_fetched, &report.not_sent];
+            let why: Vec<&str> = short.into_iter().flatten().map(|s| &*s.message).collect();
+            (counters, (!why.is_empty()).then(|| why.join("; ")))
         });
     }
 
     /// Write down how it ended to send what waited here, without fetching anything.
-    pub fn push(&self, trigger: SyncTrigger, result: &SyncResult<usize>, took: Duration) {
-        self.note(trigger, result, took, |pushed| {
+    pub fn push(&self, trigger: SyncTrigger, result: &SyncResult<SyncRoundReport>, took: Duration) {
+        self.note(trigger, result, took, |report| {
             let counters = SyncLogCounters {
-                pushed_logs: Some(count(*pushed)),
+                pushed_logs: Some(count(report.pushed_logs)),
                 ..Default::default()
             };
-            (counters, None)
+            let short = report.not_sent.as_ref();
+            (counters, short.map(|short| short.message.clone()))
         });
     }
 
@@ -373,9 +377,37 @@ mod tests {
         let counted = [Some(1), Some(2), Some(3), Some(4)];
         assert_eq!(line(), ("periodic".into(), true, counted, None));
 
-        repo.push(SyncTrigger::Kick, &Ok(5), took);
+        let short = |message: &str| {
+            Some(sync_engine::Shortfall {
+                code: "io",
+                message: message.into(),
+            })
+        };
+        let report = SyncRoundReport {
+            pushed_logs: 1,
+            not_sent: short("disk full"),
+            not_fetched: short("no route"),
+            ..Default::default()
+        };
+        repo.round(SyncTrigger::Periodic, &Ok(report), took);
+        let counted = [Some(1), Some(0), Some(0), Some(0)];
+        let why = Some("no route; disk full".to_owned());
+        assert_eq!(line(), ("periodic".into(), false, counted, why));
+
+        let report = SyncRoundReport {
+            pushed_logs: 5,
+            ..Default::default()
+        };
+        repo.push(SyncTrigger::Kick, &Ok(report.clone()), took);
         let counted = [Some(5), None, None, None];
         assert_eq!(line(), ("kick".into(), true, counted, None));
+        let report = SyncRoundReport {
+            not_sent: short("disk full"),
+            ..report
+        };
+        repo.push(SyncTrigger::Kick, &Ok(report), took);
+        let why = Some("disk full".to_owned());
+        assert_eq!(line(), ("kick".into(), false, counted, why));
 
         let report = CompactionReport {
             deleted_logs: 6,
@@ -395,7 +427,7 @@ mod tests {
         assert_eq!(line(), ("kick".into(), false, [None; 4], Some(said)));
 
         repo.push(SyncTrigger::Kick, &Err(SyncError::AlreadyRunning), took);
-        assert_eq!(repo.list(50).unwrap().len(), 4);
+        assert_eq!(repo.list(50).unwrap().len(), 6);
     }
 
     #[test]

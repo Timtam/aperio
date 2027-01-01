@@ -168,7 +168,7 @@ impl LocalFsSyncAdapter {
             Some(ext) => format!("{}.{unique}.tmp", ext.to_string_lossy()),
             None => format!("{unique}.tmp"),
         });
-        {
+        let written = async {
             let mut file = fs::OpenOptions::new()
                 // `create_new`, not `create`: with a fresh id a collision means
                 // something is wrong, and clobbering it would be the very bug
@@ -180,15 +180,17 @@ impl LocalFsSyncAdapter {
             file.write_all(bytes).await?;
             file.flush().await?;
             file.sync_data().await.ok();
+            drop(file);
+            fs::rename(&tmp, path).await
         }
-        // A failed rename would otherwise leave the temp file behind for ever —
+        .await;
+        // A failed write would otherwise leave the temp file behind for ever —
         // with a fixed name the next write reused it, with a fresh one it would
         // accumulate.
-        if let Err(err) = fs::rename(&tmp, path).await {
+        if written.is_err() {
             let _ = fs::remove_file(&tmp).await;
-            return Err(err.into());
         }
-        Ok(())
+        Ok(written?)
     }
 }
 
@@ -321,20 +323,10 @@ impl SyncAdapter for LocalFsSyncAdapter {
         // currently-writing one), so we just overwrite — the
         // file's contents are append-only and longer overwrites
         // a shorter version. The applier's idempotency table
-        // dedupes any envelopes the receiver already saw.
-        let result: SyncResult<()> = async {
-            let mut file = fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&path)
-                .await?;
-            file.write_all(&log.bytes).await?;
-            file.flush().await?;
-            file.sync_data().await.ok();
-            Ok(())
-        }
-        .await;
+        // dedupes any envelopes the receiver already saw. The
+        // shorter one stays whole until then: on a full disk it is
+        // all the others have of it.
+        let result = Self::atomic_write(&path, &log.bytes).await;
         self.invalidate_ensured_dirs_on_err(result)
     }
 
