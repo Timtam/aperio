@@ -1176,6 +1176,19 @@ eines Termins kann Aperio den Anbieter **serverseitig** Einladungen / Updates /
 Absagen verschicken lassen — **ohne eigenes SMTP**. Gesteuert über den Schalter
 „Teilnehmer benachrichtigen" im Termin-Dialog (Standard: an), der nur erscheint,
 wenn der Zielkalender `supports_scheduling` meldet und Teilnehmer vorhanden sind.
+Wer einen Termin auf einen anderen Tag oder eine andere Uhrzeit zieht, sieht den
+Schalter nicht und wird stattdessen gefragt (`DESIGN-core-frontends.md`, 3.30).
+
+Wird ein einzelner Termin einer Serie dabei zu einem eigenen Termin, im Editor
+wie beim Ziehen, sind die Gäste danach zu dem neuen eingeladen. Sollen sie
+davon erfahren, sagt Aperio ihnen zugleich den alten Platz in der Serie ab,
+sonst stünden beide in ihren Kalendern (`event_save/detach.rs`). Wartet beides
+auf eine Verbindung, gilt die eine Zustimmung zur Einladung auch für die
+Absage. Löschst du den neuen Termin, bevor er angekommen ist, zählt für den
+alten Platz, was du dabei sagst; hatte ihn noch niemand mitgeteilt bekommen,
+fragt Aperio vor der Mail. Verschiebst du ihn vorher in einen anderen Kalender,
+zählt, ob er die Gäste dort einlädt. Wer per Datei eingeladen ist, erfährt
+beides aus der Datei.
 
 | Anbieter | Mechanismus | „nicht benachrichtigen" |
 |---|---|---|
@@ -3493,7 +3506,7 @@ Termine und Aufgaben können per Maus verschoben und in ihren Eigenschaften ange
 |---|---|
 | **Termin ziehen** | Termin auf neuen Zeitslot oder neuen Tag ziehen; Zielzeit wird als Tooltip angezeigt |
 | **Unterkante ziehen** | Endzeitpunkt des Termins anpassen |
-| **Auf anderen Kalender ziehen** (Sidebar) | Termin in anderen Kalender verschieben (löst Bestätigungs-Dialog aus); mit gedrückter `Strg`/`Cmd`-Taste: kopieren |
+| **Auf anderen Kalender ziehen** (Sidebar) | Termin in anderen Kalender verschieben; gefragt wird nur, wo dabei etwas verloren ginge (§7.5) |
 | **Abbrechen** | `Escape` während des Ziehens bricht die Aktion ab |
 
 #### Aufgaben

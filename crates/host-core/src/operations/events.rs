@@ -33,7 +33,7 @@ use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Run, Sending};
 use super::{
     are_shown, key_of_new, landed, moved_series, new_items, replaced, split, taken_back,
-    Operations, PendingEdit, PendingWhat, SplitPart, WaitingChanges, Waits,
+    Operations, PendingEdit, PendingWhat, SplitPart, Undone, WaitingChanges, Waits,
 };
 use crate::cache::{
     calendar_row, created_event, drop_event, drop_occurrences, event_key, event_row, events_at,
@@ -270,14 +270,30 @@ impl Waits for Event {
     }
 
     /// The deleted occurrences that stand again ([`Event::deletions_left`]). Whoever was told
-    /// of the save is told of them. And the occurrence the provider made an event of its own of
-    /// ([`Event::original_left_in`]): that is no cancellation, so nobody is told.
-    fn left_undone(&self, before: Option<&Self>) -> Vec<(Self, bool)> {
+    /// of the save is told of them, once you agree. And the occurrence the provider made an
+    /// event of its own of ([`Event::original_left_in`]): guests it invited to that hear that
+    /// the other is off, for which your word on the save is enough.
+    fn left_undone(&self, saved: Option<&Operation<EventChange>>) -> Vec<Undone<Self>> {
         let there = |slot: &DateTime<Utc>| occurrence_at(&self.as_read(), *slot);
-        let left = self.deletions_left.iter().filter_map(there);
-        let original = before.filter(|_| self.original_left_in.is_some());
-        let original = original.map(|row| (row.as_read(), false));
-        let left = left.map(|row| (row, self.send_invitations));
+        let left = self
+            .deletions_left
+            .iter()
+            .filter_map(there)
+            .map(|item| Undone {
+                item,
+                tells: self.send_invitations,
+                is_agreed: false,
+            });
+        let original = saved.filter(|_| self.original_left_in.is_some());
+        let original = original.and_then(|saved| {
+            let item = saved.change.as_ref()?.base.as_read();
+            let tells = saved.tells && !item.invites_by_file;
+            Some(Undone {
+                item,
+                tells,
+                is_agreed: tells,
+            })
+        });
         left.chain(original).collect()
     }
 

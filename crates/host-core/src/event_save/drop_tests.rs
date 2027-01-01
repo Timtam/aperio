@@ -6,7 +6,7 @@ use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use cal_core::question::{Answers, Question, Said, Step};
 
-use super::removal::{august, done, mondays, row_of};
+use super::removal::{august, by_file, done, mondays, row_of, with_guests};
 use super::*;
 use crate::event_anew::{EventBrought, EventMoves};
 use crate::event_drop::EventToDrop;
@@ -215,6 +215,126 @@ async fn a_series_that_would_lose_occurrences_asks_once_more() {
     let (_, stands) = office.dropped(&onto(18, Some(17)), &yes).await;
     assert_eq!(stands, Stands::Whole);
     assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"; 2]);
+}
+
+/// The guests of what goes are the last question, and what is written says whether they
+/// hear of it.
+#[tokio::test]
+async fn whoever_invited_guests_is_asked_whether_they_hear_of_it() {
+    let moved = "„Standup“ auf 5. August 2026 verschoben.";
+    for (choice, tells) in [("tell", true), ("leave", false)] {
+        let rows = [with_guests(event("ev-1", "cal-a"))];
+        let office = Office::holding(&rows, Provider::default()).telling();
+        let question = office.asks_before(&onto(5, None), &[]).await;
+        assert_eq!(question.id, "guests");
+        assert!(office.provider.asked().is_empty());
+        let said = office.dropped(&onto(5, None), &[("guests", choice)]).await;
+        assert_eq!(said, (moved.into(), Stands::Whole));
+        assert_eq!(office.changed().send_invitations, tells);
+    }
+
+    // Nobody is asked who has none, or where it lies already.
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default()).telling();
+    office.dropped(&onto(5, None), &[]).await;
+    let rows = [with_guests(event("ev-1", "cal-a"))];
+    let office = Office::holding(&rows, Provider::default()).telling();
+    let said = office.dropped(&onto(3, None), &[]).await;
+    assert_eq!(said, (String::new(), Stands::Whole));
+}
+
+/// Also of a series, after how much of it goes.
+#[tokio::test]
+async fn a_series_with_guests_asks_of_them_last() {
+    for (along, tells) in [(ONE, true), (ONE, false), (ALL, true), (ALL, false)] {
+        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
+        let to_tuesday = onto(18, Some(17));
+        let first = office.asks_before(&to_tuesday, &[]).await;
+        assert_eq!((first.id.as_str(), first.then), ("along", None));
+        let second = office.asks_before(&to_tuesday, along).await;
+        assert_eq!(second.id, "guests");
+        assert!(second.then.is_some());
+        let guests = ("guests", if tells { "tell" } else { "leave" });
+        let (_, stands) = office.dropped(&to_tuesday, &[along[0], guests]).await;
+        assert_eq!(stands, Stands::Whole);
+        let told = match along == ONE {
+            true => office.provider.made.lock().unwrap()[0].send_invitations,
+            false => office.changed().send_invitations,
+        };
+        assert_eq!(told, tells, "{along:?}");
+        // Whoever is invited to the new time hears that the old one is off.
+        let asked = office.provider.asked();
+        let is_off = asked
+            .iter()
+            .any(|it| it.ends_with("on 2026-08-17, telling"));
+        assert_eq!(is_off, tells && along == ONE, "{asked:?}");
+    }
+}
+
+/// What the provider asks once more keeps what was said of the guests.
+#[tokio::test]
+async fn the_last_question_keeps_what_was_said_of_the_guests() {
+    let loses = Provider {
+        loses: true,
+        ..Provider::default()
+    };
+    let office = Office::holding(&[with_guests(mondays())], loses).telling();
+    let mut answers = vec![ALL[0], ("guests", "tell")];
+    let question = office.asks_before(&onto(18, Some(17)), &answers).await;
+    assert_eq!(question.id, "loss");
+    answers.push(("loss", "yes"));
+    office.dropped(&onto(18, Some(17)), &answers).await;
+    assert!(office.changed().send_invitations);
+}
+
+/// A provider that mails by itself: no mail can be taken back, so you are asked before. One
+/// that is kept out of it mails nobody, and that is said.
+#[tokio::test]
+async fn a_provider_that_always_tells_asks_before_it_goes() {
+    let office = |event: Event| {
+        let office = Office::holding(&[event], Provider::default());
+        office.list(["cal-a", "cal-b"].map(|id| Calendar {
+            supports_scheduling: true,
+            always_notifies_attendees: true,
+            notifier_name: Some("iCloud".into()),
+            ..calendar(id)
+        }));
+        office
+    };
+    let meeting = with_guests(event("ev-1", "cal-a"));
+    let tells = office(meeting.clone());
+    let question = tells.asks_before(&onto(5, None), &[]).await;
+    assert_eq!(question.id, "sure");
+    assert!(say("de", &question.text).contains("iCloud"));
+    tells.dropped(&onto(5, None), &[("sure", "yes")]).await;
+    assert!(tells.changed().send_invitations);
+
+    let silenced = Event {
+        scheduling_silenced: true,
+        ..meeting
+    };
+    let (words, _) = office(silenced).dropped(&onto(5, None), &[]).await;
+    let moved = "„Standup“ auf 5. August 2026 verschoben. ";
+    assert!(
+        words.starts_with(moved) && words.len() > moved.len(),
+        "{words}"
+    );
+}
+
+/// Guests invited by file: nothing to ask, the new time is offered to be sent.
+#[tokio::test]
+async fn the_new_time_is_offered_to_guests_invited_by_file() {
+    for (row, drop, answers) in [
+        (event("ev-1", "cal-a"), onto(5, None), &[][..]),
+        (mondays(), onto(18, Some(17)), ALL),
+        (mondays(), onto(18, Some(17)), ONE),
+    ] {
+        let office = Office::holding(&[by_file(row)], Provider::default());
+        let brought = done(office.drop(&drop, answers).await);
+        assert!(!brought.to_send.is_empty(), "{answers:?}");
+    }
+    // Nobody is there to be told.
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
+    assert_eq!(done(office.drop(&onto(5, None), &[]).await).to_send, []);
 }
 
 #[tokio::test]

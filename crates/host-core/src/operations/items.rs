@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use cal_core::operation::{
-    can_wait, is_own_name, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy,
-    Subject,
+    can_wait, is_own_name, Change, Item, MailConsent, Next, OperationKind, OperationState,
+    Remaining, SavedBy, Subject,
 };
 use cal_core::{Error, ErrorClass, Landed, WriteError, WriteRefusal};
 use rusqlite::Connection;
@@ -102,6 +102,11 @@ impl ItemSent {
     /// Whether it is kept in the journal, and can wait where it fails.
     pub(crate) fn is_kept(&self) -> bool {
         self.kept.is_some()
+    }
+
+    /// Whether the guests of an event are to be told.
+    pub(crate) fn tells(&self) -> bool {
+        self.tells
     }
 
     /// The name Aperio gave the new item that went out, which its row keeps for a while.
@@ -939,18 +944,19 @@ impl Operations {
         now: i64,
     ) -> DbResult<bool> {
         let mut kept = false;
-        let before = saved.and_then(|op| op.change.as_ref().map(|change| &change.base));
-        let left = row.map(|row| row.left_undone(before));
-        for (item, tells) in left.unwrap_or_default() {
-            let key = T::key(tx, (account, list), item.id())?;
+        let left = row.map(|row| row.left_undone(saved));
+        for undone in left.unwrap_or_default() {
+            let key = T::key(tx, (account, list), undone.item.id())?;
             let waiting = journal::of_item::<Change<T>>(tx, account, list, &key)?;
             let is_other = |op: &Operation<_>| saved.is_none_or(|saved| saved.id != op.id);
             if waiting.iter().any(|op| op.state.is_open() && is_other(op)) {
                 continue;
             }
-            let mut op = Operation::new(account, list, &key, Change::deletion(item), now);
+            let deletion = Change::deletion(undone.item);
+            let mut op = Operation::new(account, list, &key, deletion, now);
             op.made_for = self.account_state(tx, account)?;
-            op.tells = tells;
+            op.tells = undone.tells;
+            op.mail = undone.is_agreed.then_some(MailConsent::Given);
             journal::put(tx, &op)?;
             kept = true;
         }

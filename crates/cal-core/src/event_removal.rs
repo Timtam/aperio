@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::attendee_notice::{
-    cancellation_notice, invitation_locked, removal_words, AttendeeNotice, NoticeCalendar,
+    cancellation_notice, invitation_locked, removal_words, AttendeeNotice, Guests, NoticeCalendar,
     NoticeEvent,
 };
 use crate::message::{key, Message, Sentence};
@@ -51,25 +51,6 @@ impl Choices for RemovalReach {
             Self::Occurrence => "occurrence",
             Self::ThisAndFuture => "this_and_future",
             Self::Series => "series",
-        }
-    }
-}
-
-/// Whether the guests hear that it is off.
-#[derive(Clone, Copy, PartialEq)]
-enum Guests {
-    Leave,
-    Tell,
-}
-
-impl Choices for Guests {
-    const QUESTION: &'static str = "guests";
-    const ALL: &'static [Self] = &[Self::Leave, Self::Tell];
-
-    fn id(self) -> &'static str {
-        match self {
-            Self::Leave => "leave",
-            Self::Tell => "tell",
         }
     }
 }

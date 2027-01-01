@@ -83,6 +83,55 @@ async fn it_is_created_before_its_series_skips_it() {
     }
 }
 
+/// Guests the event invites hear that its slot is off: they would have both otherwise. So
+/// does whoever hears of it only later, without another question.
+#[tokio::test]
+async fn the_guests_of_the_event_hear_that_its_slot_is_off() {
+    let changed = event(&cal_core::override_id("ev-1", slot()), "cal-a");
+    let skip = "skip ev-1 in cal-a on 2026-08-10, telling";
+    let delete = "delete ev-1::rid::2026-08-10T08:00:00Z in cal-a, telling";
+    for (rows, may_wait, removed) in [
+        (vec![weekly()], true, skip),
+        (vec![weekly()], false, skip),
+        (vec![weekly(), changed], true, delete),
+    ] {
+        for busy in [&[][..], &["skip", "delete"]] {
+            let (store, provider) = served_by(Provider {
+                busy,
+                ..Provider::default()
+            });
+            caches(&store, &rows);
+            let mut detach = leaving(("cal-a", "ev-1"), "cal-a");
+            detach.event.may_wait = may_wait;
+            detach.event.event.attendees = vec!["ada@example.com".into()];
+            detach.event.event.send_invitations = true;
+            detach_occurrence(&host(&store), detach).await.unwrap();
+            assert_eq!(provider.asked()[1..], [removed], "{may_wait} {busy:?}");
+            let waits = store.operations.list().unwrap().changes;
+            assert_eq!(waits.len(), busy.len().min(1));
+            assert!(waits.iter().all(|it| it.state == OperationState::Waiting));
+        }
+    }
+}
+
+/// Guests of a series that invites by file hear of the gap by the file that is offered, and
+/// not by mail from the provider as well.
+#[tokio::test]
+async fn guests_invited_by_file_get_no_mail_about_the_slot() {
+    let (store, provider) = served_by(Provider::default());
+    let by_file = Event {
+        attendees: vec!["ada@example.com".into()],
+        invites_by_file: true,
+        ..weekly()
+    };
+    caches(&store, &[by_file]);
+    let mut detach = leaving(("cal-a", "ev-1"), "cal-a");
+    detach.event.event.attendees = vec!["ada@example.com".into()];
+    detach.event.event.send_invitations = true;
+    detach_occurrence(&host(&store), detach).await.unwrap();
+    assert_eq!(provider.asked()[1..], ["skip ev-1 in cal-a on 2026-08-10"]);
+}
+
 /// A series of this device skips the slot at once, and the other devices are told both.
 /// What cannot be written there is left, and nothing tries again.
 #[tokio::test]

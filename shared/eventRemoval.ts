@@ -19,13 +19,20 @@ type Listener = (offers: InvitationOffered[]) => void;
 
 const listeners = new Set<Listener>();
 
-/** Hear of the mails a deletion offers to send to the guests of a meeting invited by
- *  file (DESIGN-invitation-file.md, stage 7); the function given back stops it. */
+/** Hear of the mails a deletion, or a move to another time, offers to send to the guests
+ *  of a meeting invited by file (DESIGN-invitation-file.md, stage 7); the function given
+ *  back stops it. */
 export function onInvitationSendOffer(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
+}
+
+/** Offer them a moment later: whatever the caller closes has closed by then, an editor for
+ *  one, which would take the offer along. */
+export function offerToSend(offers: InvitationOffered[]): void {
+  if (offers.length > 0) setTimeout(() => listeners.forEach((tell) => tell(offers)), 0);
 }
 
 /** What became of a deletion, in words. `null` where it was called off. */
@@ -36,9 +43,6 @@ export type Removal = { removed: boolean; said: string } | null;
  *
  * `reach` is how much of the series an editor was opened for, `tellsGuests` what a menu
  * entry said of its guests: neither is asked again.
- *
- * What a mail has to tell the guests is offered a moment later: whatever the caller
- * closes has closed by then, an editor for one, which would take the offer along.
  */
 export async function askAndRemoveEvent(
   event: CalendarEvent,
@@ -75,7 +79,7 @@ export async function askAndRemoveEvent(
     const { to_send: offers, series_id: series } = step;
     const { event_id: id, calendar_id } = removal;
     if (series != null) noteSavedEvent({ id, calendar_id }, { id: series, calendar_id });
-    if (offers.length > 0) setTimeout(() => listeners.forEach((tell) => tell(offers)), 0);
+    offerToSend(offers);
     return { removed: true, said: say(step.said, t, language) };
   } catch (err) {
     return { removed: false, said: eventWriteErrorMessage(err, t) };

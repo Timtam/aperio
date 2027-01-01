@@ -50,6 +50,9 @@ struct Diary {
     brings_back: Vec<DateTime<Utc>>,
     /// The ones it brings back and has no time to delete again.
     leaves_back: Vec<DateTime<Utc>>,
+    /// It makes an event of its own of a changed occurrence, as Exchange past a neighbour,
+    /// and has no time to delete that.
+    sets_apart: bool,
     /// It moves an event from one of its calendars to another by itself.
     moves: bool,
     /// It takes forever to read an event.
@@ -283,6 +286,21 @@ impl CalendarFeature for Diary {
         self.ends("before save").await;
         assert_eq!(event.pending, None, "never sent");
         let (id, version) = (event.id.clone(), event.etag.clone());
+        if self.sets_apart && cal_core::series_master_id(&id) != id {
+            let single = Event {
+                id: format!("{}-there", event.title),
+                etag: Some("1".into()),
+                ..event.as_read()
+            };
+            self.rows.lock().unwrap().push(single.clone());
+            return Ok(Event {
+                original_left_in: Some(cal_core::OriginalLeft {
+                    container: CAL.into(),
+                    deletion: cal_core::OriginalDeletion::Busy,
+                }),
+                ..single
+            });
+        }
         let fails = matches!(self.writes.lock().unwrap().front(), Some(Answer::Fails(_)));
         if !fails {
             first_row(&mut self.rows.lock().unwrap(), &id);
@@ -335,9 +353,10 @@ impl CalendarFeature for Diary {
         &self,
         series: &ItemRef,
         at: DateTime<Utc>,
-        _: bool,
+        tell: bool,
     ) -> cal_core::Result<()> {
-        self.ask(format!("skip {} on {}", series.id, at.date_naive()));
+        let told = if tell { ", told" } else { "" };
+        self.ask(format!("skip {} on {}{told}", series.id, at.date_naive()));
         self.write(&series.id, None, |rows, row| {
             skip(&mut rows[row], at);
         })

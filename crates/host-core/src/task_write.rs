@@ -572,7 +572,7 @@ async fn create_elsewhere(
     let new = NewTask::copy_of(&open);
     let created = Box::pin(create_task(host, &list, new, by.into())).await?;
     let to = (target, list.as_str(), created.id.as_str());
-    operations.went_elsewhere::<Task>((source, previous, &task.id), to);
+    operations.went_elsewhere::<Task>((source, previous, &task.id), to, false);
     host.waits(previous);
     if open.status == whole.status {
         return Ok(created);

@@ -22,6 +22,7 @@ use crate::event_save::{
     create_event, detach_occurrence, update_event, Detach, EventCreate, EventSave, EventWriteHost,
 };
 use crate::event_write::event_at_target;
+use crate::invitation_send::InvitationOffered;
 use crate::reads::ReadHost;
 use crate::registry::calendar_not_routable;
 use crate::reminders::device_clock;
@@ -61,6 +62,9 @@ pub struct EventBrought {
     pub outcome: Outcome,
     /// The event as it stands there, or waits to.
     pub event: Option<Event>,
+    /// What its guests are offered to be sent, one after the other: where one invited by a
+    /// file went to another time. In another calendar it has nobody invited.
+    pub to_send: Vec<InvitationOffered>,
 }
 
 /// Takes an event elsewhere: to another calendar, beside itself, or to another time
@@ -158,6 +162,7 @@ impl EventMoves<'_> {
             return Ok(EventBrought {
                 outcome: Outcome::whole(Message::default()),
                 event: None,
+                to_send: Vec::new(),
             });
         };
         let ready = self.ready(bring, &between).await?;
@@ -282,11 +287,13 @@ impl EventMoves<'_> {
                 EventBrought {
                     outcome,
                     event: Some(event),
+                    to_send: Vec::new(),
                 }
             }
             Err(err) => EventBrought {
                 outcome: failed(way, &title, &err),
                 event: None,
+                to_send: Vec::new(),
             },
         }
     }

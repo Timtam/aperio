@@ -274,7 +274,8 @@ Wechselt ein Termin den Kalender im Editor, gehört das zum Speichern (3.31); ge
 Die Oberfläche sagt nur, was losgelassen wurde und wo: der Tag und, im Stundenraster, die Minute (`drop_event`, `host_core::event_drop`). Wo der Termin damit steht, rechnet `cal_core::event_drop`.
 
 - Bei einem Serientermin kommt die Frage nach „nur diesen“ oder „ganze Serie“. Ob die ganze Serie überhaupt dorthin kann, steht vorher fest: Kann sie es nicht, nennt schon diese Frage den Grund und bietet nur den einen Termin an.
-- Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf noch einmal los.
+- Hat der Termin Gäste, die du eingeladen hast, kommt danach die Frage nach ihnen, denn erst dann steht fest, um wessen Gäste es geht (`attendee_notice::tells_of_move`). Wo du wählen kannst (Google, Exchange), fragt sie, ob die Gäste von der neuen Zeit erfahren. Wo der Anbieter bei jeder Änderung von sich aus schreibt (iCloud, Microsoft 365), fragt sie, ob der Termin überhaupt verschoben werden soll, denn die Post lässt sich nicht zurückholen (Toni, 2027-01-01). Hält der Termin selbst den Server davon ab, fragt niemand; der Satz dazu steht nach dem Verschieben da. Gäste, die eine Datei bekommen, werden danach wie im Editor angeboten (3.43).
+- Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf mit allen Antworten noch einmal los.
 - Gesagt wird erst, wo der Termin jetzt steht, dann, was sonst daraus wurde: gelöschte Termine, die wieder da sind, ein Original, das stehen blieb, eine Änderung, die wartet.
 - Wo er schon war, wird nichts geschrieben und nichts gesagt.
 

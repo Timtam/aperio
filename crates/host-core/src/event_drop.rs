@@ -2,7 +2,10 @@
 //! what is asked before, the write, and what is said after. Where it lands is decided by
 //! [`cal_core::event_drop`].
 
-use cal_core::attendee_notice::{invitation_locked, NoticeCalendar, NoticeEvent};
+use cal_core::attendee_notice::{
+    asks_of_move, cancellation_notice, change_notice_words, invitation_locked, tells_of_move,
+    AttendeeNotice, NoticeCalendar, NoticeEvent,
+};
 use cal_core::event_drop::{ask_along, stays_words, Along, DropPlace};
 use cal_core::event_removal::came_back_words;
 use cal_core::failure_words::{ask_loss, LossAccepted};
@@ -12,14 +15,16 @@ use cal_core::operation::Asked;
 use cal_core::outcome::Outcome;
 use cal_core::question::{Choices, Halt, Said, Step};
 use cal_core::written_anew::on_its_own;
-use cal_core::{device_zone, override_id, Event, WriteRefusal};
+use cal_core::{device_zone, override_id, Event, NewEvent, WriteRefusal};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::event_actions::{event_failed, refused};
 use crate::event_anew::{EventBrought, EventMoves};
+use crate::event_edit::{EventWritten, WrittenPart};
 use crate::event_save::{detach_occurrence, update_event, Detach, EventCreate, EventSave};
 use crate::event_write::event_at_target;
+use crate::invitation_send::{after_save, offered};
 use crate::registry::calendar_not_routable;
 use crate::waiting_words::{SavedItem, WaitingFacts};
 use crate::wire::CalendarRow;
@@ -52,12 +57,24 @@ enum Write {
     OfItsOwn { event: Event, leaves: DateTime<Utc> },
 }
 
+impl Write {
+    /// What stands there, with the guests it concerns. `shown` is what was picked up.
+    fn stood<'a>(&'a self, shown: &'a Event) -> &'a Event {
+        match self {
+            Self::InPlace { before, .. } => before,
+            Self::OfItsOwn { .. } => shown,
+        }
+    }
+}
+
 impl EventMoves<'_> {
     /// Take an event to the day, or the time, it was let go on.
     ///
-    /// A series asks how much of it goes along, which a drag cannot say. Where its provider
-    /// would lose changed occurrences by that, it asks once more, after the provider turned
-    /// it away (250).
+    /// A series asks how much of it goes along, which a drag cannot say. Then come the
+    /// guests of what goes: whether they are told, where you are asked that, or whether it
+    /// goes at all where its provider tells them by itself. Where the provider would lose
+    /// changed occurrences by it, it asks once more, after the provider turned it away
+    /// (250).
     pub async fn drop(&self, drop: &EventToDrop, said: &Said) -> Step<EventBrought> {
         Box::pin(self.asked_and_dropped(drop, said)).await.into()
     }
@@ -93,6 +110,7 @@ impl EventMoves<'_> {
         let is_there = EventBrought {
             outcome: Outcome::whole(Message::default()),
             event: None,
+            to_send: Vec::new(),
         };
         let Some(there) = drop.to.times_of(&shown, device) else {
             return Ok(is_there);
@@ -135,14 +153,23 @@ impl EventMoves<'_> {
                         return Err(Halt::Refused(stays_words(title, why).into()));
                     }
                     (Some(_), _, whole) => {
-                        return Err(Halt::Ask(ask_along(title, whole.err())));
+                        let mut parts = [&shown, &series].into_iter();
+                        let asks_on =
+                            parts.any(|it| asks_of_move(Some(&source), &NoticeEvent::from(it)));
+                        return Err(Halt::Ask(ask_along(title, whole.err(), !asks_on)));
                     }
                 }
             }
         };
+        let notice = NoticeEvent::from(write.stood(&shown));
+        let tells = tells_of_move(Some(&source), &notice, &said.answers).map_err(Halt::Ask)?;
         said.goes()?;
-        let saved = match self.write_drop(drop, write).await {
-            Ok(saved) => saved,
+        let untold = match cancellation_notice(Some(&source), &notice) {
+            AttendeeNotice::Silent => change_notice_words(Some(&source), AttendeeNotice::Silent),
+            _ => None,
+        };
+        let written = match self.write_drop(drop, write, &shown, tells).await {
+            Ok(written) => written,
             Err(err) => {
                 let facts = err.to_write_error();
                 let would_lose = facts.refusal == Some(WriteRefusal::ExceptionsWouldBeLost);
@@ -153,14 +180,17 @@ impl EventMoves<'_> {
                     _ => Ok(EventBrought {
                         outcome: event_failed(&err),
                         event: None,
+                        to_send: Vec::new(),
                     }),
                 };
             }
         };
-        let moved = drop.to.moved_words(&shown, landed, device);
+        let moved = Message::from(drop.to.moved_words(&shown, landed, device));
+        let moved = untold.into_iter().fold(moved, Message::then);
         Ok(EventBrought {
-            outcome: self.dropped(moved.into(), &saved, &names),
-            event: Some(saved),
+            outcome: self.dropped(moved, &written.saved, &names),
+            to_send: offered(&self.reads, after_save(&written, Some(&shown))),
+            event: Some(written.saved),
         })
     }
 
@@ -206,23 +236,43 @@ impl EventMoves<'_> {
         Ok(row.map_err(refused)?.is_some_and(is_there))
     }
 
-    async fn write_drop(&self, drop: &EventToDrop, write: Write) -> cal_core::Result<Event> {
-        match write {
+    /// `tells`: its guests are to be told.
+    async fn write_drop(
+        &self,
+        drop: &EventToDrop,
+        write: Write,
+        shown: &Event,
+        tells: bool,
+    ) -> cal_core::Result<EventWritten> {
+        let (sent, saved, stood, part) = match write {
             Write::InPlace { event, before } => {
+                let event = Event {
+                    send_invitations: tells,
+                    ..event
+                };
                 let save = EventSave {
-                    event,
+                    event: event.clone(),
                     previous_calendar_id: None,
-                    before: Some(*before),
+                    before: Some((*before).clone()),
                     changed_occurrences: Vec::new(),
                     may_wait: true,
                     kept: None,
                 };
-                update_event(&self.writes, save).await
+                let saved = update_event(&self.writes, save).await?;
+                let is_one = drop.occurrence.is_some() && before.recurrence.is_none();
+                let part = match is_one {
+                    true => WrittenPart::Occurrence,
+                    false => WrittenPart::Whole,
+                };
+                (event, saved, *before, part)
             }
             Write::OfItsOwn { event, leaves } => {
                 let create = EventCreate {
                     calendar_id: drop.calendar_id.clone(),
-                    event: event_at_target(&event, Vec::new(), false),
+                    event: NewEvent {
+                        send_invitations: tells,
+                        ..event_at_target(&event, Vec::new(), false)
+                    },
                     use_calendar_defaults: false,
                     may_wait: true,
                     asked: Asked::default(),
@@ -234,9 +284,18 @@ impl EventMoves<'_> {
                     event: create,
                     private_reminders: None,
                 };
-                detach_occurrence(&self.writes, detach).await
+                let saved = detach_occurrence(&self.writes, detach).await?;
+                (event, saved, shown.clone(), WrittenPart::OfItsOwn)
             }
-        }
+        };
+        Ok(EventWritten {
+            part,
+            sent,
+            saved,
+            stood: Some(stood),
+            occurrence: drop.occurrence,
+            head: None,
+        })
     }
 
     /// `moved`, and what else came of it: deleted occurrences that are back (253), an

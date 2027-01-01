@@ -3,6 +3,7 @@
 // for dragging it to another time). Deleting one is in `eventRemoval.ts`.
 
 import { acting, type Became } from './acting';
+import { offerToSend } from './eventRemoval';
 import type { AnewWay } from './generated/AnewWay';
 import type { DropPlace } from './generated/DropPlace';
 import type { EventBrought } from './generated/EventBrought';
@@ -103,8 +104,8 @@ export async function bringEvent(
   return told;
 }
 
-/** Take an event to where it was let go; `null` where you did not say how much of its series
- *  goes along, or did not agree to what that loses. */
+/** Take an event to where it was let go; `null` where you left a question about it open: how
+ *  much of its series goes along, whether its guests hear of it, what that loses. */
 export async function dropEvent(
   event: CalendarEvent,
   to: DropPlace,
@@ -131,5 +132,6 @@ export async function dropEvent(
   const there = told?.answer?.event;
   // An occurrence that went alone is another event than its series.
   if (!isOccurrence || there?.recurrence != null) noteSavedEvent({ id, calendar_id }, there);
+  offerToSend(told?.answer?.to_send ?? []);
   return told;
 }

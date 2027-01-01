@@ -40,7 +40,7 @@ pub(super) fn row_of(day: u32) -> Event {
     }
 }
 
-fn with_guests(event: Event) -> Event {
+pub(super) fn with_guests(event: Event) -> Event {
     Event {
         attendees: vec!["ada@example.com".into()],
         ..event
@@ -48,7 +48,7 @@ fn with_guests(event: Event) -> Event {
 }
 
 /// Its guests hear of it by the files Aperio offers to send.
-fn by_file(event: Event) -> Event {
+pub(super) fn by_file(event: Event) -> Event {
     Event {
         invites_by_file: true,
         ..with_guests(event)
@@ -101,7 +101,7 @@ impl Office {
     }
 
     /// Both calendars can tell the guests.
-    fn telling(self) -> Self {
+    pub(super) fn telling(self) -> Self {
         self.list(["cal-a", "cal-b"].map(|id| Calendar {
             supports_scheduling: true,
             ..calendar(id)

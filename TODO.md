@@ -1350,19 +1350,17 @@ Vorschläge sind nicht aufgenommen.
       entscheiden: Kommt der Schlüssel aus gespeicherten Daten, auf
       `parseDayKey` (shared/dateKey.ts) umstellen und null behandeln; kommt er
       aus `localDateKey`, so lassen. Die Backlog-Leiste ist umgestellt.
-- [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
-      Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
-      Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
-      nicht speicherbar, K2) nur als Ansage; wer sieht, sieht nichts, und
-      nichts passiert. Sichtbar machen, für alle gleich
-      (`src/components/Sidebar.tsx` `handleEventDrop`, Strg+D in
-      `src/components/views/DayView.tsx` und `AgendaView.tsx`). Fund der
-      Prüfrunde 1 von 3.4.
-- [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
-      Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
-      Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
-      sie Post (`crates/host-core/src/event_drop.rs`). Fund der Kartierung zu
-      Stufe 3.
+- [ ] **Kopien einer Verabredung ändern sich still.** Geht eine Änderung an
+      die Kopien in anderen Kalendern mit, erfahren die Gäste einer Kopie bei
+      Google und Exchange nichts davon, und niemand sagt das
+      (`crates/host-core/src/event_carry.rs`, `tells`). Zu tun: dieselbe Frage
+      wie beim Ziehen (`attendee_notice::tells_of_move`) in die Frage nach den
+      Kopien aufnehmen, oder es dort sagen. Fund vom 2027-01-01.
+- [ ] **Eine Kopie bei iCloud und Microsoft 365 verliert ihre Gäste, ohne dass
+      es jemand sagt.** Kopieren und Duplizieren laden niemanden ein; wo Gäste
+      im Datensatz immer Post bekommen, stehen sie danach nicht im neuen
+      Termin. Zu tun: als Grund in die Frage vor dem Kopieren
+      (`cal_core::written_anew`). Fund vom 2027-01-01.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.

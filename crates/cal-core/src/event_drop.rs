@@ -158,8 +158,9 @@ impl Choices for Along {
 }
 
 /// How much of the series `title` goes along: a drag cannot say it. Where the whole of it
-/// cannot go there, it says why, and offers the occurrence alone.
-pub fn ask_along(title: &str, refused: Option<ShiftRefusal>) -> Question {
+/// cannot go there, it says why, and offers the occurrence alone. `is_last`: nothing else is
+/// asked after it.
+pub fn ask_along(title: &str, refused: Option<ShiftRefusal>, is_last: bool) -> Question {
     let of = |word: &str| key(format!("dialogs.moveScope.{word}"));
     let one = Along::Occurrence.choice(of("occurrence"));
     let question = match refused {
@@ -172,7 +173,7 @@ pub fn ask_along(title: &str, refused: Option<ShiftRefusal>) -> Question {
             .or(Along::Series.choice(of("series"))),
     };
     Question {
-        then: Some(Ahead::default()),
+        then: is_last.then(Ahead::default),
         ..question
     }
 }
