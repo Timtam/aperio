@@ -8,6 +8,19 @@ license.workspace = true
 repository.workspace = true
 description = "Aperio — shared types, traits, and error definitions for all adapters."
 
+# What is in here beside our own code, for the list of licences (`crates/licence-list`).
+[[package.metadata.licences]]
+name = "tzdata"
+licence = "Public domain"
+source = "https://www.iana.org/time-zones"
+file = "tzdata/LICENSE"
+
+[[package.metadata.licences]]
+name = "Unicode CLDR"
+licence = "Unicode-3.0"
+source = "https://cldr.unicode.org"
+file = "cldr/LICENSE"
+
 [dependencies]
 # TypeScript generation, pulled in only by the `ts-export` feature below.
 ts-rs = { workspace = true, optional = true }

@@ -3977,6 +3977,26 @@ Nutzer schreiben direkt aus der App an den Entwickler, auf Wunsch mit den Protok
 - **Der Schlüssel gehört dem Build.** `APERIO_STATICFORMS_API_KEY` wird wie die OAuth-Clients eingebacken (`builtin-oauth`, aus dem Repository-Secret oder `oauth-clients.local.env`); alle fünf Build-Workflows reichen ihn weiter. Static Forms nennt den Schlüssel öffentlich: Er kann nur an dieses Formular senden. Er steht in der Adresse der Captcha-Aufgabe, deshalb druckt kein Fehlerweg die Adresse (`without_url`). Ein Build ohne Schlüssel zeigt statt des Formulars einen Hinweis.
 - **Grenzen des Dienstes.** Höchstens 4,5 MB je Anfrage (der Kern prüft vorher); 20 Einsendungen pro Minute und 100 pro Stunde je Schlüssel, Captcha-Aufgaben 10 pro Minute, geteilt von allen Aperio-Nutzern. Eine Überschreitung heißt im Formular „ausgelastet“. Im Dashboard muss das Formular auf ALTCHA stehen, und die Domain-Beschränkung bleibt aus, denn eine Anfrage aus der App hat keinen Origin.
 
+### 17.7 Über Aperio
+
+Der letzte Eintrag der Einstellungen nennt die Version der App und ihres Kerns, die Lizenz und
+den Ort des Quelltexts. Darunter stehen die Bibliotheken, aus denen die App besteht, jede mit
+dem ganzen Text ihrer Lizenz: Die meisten darf man nur mit ihrem Urhebervermerk weitergeben.
+
+- **Die Liste entsteht beim Bauen** und gilt für genau dieses System. Das Build-Skript jeder App
+  ruft `crates/licence-list` und fragt cargo und npm, was in die App kommt; was nur beim Bauen
+  hilft, bleibt weg. Was keiner der beiden kennt (etwa Bibliotheken aus Gradle und CocoaPods),
+  nennt die App in einer Datei von Hand.
+- **Was eine Bibliothek selbst enthält** – die Zeitzonen der IANA, die Daten von CLDR –, steht im
+  Manifest der Crate, die es mitbringt (`package.metadata.licences`). Bei fremden Bibliotheken
+  zählt jede Lizenzdatei, auch eine tief in ihren Ordnern: Sie gehört zu etwas Übernommenem.
+- **Eine Bibliothek ohne Lizenztext bricht den Build ab.** Nennt sie nur den Namen ihrer Lizenz,
+  kommt deren Text aus `crates/licence-list/texts`. Das gilt auch, wenn ihre Dateien nur eine von
+  zwei nötigen Lizenzen enthalten oder allein zu etwas Übernommenem gehören. Ein Release-Bau
+  bricht außerdem ab, wenn ein npm-Paket aus dem Lockfile nicht installiert ist.
+- Die App gibt das Ergebnis beim Öffnen mit (`Setup.licences`). `about` nennt die Bibliotheken
+  nach Namen sortiert, `library_licence` den Text einer davon.
+
 ---
 
 ## 18. Offline-Fähigkeit & Datensynchronisation

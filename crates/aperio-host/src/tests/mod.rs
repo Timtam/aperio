@@ -17,6 +17,7 @@ use sync_engine::{SecretSlot, SecretStore};
 
 use crate::{Host, HostEvent, HostObserver, LogSink, Setup};
 
+mod about;
 mod accounts;
 mod contacts;
 mod containers;
@@ -178,6 +179,10 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
             plugins,
             logs: Arc::clone(&logs) as _,
             observer: Arc::clone(&heard) as _,
+            licences: r#"{"libraries": [
+                {"name": "b", "version": "2", "licence": "MIT", "source": null, "texts": [0]},
+                {"name": "A", "version": "", "licence": "X", "source": "s", "texts": [1, 0]}
+            ], "texts": ["one", "two"]}"#,
         };
         Host::open_noticed(setup, |_| Arc::clone(&heard) as _).unwrap()
     };

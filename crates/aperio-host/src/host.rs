@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use adapter_device_calendar::DeviceCalendarProvider;
 use adapter_local::LocalAdapter;
+use cal_core::licences::Licences;
 use cal_core::{CalendarFeature, TasksFeature};
 use host_core::account_host::AccountHost;
 use host_core::accounts::AccountsRepo;
@@ -61,6 +62,8 @@ pub struct Setup {
     pub logs: Arc<dyn LogSink>,
     /// Is told what is another now.
     pub observer: Arc<dyn HostObserver>,
+    /// What the build script of the app wrote of its libraries (`licence_list::List::write`).
+    pub licences: &'static str,
 }
 
 pub struct Host {
@@ -99,6 +102,7 @@ pub struct Host {
     /// The sounds you imported, by the hash of what is in them.
     pub(crate) sounds_dir: PathBuf,
     pub(crate) logs: Arc<dyn LogSink>,
+    licences: &'static str,
 }
 
 impl Host {
@@ -119,6 +123,7 @@ impl Host {
             plugins,
             logs,
             observer,
+            licences,
         } = setup;
         let db = DbHandle::open(&db_path).map_err(HostError::internal)?;
         if let Ok(Some(level)) =
@@ -194,6 +199,7 @@ impl Host {
             device_provider: RwLock::new(None),
             sounds_dir: host_core::sound_assets::sounds_dir_under(&data_dir),
             logs,
+            licences,
         });
         host.place_opened();
         Ok(host)
@@ -234,6 +240,11 @@ impl Host {
     /// What is left of the changes that wait, now.
     pub fn pending_left(&self) -> HostResult<Left> {
         self.operations.left().map_err(HostError::internal)
+    }
+
+    /// The libraries this app is built from.
+    pub fn licences(&self) -> Licences {
+        Licences::read(self.licences)
     }
 
     /// Whether this device syncs with others.

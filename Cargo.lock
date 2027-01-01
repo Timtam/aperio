@@ -1695,6 +1695,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "licence-list"
+version = "0.3.0"
+dependencies = [
+ "cal-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "linux-keyutils"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
