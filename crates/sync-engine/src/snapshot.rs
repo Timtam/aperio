@@ -393,6 +393,8 @@ impl SnapshotBuilder {
         let clocks: Vec<_> = body
             .row_clocks
             .iter()
+            // The time of a secret says nothing without it.
+            .filter(|clock| is_encrypted || clock.kind != "credential")
             .filter_map(|clock| {
                 let key = RowKey::named(&clock.kind, clock.id.clone());
                 if key.is_none() {

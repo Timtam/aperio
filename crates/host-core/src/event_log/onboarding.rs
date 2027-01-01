@@ -26,7 +26,7 @@
 //! see to ([`crate::sync_actions`]).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -41,8 +41,9 @@ use crate::event_log::{
     ApplyReport, EventLogApplier, SnapshotBuilder, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
     SYNC_CURSOR_PREF_KEY,
 };
+use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
-use sync_engine::SYNC_UNREADABLE_LOGS_PREF_KEY;
+use sync_engine::{Held, SYNC_UNREADABLE_LOGS_PREF_KEY};
 
 /// `user_prefs` key holding the user-chosen device name. Surfaces in
 /// other devices' "known devices" lists via `meta.json`. Optional —
@@ -431,7 +432,8 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
-        let held = self.snapshot_builder.held()?;
+        let held = self.hold(self.snapshot_builder.held()?).await?;
+        let secrets = self.applier.held_secrets()?;
         let mut known = match &snapshot {
             Some(snapshot) => sync_engine::rows_named(snapshot)?,
             None => HashSet::new(),
@@ -441,13 +443,14 @@ impl OnboardingService {
         // row clocks: they would let that dataset's times keep this one's
         // changes out (review round 2 of #130). The snapshot brings its own.
         self.clear_coverage_exact()?;
-        self.clear_row_clocks()?;
+        self.forget_dataset()?;
         match snapshot {
             Some(snapshot) => {
                 info!(
                     snapshot_ts = %snapshot.metadata.snapshot_timestamp,
                     "consuming remote snapshot during onboarding",
                 );
+                self.applier.empty(&snapshot)?;
                 match self.snapshot_builder.apply_of(&snapshot, meta.e2e_enabled) {
                     Ok(outcome) => {
                         starting_cursor = snapshot.metadata.snapshot_timestamp;
@@ -490,7 +493,14 @@ impl OnboardingService {
         known.extend(pass.rows);
         let told = self.applier.weigh_held(held, &known)?;
         report.accounts_told = accounts_in(&told);
+        if meta.e2e_enabled {
+            let newer = self.applier.weigh_secrets(secrets)?;
+            report.accounts_told.extend(newer);
+        }
         self.queue(&told).await?;
+        if let Err(err) = tokio::fs::remove_file(self.held_path()).await {
+            warn!(?err, "what this device held stays written down");
+        }
 
         // Persist the cursor so the next scheduler round doesn't re-pull the
         // same backlog: the snapshot's time, or the newest foreign file's. If
@@ -874,6 +884,40 @@ impl OnboardingService {
         })
     }
 
+    /// Where what this device held is while it takes in a dataset.
+    fn held_path(&self) -> PathBuf {
+        self.pending_dir.join("held.json")
+    }
+
+    /// Writes down what this device holds until it took in a dataset, whose rows go over these.
+    /// An app that ended in between left them: they count too, unless this device went on with
+    /// its former dataset and has all of that again.
+    async fn hold(&self, mut held: Held) -> SyncResult<Held> {
+        let path = self.held_path();
+        if let Ok(left) = tokio::fs::read(&path).await {
+            match serde_json::from_slice(&left) {
+                Ok(left) if !self.coverage_exact() => held = held.with(left),
+                Ok(_) => {}
+                Err(err) => warn!(?err, "what was held before does not read"),
+            }
+        }
+        self.write_whole(&path, &serde_json::to_vec(&held)?).await?;
+        Ok(held)
+    }
+
+    /// Writes a file that is there whole or not at all.
+    async fn write_whole(&self, path: &Path, bytes: &[u8]) -> SyncResult<()> {
+        let unfinished = path.with_extension("part");
+        let written = async {
+            tokio::fs::create_dir_all(&self.pending_dir).await?;
+            tokio::fs::write(&unfinished, bytes).await?;
+            tokio::fs::rename(&unfinished, path).await
+        };
+        written
+            .await
+            .map_err(|err| SyncError::io(format!("write {}: {err}", path.display())))
+    }
+
     /// Leaves `told` with this device's own pending files, for the next round.
     async fn queue(&self, told: &[EventEnvelope]) -> SyncResult<()> {
         if told.is_empty() {
@@ -887,15 +931,7 @@ impl OnboardingService {
             path = self.pending_dir.join(log.name.to_filename());
         }
         // Half a file would count as one being written.
-        let unfinished = path.with_extension("part");
-        let written = async {
-            tokio::fs::create_dir_all(&self.pending_dir).await?;
-            tokio::fs::write(&unfinished, &log.bytes).await?;
-            tokio::fs::rename(&unfinished, &path).await
-        };
-        written
-            .await
-            .map_err(|err| SyncError::io(format!("keep what the dataset lacks: {err}")))?;
+        self.write_whole(&path, &log.bytes).await?;
         info!(
             count = told.len(),
             "the dataset gets what only this device holds"
@@ -1423,9 +1459,13 @@ impl OnboardingService {
         Ok(())
     }
 
-    /// Forget every row's clock (`sync_row_clock`): this device joins a
-    /// dataset, maybe another one.
-    fn clear_row_clocks(&self) -> SyncResult<()> {
+    /// Forget every row's clock (`sync_row_clock`), and where this device
+    /// syncs: it joins a dataset, maybe another one, and does not take part in
+    /// the one before any more, even if the join breaks off.
+    fn forget_dataset(&self) -> SyncResult<()> {
+        UserPrefsRepo::new(&self.db)
+            .delete(PREF_PLACE)
+            .map_err(|err| SyncError::internal(format!("forget the place: {err}")))?;
         let conn = self.db.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM sync_row_clock", [])
             .map_err(|err| SyncError::internal(format!("clear row clocks: {err}")))?;
@@ -1765,11 +1805,10 @@ mod tests {
     }
 
     fn build_service(db: SharedConn) -> OnboardingService {
-        // Tests that don't exercise stale-resume use stub
-        // pending + sounds dirs that don't exist — the read /
-        // walk paths return NotFound and quietly no-op. Tests
-        // that DO need real dirs use `build_service_with_pending`.
-        build_service_with_pending(db, PathBuf::from("/non/existent/pending"))
+        // A pending dir nobody made yet, beside the database. Tests that need
+        // files there use `build_service_with_pending`.
+        let database = PathBuf::from(db.lock().unwrap().path().unwrap());
+        build_service_with_pending(db, database.with_file_name("pending"))
     }
 
     fn build_service_with_pending(db: SharedConn, pending_dir: PathBuf) -> OnboardingService {
@@ -1813,6 +1852,36 @@ mod tests {
             PathBuf::from("/non/existent/sounds"),
             "1.0.0-test",
         )
+    }
+
+    /// An app that ends while it takes in a dataset has the rows of that over its own. What it
+    /// held counts at the next try, unless it went on with its former dataset since.
+    #[tokio::test]
+    async fn a_join_that_broke_off_loses_nothing() {
+        for went_on in [false, true] {
+            let (dir, db) = fresh_db();
+            let pending = dir.path().join("pending");
+            let svc = build_service_with_pending(db.shared(), pending.clone());
+            let local = LocalAdapter::new(db.shared());
+            let label = local.create_color_label("Own", "#112233").unwrap();
+            svc.hold(svc.snapshot_builder.held().unwrap())
+                .await
+                .unwrap();
+            local.delete_color_label(label.id.as_str()).unwrap();
+            if went_on {
+                svc.save_coverage_exact_since(Utc::now()).unwrap();
+            }
+            let remote = FakeAdapter::new();
+            remote.install_meta(MetaJson::fresh("1.0.0"));
+            svc.accept_remote(&remote, None).await.unwrap();
+
+            let names = local.list_color_labels().unwrap();
+            assert_eq!(names.len(), usize::from(!went_on));
+            let files = std::fs::read_dir(&pending).unwrap();
+            let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
+            assert_eq!(files.len(), usize::from(!went_on), "{files:?}");
+            assert!(!pending.join("held.json").exists());
+        }
     }
 
     #[tokio::test]
@@ -4284,19 +4353,23 @@ mod tests {
     #[tokio::test]
     async fn joining_forgets_the_row_clocks_of_the_dataset_it_left() {
         // A clock from the dataset this device left would keep this one's
-        // changes out as older.
+        // changes out as older: of a row that went with what it was in, here.
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let far: DateTime<Utc> = "2030-01-01T00:00:00Z".parse().unwrap();
-        stamp_clock(&db, "setting", "sync.intervalMinutes", far);
+        stamp_clock(&db, "color_label", "lbl-1", far);
         let at: DateTime<Utc> = "2026-10-19T07:58:29Z".parse().unwrap();
-        let change = envelope("ev-45", "dev-other", at, set_interval("45"));
+        let label = sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload {
+            id: "lbl-1".into(),
+            fields: serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
+        });
+        let change = envelope("ev-label", "dev-other", at, label);
         let adapter = FakeAdapter::with_logs(vec![file_of("dev-other", at, &[&change])]);
         adapter.install_meta(MetaJson::fresh("1.0.0"));
 
         svc.accept_remote(&adapter, None).await.unwrap();
 
-        assert_eq!(interval(&db).as_deref(), Some("45"));
+        assert_eq!(label_count(&db, "lbl-1"), 1);
     }
 
     #[tokio::test]

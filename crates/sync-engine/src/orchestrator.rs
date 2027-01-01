@@ -927,24 +927,10 @@ impl SyncOrchestrator {
                 // re-applying our own emissions is wasted work
                 // — the applier would just count them as
                 // `skipped_own` anyway.
-                let mut foreign: Vec<LogFile> = logs
+                let foreign = logs
                     .into_iter()
-                    .filter(|log| log.name.device_id != self.local_device_id)
-                    .collect();
-                // Apply in CHRONOLOGICAL order regardless of what order
-                // the adapter returned (the trait explicitly allows
-                // unordered results, and the WebDAV adapter's concurrent
-                // GETs yield in completion order). The applier only
-                // orders envelopes WITHIN one file; across files,
-                // creates are unconditional upserts and deletes are
-                // point lookups — applying a rotated-away CREATE after
-                // its later DELETE would resurrect the item.
-                foreign.sort_by(|a, b| {
-                    a.name
-                        .timestamp
-                        .cmp(&b.name.timestamp)
-                        .then_with(|| a.name.device_id.as_str().cmp(b.name.device_id.as_str()))
-                });
+                    .filter(|log| log.name.device_id != self.local_device_id);
+                let foreign: Vec<LogFile> = foreign.collect();
                 report.fetched_logs = foreign.len();
 
                 // Track the newest timestamp we actually saw so
@@ -983,29 +969,27 @@ impl SyncOrchestrator {
                     .unwrap_or_default();
                 let torn_seen = self.read_torn_seen();
                 let mut torn: Vec<(String, u64)> = Vec::new();
+                // The changes of every file together, for the applier to put
+                // into the order of their times: a file is named as its
+                // device started, and one that runs for days writes a task
+                // into a list that only a later file makes.
+                let mut envelopes = Vec::new();
                 for log in foreign {
                     let byte_len = log.bytes.len() as u64;
                     let filename = log.name.to_filename();
-                    let applied = log
-                        .into_envelopes()
-                        .map_err(|err| (err, !log.is_torn()))
-                        .and_then(|envelopes| {
-                            self.applier
-                                .apply_envelopes(envelopes)
-                                .map_err(|err| (err, false))
-                        });
-                    match applied {
-                        Ok(apply_report) => {
-                            report.merge_apply(apply_report);
+                    match log.into_envelopes() {
+                        Ok(read_here) => {
+                            envelopes.extend(read_here);
                             read.push(filename.clone());
                             applied_lengths.push((filename, byte_len));
                         }
-                        Err((err, unknown_line)) => {
+                        Err(err) => {
+                            let unknown_line = !log.is_torn();
                             warn!(
                                 log = %filename,
                                 ?err,
                                 unknown_line,
-                                "apply phase failed for log file",
+                                "log file does not read",
                             );
                             report.apply_failures += 1;
                             if unknown_line {
@@ -1023,6 +1007,15 @@ impl SyncOrchestrator {
                                 torn.push((filename, byte_len));
                             }
                         }
+                    }
+                }
+                match self.applier.apply_envelopes(envelopes) {
+                    Ok(applied) => report.merge_apply(applied),
+                    Err(err) => {
+                        warn!(?err, "apply phase of sync round failed");
+                        report.apply_failures += 1;
+                        applied_lengths.clear();
+                        newest = cursor.last_seen_log;
                     }
                 }
                 // Named first: a file this build cannot read whose name did

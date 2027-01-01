@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Utc};
-use sync_core::{DeviceId, EventEnvelope, LogFile, LogFileName, SyncEvent};
+use sync_core::{DeviceId, EventEnvelope, LogFile, LogFileName, RowKey, SyncEvent};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -192,6 +192,16 @@ impl EventLogWriter {
         // bulk operations don't fan out to N pushes.
         if let Some(kick) = &self.kick {
             kick.notify_one();
+        }
+    }
+
+    /// Remembers that `key` changed just now, without telling anybody.
+    pub fn note(&self, key: &RowKey) {
+        let Some(store) = self.row_clock.get() else {
+            return;
+        };
+        if let Err(err) = store.advance_row_clock(key, Utc::now(), crate::RowWrite::Whole) {
+            warn!(?err, kind = key.kind, "couldn't advance the row's clock");
         }
     }
 

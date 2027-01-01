@@ -44,7 +44,7 @@ type Done<T> = Result<T, Refusal>;
 type Key = [u8; KEY_LEN];
 
 /// The place this device last synced with, of which its cursor tells. For this device alone.
-const PREF_PLACE: &str = "sync.place";
+pub(crate) const PREF_PLACE: &str = "sync.place";
 
 /// The host's parts the sync target is made of.
 pub struct SyncHost<'a> {

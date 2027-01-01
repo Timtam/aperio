@@ -4611,7 +4611,14 @@ Alle vorhandenen Log-Dateien werden heruntergeladen, auch solche mit einem Namen
 - Ist sie älter, oder weiß niemand, wann sich die Zeile hier geändert hat, bleibt der Stand des Datensatzes.
 - Was in einem Kalender oder einer Liste steckt, die dort gelöscht wurde, wird niemandem gemeldet.
 
-Gemeldet wird mit der Zeit der Änderung, aber nie vor dem, worin eine Zeile steckt: Die anderen Geräte wenden nach Zeit an, und eine gestern umbenannte Liste muss vor ihrer Aufgabe von letzter Woche kommen. Die Zugangsdaten der Konten, die der Datensatz so zum ersten Mal sieht, gehen bei Verschlüsselung mit; die der anderen bleiben, wie sie dort sind.
+- Kommt eine dort gelöschte Liste so zurück, kommt mit, was hier in ihr steckte, auch wenn der Datensatz es kannte: Die Löschung hatte es überall mitgenommen.
+- Ein geleerter Tag und eine zurückgesetzte Einstellung haben keine Zeile mehr, nur noch eine Zeit. Auch das zählt als Änderung.
+
+Gemeldet wird mit der Zeit der Änderung; eine Zeile, deren Zeit niemand kennt, gilt als älter als alles. Nur was mit einer Liste zurückkommt, gilt als jünger als deren Löschung, sonst ginge es auf einem später dazukommenden Gerät wieder mit ihr unter. Eine Aufgabe von letzter Woche kann so vor ihrer gestern umbenannten Liste kommen. Deshalb wird, was sich noch nicht anwenden lässt, nach allen anderen Änderungen noch einmal versucht (`apply_envelopes`), und eine Runde wendet die Änderungen aller geholten Dateien zusammen an statt Datei für Datei.
+
+Die Zugangsdaten der Konten, die der Datensatz so zum ersten Mal sieht, gehen bei Verschlüsselung mit. Kennen beide Seiten ein Konto, gilt auch hier das Neuere; ein Gerät merkt sich die Zeit einer Änderung darum auch dort, wo ohne Verschlüsselung niemand von ihr erfährt (`EventLogWriter::note`).
+
+Was festgehalten ist, liegt bis zum Ende des Beitritts als `held.json` bei den eigenen Log-Dateien, ohne Zugangsdaten. Bricht die App dabei ab, zählt es beim nächsten Versuch mit.
 
 #### Schritt 7 – Sound-Dateien nachladen
 

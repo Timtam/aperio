@@ -8,35 +8,32 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use cal_core::DayLog;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sync_core::{
-    AccountPayload, EventEnvelope, EventPayload, RowKey, SettingsPayload, Snapshot, SyncEvent,
-    SyncResult,
+    AccountPayload, EventPayload, RowKey, SettingsPayload, Snapshot, SyncEvent, SyncResult,
 };
 
-use crate::snapshot::{read_body, AperioSnapshotBody};
+use crate::snapshot::{read_body, AperioSnapshotBody, SnapshotRowClock};
+use crate::whitelist::is_synced_key;
 
 /// A row, as the change that writes or deletes it whole. `at` is when it changed last, where
 /// that is known.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct HeldRow {
     pub change: SyncEvent,
     pub at: Option<DateTime<Utc>>,
 }
 
-/// The rows of a device, each before what is in it or names it.
-#[derive(Debug, Clone, Default)]
+/// The rows of a device, each before what is in it or names it, and what it deleted last.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Held(pub(crate) Vec<HeldRow>);
 
 impl Held {
     pub(crate) fn of(body: &AperioSnapshotBody) -> SyncResult<Self> {
-        let clocks = body.row_clocks.iter().filter_map(|clock| {
-            let key = RowKey::named(&clock.kind, clock.id.clone())?;
-            Some((key, clock))
-        });
-        let clocks: HashMap<RowKey, _> = clocks.collect();
+        let clocks: HashMap<RowKey, _> = clocks_of(body).collect();
         let mut rows = rows_of(body)?;
         let mut there = HashSet::new();
         for row in &mut rows {
@@ -45,25 +42,113 @@ impl Held {
                 there.insert(key);
             }
         }
-        let gone = clocks.into_iter().filter(|(key, clock)| {
-            // A snapshot may have brought it back.
-            clock.deleted && !there.contains(key)
-        });
+        // A snapshot may have brought a deleted one back.
+        let gone = clocks.iter().filter(|(key, _)| !there.contains(key));
         rows.extend(gone.filter_map(|(key, clock)| {
-            Some(HeldRow {
-                change: key.deletion()?,
-                at: Some(clock.written.unwrap_or(clock.changed)),
-            })
+            let (change, at) = match clock.deleted {
+                true => (key.deletion()?, clock.written.unwrap_or(clock.changed)),
+                false => (emptied(key, clock.changed)?, clock.changed),
+            };
+            let at = Some(at);
+            Some(HeldRow { change, at })
         }));
+        in_order(&mut rows);
         Ok(Self(rows))
     }
+
+    /// These rows and those of `earlier`; of a row in both the one that changed later.
+    pub fn with(self, earlier: Held) -> Held {
+        let Held(mut rows) = self;
+        let keys = rows.iter().enumerate();
+        let keys = keys.filter_map(|(at, row)| Some((row.change.row_key()?, at)));
+        let keys: HashMap<RowKey, usize> = keys.collect();
+        for row in earlier.0 {
+            // One without a key is only ever added to, so it is there.
+            let Some(key) = row.change.row_key() else {
+                continue;
+            };
+            match keys.get(&key) {
+                Some(&stands) if row.at > rows[stands].at => rows[stands] = row,
+                Some(_) => {}
+                None => rows.push(row),
+            }
+        }
+        in_order(&mut rows);
+        Held(rows)
+    }
+}
+
+/// Sorts `rows` as [`Held`] has them.
+fn in_order(rows: &mut [HeldRow]) {
+    let names = rows.iter().filter_map(|row| {
+        let links = links_of(&row.change).into_iter().map(|link| link.row);
+        Some((row.change.row_key()?, links.collect()))
+    });
+    let names: Vec<(RowKey, Vec<RowKey>)> = names.collect();
+    let mut depths: HashMap<&RowKey, usize> = HashMap::new();
+    for _ in 0..DEEPEST {
+        let mut moved = false;
+        for (key, above) in &names {
+            let above = above
+                .iter()
+                .map(|row| depths.get(row).map_or(1, |at| at + 1));
+            let depth = above.max().unwrap_or(0);
+            if depths.get(key).copied().unwrap_or(0) < depth {
+                depths.insert(key, depth);
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    rows.sort_by_cached_key(|row| {
+        let depth = row.change.row_key().and_then(|key| depths.get(&key));
+        (row.change.is_delete(), depth.copied().unwrap_or(0))
+    });
+}
+
+/// How deep lists and tasks can stand in each other. A ring of them ends here too.
+const DEEPEST: usize = 64;
+
+/// The change that leaves nothing of a row no device deletes for the others. `None` for the
+/// others.
+fn emptied(key: &RowKey, at: DateTime<Utc>) -> Option<SyncEvent> {
+    match key.kind {
+        "day_log" => {
+            let id = key.id.clone();
+            let fields = serde_json::to_value(DayLog::empty(id.parse().ok()?, at)).ok()?;
+            Some(SyncEvent::DayLogSet(EventPayload { id, fields }))
+        }
+        "setting" if is_synced_key(&key.id) => Some(SyncEvent::SettingsUpdated(SettingsPayload {
+            key: key.id.clone(),
+            value: Value::Null,
+        })),
+        _ => None,
+    }
+}
+
+/// The changes that leave nothing of what `snapshot` says is empty.
+pub(crate) fn emptied_in(snapshot: &Snapshot) -> SyncResult<Vec<SyncEvent>> {
+    let body = read_body(&snapshot.body)?;
+    let rows = rows_of(&body)?;
+    let there = rows.iter().filter_map(|row| row.change.row_key());
+    let there: HashSet<RowKey> = there.collect();
+    let gone = clocks_of(&body).filter(|(key, clock)| !clock.deleted && !there.contains(key));
+    Ok(gone
+        .filter_map(|(key, clock)| emptied(&key, clock.changed))
+        .collect())
+}
+
+fn clocks_of(body: &AperioSnapshotBody) -> impl Iterator<Item = (RowKey, &SnapshotRowClock)> {
+    let clocks = body.row_clocks.iter();
+    clocks.filter_map(|clock| Some((RowKey::named(&clock.kind, clock.id.clone())?, clock)))
 }
 
 /// The rows `snapshot` says something of, those deleted among them.
 pub fn rows_named(snapshot: &Snapshot) -> SyncResult<HashSet<RowKey>> {
     let body = read_body(&snapshot.body)?;
-    let clocks = body.row_clocks.iter();
-    let clocks = clocks.filter_map(|clock| RowKey::named(&clock.kind, clock.id.clone()));
+    let clocks = clocks_of(&body).map(|(key, _)| key);
     let rows = rows_of(&body)?;
     let rows = rows.iter().filter_map(|row| row.change.row_key());
     Ok(rows.chain(clocks).collect())
@@ -104,13 +189,7 @@ fn rows_of(body: &AperioSnapshotBody) -> SyncResult<Vec<HeldRow>> {
     for it in &dump.sections {
         row(all, SyncEvent::SectionCreated, &it.id, it, None)?;
     }
-    // A task before those below it.
-    let parents = dump.tasks.iter();
-    let parents = parents.filter_map(|it| Some((it.id.as_str(), it.parent_id.as_deref()?)));
-    let parents: HashMap<&str, &str> = parents.collect();
-    let mut tasks: Vec<_> = dump.tasks.iter().collect();
-    tasks.sort_by_key(|it| depth(&it.id, &parents));
-    for it in tasks {
+    for it in &dump.tasks {
         let at = Some(it.updated_at);
         row(all, SyncEvent::TaskCreated, &it.id, it, at)?;
     }
@@ -223,92 +302,65 @@ pub(crate) fn unlink(change: &mut SyncEvent, field: &str) {
     }
 }
 
-/// How many rows stand above `id`, as far as they can.
-fn depth(id: &str, parents: &HashMap<&str, &str>) -> usize {
-    let above = std::iter::successors(parents.get(id), |above| parents.get(**above));
-    above.take(DEEPEST).count()
-}
-
-/// As deep as lists and tasks can stand in each other. A ring of them ends here too.
-const DEEPEST: usize = 64;
-
-/// Dates each of `told` after what it needs: the other devices take the changes in the order of
-/// their times, and a list renamed yesterday is not there yet when its task of last week comes.
-pub(crate) fn date_after_needs(told: &mut [EventEnvelope]) {
-    let keys = told.iter().enumerate();
-    let keys = keys.filter_map(|(at, envelope)| Some((envelope.event.row_key()?, at)));
-    let keys: HashMap<RowKey, usize> = keys.collect();
-    let needs = told.iter().enumerate().flat_map(|(at, envelope)| {
-        let needed = links_of(&envelope.event).into_iter();
-        let needed = needed.filter_map(|link| keys.get(&link.row).copied());
-        needed.map(move |needed| (at, needed))
-    });
-    let needs: Vec<(usize, usize)> = needs.collect();
-    for _ in 0..DEEPEST {
-        let mut moved = false;
-        for &(at, needed) in &needs {
-            let after = told[needed].timestamp + Duration::microseconds(1);
-            if told[at].timestamp < after {
-                told[at].timestamp = after;
-                moved = true;
-            }
-        }
-        if !moved {
-            return;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sync_core::DeviceId;
+    use chrono::Duration;
+    use sync_core::IdPayload;
 
-    fn envelope(minutes: i64, change: SyncEvent) -> EventEnvelope {
-        let mut envelope = EventEnvelope::new(DeviceId::from_string("here".into()), change);
-        envelope.timestamp = DateTime::UNIX_EPOCH + Duration::minutes(minutes);
-        envelope
+    fn row(minutes: i64, change: SyncEvent) -> HeldRow {
+        let at = Some(DateTime::UNIX_EPOCH + Duration::minutes(minutes));
+        HeldRow { change, at }
     }
 
-    /// A list that was renamed later than its task changed is told first all the same, and so
-    /// is the task above, whatever the order here.
-    #[test]
-    fn a_row_is_dated_after_what_it_needs() {
-        let row = |id: &str, fields: Value| EventPayload {
-            id: id.into(),
-            fields,
-        };
-        let (list, above) = (serde_json::json!({}), serde_json::json!({ "list_id": "l" }));
-        let below = serde_json::json!({ "list_id": "l", "parent_id": "above" });
-        let mut told = [
-            envelope(1, SyncEvent::TaskCreated(row("below", below))),
-            envelope(2, SyncEvent::TaskCreated(row("above", above))),
-            envelope(9, SyncEvent::TaskListCreated(row("l", list))),
-            envelope(
-                3,
-                SyncEvent::TaskDeleted(sync_core::IdPayload { id: "x".into() }),
-            ),
-        ];
-        date_after_needs(&mut told);
-        let at = told.each_ref().map(|it| it.timestamp);
-        assert!(at[2] < at[1] && at[1] < at[0], "{at:?}");
-        assert_eq!(at[2], DateTime::UNIX_EPOCH + Duration::minutes(9));
-        assert_eq!(at[3], DateTime::UNIX_EPOCH + Duration::minutes(3));
+    fn fields(id: &str, fields: Value) -> EventPayload {
+        let id = id.into();
+        EventPayload { id, fields }
     }
 
-    /// Rows that stand in each other come to an end.
+    fn ids(held: &Held) -> Vec<(String, i64)> {
+        let rows = held.0.iter().map(|row| {
+            let minutes = (row.at.unwrap() - DateTime::UNIX_EPOCH).num_minutes();
+            (row.change.row_key().unwrap().id, minutes)
+        });
+        rows.collect()
+    }
+
+    /// Whatever the order they come in: what a row is in stands before it, and what was deleted
+    /// last. Of two times the later one counts.
     #[test]
-    fn a_ring_of_lists_is_dated() {
-        let list = |id: &str, parent: &str| {
-            let fields = serde_json::json!({ "parent_id": parent });
-            envelope(
-                1,
-                SyncEvent::TaskListCreated(EventPayload {
-                    id: id.into(),
-                    fields,
-                }),
-            )
+    fn rows_stand_after_what_they_are_in() {
+        let list = |id: &str, parent: Option<&str>| {
+            let parent = serde_json::json!({ "parent_id": parent });
+            SyncEvent::TaskListCreated(fields(id, parent))
         };
-        date_after_needs(&mut [list("a", "b"), list("b", "a")]);
+        let task = |id: &str, parent: Option<&str>| {
+            let task = serde_json::json!({ "list_id": "list", "parent_id": parent });
+            SyncEvent::TaskCreated(fields(id, task))
+        };
+        let gone = |id: &str| SyncEvent::TaskDeleted(IdPayload { id: id.into() });
+        let now = Held(vec![
+            row(4, gone("gone")),
+            row(1, task("below", Some("above"))),
+            row(1, task("same", None)),
+        ]);
+        let earlier = Held(vec![
+            row(3, task("gone", None)),
+            row(3, task("below", Some("above"))),
+            row(0, gone("same")),
+            row(2, task("above", None)),
+            row(2, list("list", Some("over"))),
+            row(2, list("over", None)),
+        ]);
+        let held = ids(&now.with(earlier));
+        let order = ["over", "list", "same", "above", "below", "gone"];
+        let times = [2, 2, 1, 2, 3, 4];
+        let expected: Vec<_> = order.map(String::from).into_iter().zip(times).collect();
+        assert_eq!(held, expected);
+
+        // Rows that stand in each other come to an end.
+        let ring = [list("a", Some("b")), list("b", Some("a"))];
+        let mut ring = ring.map(|change| row(1, change));
+        in_order(&mut ring);
     }
 }

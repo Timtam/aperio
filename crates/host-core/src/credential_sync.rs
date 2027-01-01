@@ -80,9 +80,9 @@ fn stored_adapter_kind(conn: &SharedConn, account_id: &str) -> Option<AdapterKin
 
 /// Emit a `credential.set` event for one account secret — but ONLY when
 /// E2E is on, the slot is on the syncable allowlist *and* the account is one
-/// that travels between devices. Otherwise it is a no-op and the secret stays
-/// device-local (keychain only). Call this right after a successful
-/// secret-store write.
+/// that travels between devices. Otherwise the secret stays device-local
+/// (keychain only); without E2E this device remembers when it changed. Call
+/// this right after a successful secret-store write.
 pub fn emit_credential_set(
     event_log: &EventLogWriter,
     conn: &SharedConn,
@@ -96,7 +96,16 @@ pub fn emit_credential_set(
     if SecretSlot::syncable_from_wire(slot.wire_name()).is_none() {
         return;
     }
+    let change = SyncEvent::CredentialSet(CredentialPayload {
+        account_id: account_id.to_string(),
+        slot: slot.wire_name().to_string(),
+        secret: secret.to_string(),
+    });
     if !e2e_enabled(conn) {
+        // Should this device join an encrypted dataset, it knows whose secret is the newer.
+        if let Some(key) = change.row_key() {
+            event_log.note(&key);
+        }
         return;
     }
     // The hand-written `local` skip that used to stand here is subsumed by the
@@ -114,11 +123,7 @@ pub fn emit_credential_set(
     if !crate::accounts::travels_between_devices(manager, kind.as_str()) {
         return;
     }
-    event_log.append(SyncEvent::CredentialSet(CredentialPayload {
-        account_id: account_id.to_string(),
-        slot: slot.wire_name().to_string(),
-        secret: secret.to_string(),
-    }));
+    event_log.append(change);
 }
 
 /// The keychain as the sync writes to it: a credential that is not the one that was here is told
