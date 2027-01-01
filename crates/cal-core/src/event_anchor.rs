@@ -24,8 +24,11 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 
 use crate::operation::is_own_name;
+#[cfg(feature = "zones")]
 use crate::series_times::{EventTimes, SeriesClock};
-use crate::{Event, Zone};
+use crate::Event;
+#[cfg(feature = "zones")]
+use crate::Zone;
 
 /// The marker between a series id and the slot in an override id:
 /// `{series}::rid::{slot}`.
@@ -108,6 +111,7 @@ pub fn slot_spelled(event_id: &str) -> Cow<'_, str> {
 
 /// When the occurrence of `series` at `slot` takes place: as long as its first one, by the
 /// clock it repeats on.
+#[cfg(feature = "zones")]
 pub(crate) fn times_of_date(series: &Event, slot: DateTime<Utc>, device: Zone) -> EventTimes {
     let clock = SeriesClock {
         all_day: series.all_day,
@@ -127,6 +131,7 @@ pub(crate) fn times_of_date(series: &Event, slot: DateTime<Utc>, device: Zone) -
 ///
 /// It names no version. The series' is not the occurrence's own: Google and
 /// Exchange count the two apart. `device` is the clock a series of days repeats on.
+#[cfg(feature = "zones")]
 pub fn occurrence_of(series: &Event, slot: DateTime<Utc>, device: Zone) -> Event {
     let EventTimes { start, end } = times_of_date(series, slot, device);
     Event {

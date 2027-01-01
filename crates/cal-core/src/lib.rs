@@ -266,9 +266,11 @@ pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
     PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_COLOUR_STEP, SECTION_STEP, STATUS_STEP,
 };
+#[cfg(feature = "zones")]
+pub use event_anchor::occurrence_of;
 pub use event_anchor::{
-    all_day_slot_day, occurrence_of, override_id, plan_repairs, plan_repairs_with,
-    series_master_id, slot_spelled, split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
+    all_day_slot_day, override_id, plan_repairs, plan_repairs_with, series_master_id, slot_spelled,
+    split_override_id, Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{collapse_event_groups, CollapsedRow, FoldableEvent};
