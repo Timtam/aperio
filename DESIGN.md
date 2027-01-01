@@ -5248,7 +5248,11 @@ verschieben, kopieren, aufteilen), fragt deshalb vorher die Plattform
 - **Gelöschtes unter einer neuen Regel.** Als ersten Termin nennt das iPhone den
   ersten unveränderten. Eine Serie mit fester Anzahl, deren Anfang fehlt, macht
   nach der Regel also am Ende Termine zu viel. Beim Kopieren zählen sie als
-  gelöscht, beim Ändern der Regel nicht.
+  gelöscht, beim Ändern der Regel nicht. Sobald die Serie geschrieben wird,
+  zählt das iPhone richtig (gemessen 2027-01-01 mit iOS 27.3): Es trennt den
+  Anfang ab, aus „6 Termine“ werden 5, und ein geänderter erster Termin steht
+  danach für sich. Aperio löscht deshalb nur dort noch einmal, wo die Serie
+  nach dem Schreiben einen Termin hat.
 - **„Dieser und alle folgenden“ am ersten genannten Termin.** Davor können auf
   dem iPhone Termine liegen, die einzeln geändert wurden. Auch Löschen liest die
   Serie deshalb vorher ganz. Endet sie vor diesem ersten Termin, hätte ihre

@@ -390,6 +390,18 @@ impl Stood {
         }
     }
 
+    /// Whether a date may stand at `slot`: its rule makes one there, and it is not deleted. The
+    /// iPhone counts a deleted first date only until the series is written, so that a date at
+    /// the end that was taken for deleted is none at all then.
+    fn may_have(&self, slot: DateTime<Utc>, device: Zone) -> bool {
+        let Dates::ByRule { deleted, .. } = &self.dates else {
+            return true;
+        };
+        let is_it = |gone: &DateTime<Utc>| same_slot(*gone, slot, self.event.all_day);
+        let is_made = |series| stands_at(&series, device, slot).is_some();
+        !deleted.iter().any(is_it) && rule_of(&self.event).is_none_or(is_made)
+    }
+
     /// It as every row of it, for a calendar that lays it out by its rule. Where that does not
     /// tell its dates, they are rows all of them still ([`EventRecurrence::dates_are_rows`]).
     fn rows(self) -> Vec<Event> {
@@ -856,16 +868,17 @@ impl DeviceAdapter {
         let Ok(Reference::Series { series }) = Reference::of(&event.id) else {
             return Vec::new();
         };
-        let gone = match self.stood(&event.calendar_id, &series, zone) {
-            Ok(stood) => stood.deleted(false).to_vec(),
+        let stood = match self.stood(&event.calendar_id, &series, zone) {
+            Ok(stood) => Some(stood),
             Err(err) => {
                 tracing::warn!(%err, "a series of this device could not be read after its change");
-                Vec::new()
+                None
             }
         };
-        let is_gone = |slot: &DateTime<Utc>| {
-            let is_it = |gone: &DateTime<Utc>| same_slot(*gone, *slot, event.all_day);
-            gone.iter().any(is_it)
+        let device = device_zone(Some(zone));
+        let may_stand = |slot: &DateTime<Utc>| {
+            let stood = stood.as_ref();
+            stood.is_none_or(|stood| stood.may_have(*slot, device))
         };
         let stands_again = |slot: &DateTime<Utc>| {
             let deletion = self.delete_date(&series, *slot);
@@ -874,7 +887,7 @@ impl DeviceAdapter {
             }
             deletion.is_err()
         };
-        let back = deleted.into_iter().filter(|slot| !is_gone(slot));
+        let back = deleted.into_iter().filter(may_stand);
         back.filter(stands_again).collect()
     }
 }

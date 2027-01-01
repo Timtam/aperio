@@ -986,17 +986,18 @@ Vorschläge sind nicht aufgenommen.
       Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
       verschobenen nicht zu unterscheiden.
 
-- [ ] **Gerätekalender, Serien: den Bericht der Selbstprobe auswerten**
-      (Toni, 2027-01-01): Auf dem Handy führt „Protokolle“ → „Gerätekalender
-      prüfen“ fünfzehn Abläufe mit Wegwerf-Serien vor, auf Android noch einmal
-      mit Serien, die das Konto schon kennt (`rust/src/self_test.rs` in
-      `aperio-cal/mobile`). Der Bericht sagt, was aus geänderten Terminen
-      wird, wenn die ganze Serie umzieht, ob ein Speichern nach geändertem
-      oder gelöschtem erstem Termin die Serie teilt, wie das iPhone ganze Tage
-      nennt, und ob Android den alten Platz eines gelöschten Termins weiter
-      ausblendet. Danach kommt die Selbstprobe mit ihrem Bildschirm wieder
-      heraus.
-- [ ] **Gerätekalender, Serien: fünf kleine Reste** (Prüfrunde 1 von „Serien im
+- [ ] **Gerätekalender, Serien: den Bericht der Selbstprobe von Android
+      auswerten** (Toni, 2027-01-01): Auf dem Handy führt „Protokolle“ →
+      „Gerätekalender prüfen“ fünfzehn Abläufe mit Wegwerf-Serien vor, auf
+      Android noch einmal mit Serien, die das Konto schon kennt
+      (`rust/src/self_test.rs` in `aperio-cal/mobile`). Offen ist, ob Android
+      den alten Platz eines gelöschten Termins weiter ausblendet. Danach kommt
+      die Selbstprobe mit ihrem Bildschirm wieder heraus.
+  - [x] iPhone (Build 81, iOS 27.3): 20 von 21 Schritten wie erwartet. Der eine
+    war eine falsche Meldung: Nach dem Verschieben einer Serie, deren erster
+    Termin gelöscht ist, hieß es, ein gelöschter stehe wieder da. Behoben; was
+    das iPhone mit dem Anfang einer Serie macht, steht in DESIGN.md.
+- [ ] **Gerätekalender, Serien: sechs kleine Reste** (Prüfrunde 1 von „Serien im
       Gerätekalender“, 2027-01-01):
   - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
     geänderter; die Wiederholung steht nicht dabei (`RowToOpen::is_changed`).
@@ -1009,6 +1010,10 @@ Vorschläge sind nicht aufgenommen.
   - Android, in einem Kalender ohne Konto: Endet eine Serie vor ihrem ersten
     unveränderten Termin, bleibt sie als Serie ohne Termine zurück, die keine
     Ansicht zeigt (gefunden mit dem Nachbau der Selbstprobe).
+  - iPhone: Ist der erste Termin einer Serie einzeln geändert und die ganze
+    Serie wird gespeichert, trennt das iPhone ihn als eigenen Termin ab. Was nur
+    Aperio zur Serie weiß (Farbe, Gruppe, eigene Erinnerungen), gilt für ihn
+    dann nicht mehr (gemessen mit der Selbstprobe).
 - [ ] **Gerätekalender auf Android: eine Serie um genau einen Abstand
       verschieben, von der ein Termin gelöscht ist** (2027-01-01): Eine
       tägliche Serie rückt auf den nächsten Tag. Der alte Platz des

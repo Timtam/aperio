@@ -11,7 +11,7 @@ const BERLIN: &str = "Europe/Berlin";
 struct Phone {
     /// What it holds of the one series there is.
     whole: Mutex<Value>,
-    /// What it holds after the first write.
+    /// What it holds after the first write, where that is not just what was written.
     later: Mutex<Option<Value>>,
     answer: Mutex<Value>,
     listed: Value,
@@ -37,9 +37,19 @@ impl Phone {
     }
 
     fn write(&self, json: &str) -> Result<String> {
-        self.written.lock().unwrap().push(parse(json)?);
+        let written: Value = parse(json)?;
+        let mut whole = self.whole.lock().unwrap();
+        for key in ["start", "end", "all_day"] {
+            if let Some(value) = written.get(key).filter(|it| !it.is_null()) {
+                whole["series"][key] = value.clone();
+            }
+        }
+        if let Some(rrule) = written["repeat"].get("rrule") {
+            whole["series"]["repeats"]["rrule"] = rrule.clone();
+        }
+        self.written.lock().unwrap().push(written);
         if let Some(later) = self.later.lock().unwrap().take() {
-            *self.whole.lock().unwrap() = later;
+            *whole = later;
         }
         Ok(self.answer.lock().unwrap().to_string())
     }
@@ -381,6 +391,7 @@ fn a_series_that_moves_asks_before_it_loses_a_changed_date() {
     // One that moved it along is asked nothing more.
     let mut along = Phone::holding(changed_mondays());
     let mut whole = changed_mondays();
+    whole["series"]["start"] = json!("2027-01-04T09:00:00Z");
     whole["deleted"] = json!(["2027-01-18T09:00:00Z"]);
     along.later = Mutex::new(Some(whole));
     let along = Arc::new(along);
@@ -924,6 +935,31 @@ fn a_date_that_never_was_is_not_deleted_of_a_longer_series() {
     let whole = with(whole, json!({"dates": [listed[0], listed[2]]}));
     let again = json!({"series": "12", "slot": instant(day(18))});
     assert_eq!(deleted_of(&whole), [again]);
+}
+
+/// Written anew, the iPhone counts the three that are left. The fourth, in February, was taken
+/// for deleted, and is no date that stands again (measured with iOS 27.3).
+#[test]
+fn a_date_that_never_was_does_not_stand_again() {
+    let hour = chrono::Duration::hours(1);
+    let held = |count: u32, later: chrono::Duration| {
+        let rrule = format!("FREQ=WEEKLY;BYDAY=MO;COUNT={count}");
+        let first = event_at("12", day(11) + later);
+        let dates = [11, 18, 25].map(|it| date(day(it) + later, day(it) + later, false));
+        json!({
+            "series": with(first, json!({"repeats": {"rrule": rrule}})),
+            "dates": dates,
+            "listed_until": "2027-02-28T00:00:00Z",
+        })
+    };
+    let whole = held(4, chrono::Duration::zero());
+    let series = with_rule(series_of(&whole), "FREQ=WEEKLY;BYDAY=MO;COUNT=4");
+    let mut phone = Phone::holding(whole);
+    phone.later = Mutex::new(Some(held(3, hour)));
+    phone.stuck = Some("2027-02-01T09:00:00Z");
+    let phone = Arc::new(phone);
+    let saved = update(&phone, &later(&series, hour)).unwrap();
+    assert!(saved.deletions_not_restored.is_empty());
 }
 
 /// Midnight in Berlin is the same instant for a day and for an hour. Android stores the day as
