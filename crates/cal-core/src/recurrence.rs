@@ -31,18 +31,6 @@ fn freq_token(f: RecurrenceFrequency) -> &'static str {
     }
 }
 
-fn weekday_token(w: Weekday) -> &'static str {
-    match w {
-        Weekday::Monday => "MO",
-        Weekday::Tuesday => "TU",
-        Weekday::Wednesday => "WE",
-        Weekday::Thursday => "TH",
-        Weekday::Friday => "FR",
-        Weekday::Saturday => "SA",
-        Weekday::Sunday => "SU",
-    }
-}
-
 /// Parse one `BYDAY` token, tolerating (and discarding) an ordinal prefix
 /// like `2MO` / `-1FR` — relative weekdays aren't representable, so we keep
 /// only the weekday itself (the last two letters).
@@ -71,11 +59,7 @@ pub fn task_recurrence_to_rrule(rec: &TaskRecurrence) -> String {
     // model has no relative monthly/yearly weekday).
     if rec.frequency == RecurrenceFrequency::Weekly {
         if let Some(days) = rec.day_of_week.as_ref().filter(|d| !d.is_empty()) {
-            let byday = days
-                .iter()
-                .map(|d| weekday_token(*d))
-                .collect::<Vec<_>>()
-                .join(",");
+            let byday = days.iter().map(|d| d.token()).collect::<Vec<_>>().join(",");
             parts.push(format!("BYDAY={byday}"));
         }
     }

@@ -234,6 +234,7 @@ const fn refusal_word(refusal: WriteRefusal) -> &'static str {
         WriteRefusal::SectionFull => "sectionFull",
         WriteRefusal::SeriesNotStorable => "seriesNotStorable",
         WriteRefusal::RuleNotStorable => "ruleNotStorable",
+        WriteRefusal::RepeatNeedsDay => "repeatNeedsDay",
         WriteRefusal::EarlierChangeWaits => "earlierChangeWaits",
         WriteRefusal::SubtasksBelow => "subtasksBelow",
         WriteRefusal::MeetingRuleNotStorable => "meetingRuleNotStorable",

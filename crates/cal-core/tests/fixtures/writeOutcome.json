@@ -598,6 +598,17 @@
       "landed": "never"
     },
     {
+      "log": "repeat-needs-day: device-reminder",
+      "error": {
+        "class": "unsupported",
+        "refusal": "repeat-needs-day",
+        "detail": "device-reminder"
+      },
+      "wire": "{\"class\":\"unsupported\",\"detail\":\"device-reminder\",\"refusal\":\"repeat-needs-day\"}",
+      "code": "unsupported",
+      "landed": "never"
+    },
+    {
       "log": "meeting-rule-not-storable: BYMONTHDAY=1,15",
       "error": {
         "class": "unsupported",
