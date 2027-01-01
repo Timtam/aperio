@@ -244,3 +244,7 @@ export type { AccessRepair } from './generated/AccessRepair';
 export type { AskFor } from './generated/AskFor';
 export type { OsAccess } from './generated/OsAccess';
 export type { OsAccessReport } from './generated/OsAccessReport';
+
+// What an app is built from
+export type { About } from './generated/About';
+export type { LibraryRow } from './generated/LibraryRow';
