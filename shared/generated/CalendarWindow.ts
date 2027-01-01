@@ -2,6 +2,7 @@
 import type { CalendarEvent } from "./CalendarEvent";
 import type { EventGroup } from "./EventGroup";
 import type { EventOffers } from "./EventOffers";
+import type { Message } from "./Message";
 import type { ShownEvent } from "./ShownEvent";
 import type { ShownTask } from "./ShownTask";
 import type { WindowDay } from "./WindowDay";
@@ -35,4 +36,9 @@ offers: Array<EventOffers>,
 /**
  * The tasks in view, each once; empty until somebody asks ([`Self::with_tasks`]).
  */
-tasks: Array<ShownTask>, };
+tasks: Array<ShownTask>, 
+/**
+ * Which of the calendars were never read for this time, to be said beside them: an
+ * empty day may be none there.
+ */
+unread: Message | null, };

@@ -396,6 +396,16 @@ impl ReadHost<'_> {
         Ok(events)
     }
 
+    /// Whether what a view shows of `calendar` between two moments is all there is, as far as
+    /// Aperio knows: its provider was read for that time at least once. Until then an empty
+    /// day says nothing.
+    pub fn has_read(&self, calendar: &str, range: DateRange) -> bool {
+        let account = owner(self.registry.account_for_calendar(calendar));
+        is_birthday_calendar_id(calendar)
+            || account == LOCAL_ID
+            || crate::cache::covers(&self.state(&account, SyncScope::Events, calendar), range)
+    }
+
     /// One event by its id: the series master, or a changed occurrence by its
     /// own `{series}::rid::{slot}`. `calendar` says where to look; without one,
     /// or with one nobody named, it is the local store.

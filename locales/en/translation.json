@@ -3205,7 +3205,9 @@
     },
     "taskProjection": {
       "deleteRefused": "“{{title}}” is only a future occurrence here. Delete the task itself in its editor (Enter), or after “Go to the current task” in the context menu. Nothing was deleted."
-    }
+    },
+    "notLoaded_one": "“{{name}}” is not loaded yet for this time.",
+    "notLoaded_other": "{{count}} calendars are not loaded yet for this time."
   },
   "suggestions": {
     "count_one": "One earlier entry, reachable with the arrow keys.",

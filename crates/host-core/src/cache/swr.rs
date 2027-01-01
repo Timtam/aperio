@@ -275,12 +275,30 @@ pub fn spawn_read_refresh<F, Fut>(
 
 /// Refresh one external calendar's events into the snapshot cache.
 ///
-/// Returns whether the cached content actually CHANGED (`false` for a
-/// no-op delta, a byte-identical full re-fetch, or a write dropped by the
-/// generation guard), so callers can skip the `cache_updated`
-/// notification — the frontend must not reload on refreshes that changed
-/// nothing.
+/// Returns whether a view has something else to show now: the cached content
+/// CHANGED (`false` for a no-op delta, a byte-identical full re-fetch, or a
+/// write dropped by the generation guard), or `range` is read for the first
+/// time, which a view says of it ([`crate::reads::ReadHost::has_read`]) even
+/// where there is nothing in it. Callers skip the `cache_updated` notification
+/// otherwise — the frontend must not reload on refreshes that changed nothing.
 pub async fn refresh_events(
+    cache: &CacheStore,
+    ext: &dyn CalendarFeature,
+    account: &str,
+    calendar: &str,
+    range: DateRange,
+) -> cal_core::Result<bool> {
+    let has_read = || {
+        let state = cache.get_sync_state(account, SyncScope::Events, calendar);
+        covers(&state.ok().flatten(), range)
+    };
+    let was_read = has_read();
+    let changed = read_events(cache, ext, account, calendar, range).await?;
+    Ok(changed || (!was_read && has_read()))
+}
+
+/// [`refresh_events`]: whether the cached content changed.
+async fn read_events(
     cache: &CacheStore,
     ext: &dyn CalendarFeature,
     account: &str,

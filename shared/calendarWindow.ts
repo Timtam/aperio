@@ -13,6 +13,7 @@ import type { CalendarWindow } from './generated/CalendarWindow';
 import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
 import type { EventOffers } from './generated/EventOffers';
+import type { Message } from './generated/Message';
 import type { ShownOccurrence } from './generated/ShownOccurrence';
 import type { SubtaskProgress } from './generated/SubtaskProgress';
 import type { Task } from './generated/Task';
@@ -80,6 +81,8 @@ export interface CalendarView {
   lookAlikes: ReadonlyMap<string, LookAlike>;
   /** What each event offers ({@link offersOf}). */
   offers: ReadonlyMap<string, EventOffers>;
+  /** Which calendars were never read for these days: an empty one may be none there. */
+  unread: Message | null;
 }
 
 export type LookAlike = readonly [CalendarEvent, CalendarEvent];
@@ -95,6 +98,7 @@ export const EMPTY_VIEW: CalendarView = {
   groups: [],
   lookAlikes: new Map(),
   offers: new Map(),
+  unread: null,
 };
 
 /** An event as it is shown, or one occurrence of it as a row of its own. */
@@ -107,7 +111,7 @@ export function shownRow(
 }
 
 export function calendarView(window: CalendarWindow): CalendarView {
-  const { events, shown, groups, days, offers, tasks } = window;
+  const { events, shown, groups, days, offers, tasks, unread } = window;
   const drawnAs = shown.map(({ event, occurrence }) => shownRow(events[event], occurrence));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawn = new Set<number>();
@@ -175,6 +179,7 @@ export function calendarView(window: CalendarWindow): CalendarView {
       ),
     ),
     offers: new Map(shown.map((one, at) => [eventInstanceKey(drawnAs[at]), offers[one.event]])),
+    unread,
   };
 }
 

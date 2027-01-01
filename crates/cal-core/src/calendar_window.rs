@@ -31,6 +31,7 @@ use crate::group_suggestion::{find_copy, SuggestibleEvent};
 use crate::meeting_events::{
     is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
 };
+use crate::message::{key, Message};
 use crate::row_offers::{event_offers, EventOffers, ListedCalendar};
 use crate::task_status::SubtaskProgress;
 use crate::{
@@ -56,6 +57,9 @@ pub struct CalendarWindow {
     pub offers: Vec<EventOffers>,
     /// The tasks in view, each once; empty until somebody asks ([`Self::with_tasks`]).
     pub tasks: Vec<ShownTask>,
+    /// Which of the calendars were never read for this time, to be said beside them: an
+    /// empty day may be none there.
+    pub unread: Option<Message>,
 }
 
 /// A task that is shown on some day.
@@ -208,6 +212,16 @@ impl CalendarWindow {
         };
         let offers = self.events.iter().map(offers).collect();
         Self { offers, ..self }
+    }
+
+    /// With the word that the calendars called `names` were never read for this time.
+    pub fn with_unread(self, names: &[&str]) -> Self {
+        let count = u32::try_from(names.len()).unwrap_or(u32::MAX);
+        let unread = names.first().map(|name| {
+            let unread = key("views.notLoaded").with("count", count);
+            unread.with("name", *name).into()
+        });
+        Self { unread, ..self }
     }
 }
 
@@ -372,6 +386,7 @@ impl EventsInView {
             groups,
             offers: Vec::new(),
             tasks: Vec::new(),
+            unread: None,
         }
     }
 

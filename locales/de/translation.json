@@ -3205,7 +3205,9 @@
     },
     "taskProjection": {
       "deleteRefused": "„{{title}}“ ist hier nur ein künftiges Vorkommen. Die Aufgabe selbst löschst du in ihrem Editor (Eingabe) oder nach „Zur aktuellen Aufgabe“ im Kontextmenü. Es wurde nichts gelöscht."
-    }
+    },
+    "notLoaded_one": "„{{name}}“ ist für diesen Zeitraum noch nicht geladen.",
+    "notLoaded_other": "{{count}} Kalender sind für diesen Zeitraum noch nicht geladen."
   },
   "suggestions": {
     "count_one": "Ein früherer Eintrag, mit den Pfeiltasten erreichbar.",

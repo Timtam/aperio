@@ -73,6 +73,7 @@ Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids
 - Gefaltet und um doppelte Meetings bereinigt wird je Tag: Ein Meeting fehlt nur an dem Tag, an dem sein Termin steht.
 - Minuten sind die der Uhr, nicht die seit Mitternacht vergangenen: Am Tag der Zeitumstellung steht ein Termin im Raster bei seiner Stunde.
 - Ein Kalender, der sich nicht lesen lässt, hält die anderen nicht auf. Läuft sein Konto gerade nicht, zeigt er, was er zuletzt hatte.
+- Was für die gezeigten Tage noch nie gelesen wurde, sagt ein Satz über der Ansicht (`unread`, 2027-01-01): Ein leerer Tag heißt sonst „keine Termine“, obwohl Aperio es nicht weiß, etwa ohne Verbindung oder in einer Wartezeit des Anbieters. Er erscheint erst nach einer Sekunde, denn meist ist das Lesen vorher fertig, und geht, sobald alle gelesen sind, auch wenn nichts darin steht.
 - Ein Meeting und sein Termin werden beim Lesen gruppiert, einmal für alle Oberflächen (`host_core::meeting_groups`).
 - Dieselbe Antwort nennt auch die Aufgaben der Tage aus den gefragten Listen (Stufe 2-21, `cal_core::tasks_in_view`): je Tag in ihrer Reihenfolge, mit Uhrzeit, ob sie an diesem Tag fällig sind, ob es ein kommender Turnus ist, und dazu einmal je Aufgabe, wie viele ihrer Teilaufgaben erledigt sind und wozu sie gehört. Agenda und Jahr zeigen keine Aufgaben und nennen keine Listen.
 - Welche Listen ihre erledigten Aufgaben im Kalender behalten, ist eine Einstellung (`finishedInCalendar`), die mit abgeglichen wird.

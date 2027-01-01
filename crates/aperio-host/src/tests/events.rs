@@ -684,6 +684,37 @@ fn cached(host: &Opened, id: &str, rows: &[Value]) {
         .unwrap();
 }
 
+/// An empty day of a calendar nobody has read for that time says nothing, so that is said.
+#[test]
+fn a_view_names_what_was_never_read() {
+    let (_dir, host) = open_host();
+    let adapter = Arc::new(MovesThrough::default());
+    serve(&host, "acc-x", "suite", &["cal-x", "cal-y"], adapter);
+    let calendar = |id: &str, name: &str| -> Calendar {
+        serde_json::from_value(json!({ "id": id, "name": name, "read_only": false })).unwrap()
+    };
+    let (work, home) = (calendar("cal-x", "Arbeit"), calendar("cal-y", "Familie"));
+    host.cache
+        .replace_calendars("acc-x", &[work, home])
+        .unwrap();
+    let unread = |calendars: &[&str]| {
+        let window = window_in_june(&host, calendars).unwrap();
+        (!window["unread"].is_null()).then(|| spoken(&window["unread"]))
+    };
+    let of_work = "„Arbeit“ ist für diesen Zeitraum noch nicht geladen.";
+    let read = |id: &str| {
+        let all = unbounded_window();
+        host.cache
+            .replace_calendar_events("acc-x", id, all, &[])
+            .unwrap();
+    };
+    read("cal-y");
+    assert_eq!(unread(&["cal-x", "cal-y"]).as_deref(), Some(of_work));
+    assert_eq!(unread(&["cal-y"]), None);
+    read("cal-x");
+    assert_eq!(unread(&["cal-x", "cal-y"]), None);
+}
+
 /// The end of a night shift stands on the day after, unless that night was called off.
 #[test]
 fn a_view_begins_without_what_was_called_off_the_day_before() {
