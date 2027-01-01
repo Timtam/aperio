@@ -16,7 +16,7 @@ needs_you: boolean,
  */
 label: Message, 
 /**
- * Why the last round failed; nothing where it did not.
+ * What the last round could not do, and why; nothing where it did everything.
  */
 failure: Message, 
 /**
