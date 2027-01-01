@@ -383,6 +383,11 @@ impl EventLogApplier {
         }
     }
 
+    /// Where the secrets it applies go.
+    pub fn secrets(&self) -> &dyn SecretStore {
+        self.secrets.as_ref()
+    }
+
     /// Apply a batch of envelopes. The caller can hand in
     /// envelopes from any source (one log file, several, or a
     /// snapshot's appended tail) — the applier sorts them by

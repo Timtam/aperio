@@ -602,6 +602,33 @@ fn the_sync_takes_a_new_password_at_once() {
     assert!(!Arc::ptr_eq(&anew, &newer));
 }
 
+/// A dataset that cannot be written down as this device's leaves the account the device syncs
+/// through, and its password.
+#[test]
+fn what_it_syncs_through_stays_where_a_join_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    Device::into_folder(&folder);
+    let (device, place) = on_a_server();
+    let run = |sql: &str| {
+        let shared = device.db.shared();
+        let conn = shared.lock().unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    run(
+        "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs WHEN NEW.key = 'sync.place'
+         BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    let joined = agreeing(&device, "choose_sync_place", new_in(&folder, None));
+    assert_eq!(joined["stands"], "nothing", "{joined}");
+    run("DROP TRIGGER refuses");
+
+    let secret = device.secrets.retrieve(&place, SecretSlot::Password);
+    assert_eq!(secret.unwrap(), "old");
+    assert_eq!(device.status()["configured"], true);
+    let device = device.reopened();
+    assert!(device.after_a_round().is_some());
+}
+
 /// Another folder is another dataset. The other devices follow only if they hear of it where
 /// the sync is now, so it goes there from the next start on.
 #[test]

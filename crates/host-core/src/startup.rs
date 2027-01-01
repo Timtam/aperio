@@ -54,8 +54,7 @@ pub fn open(
 ) -> Opened {
     let shared = db.shared();
     // Before anything is read: the accounts of a dataset that does not stand are not opened.
-    let taken_back = before_join::put_back(&shared);
-    if let Err(err) = &taken_back {
+    if let Err(err) = before_join::put_back(&shared, secrets.as_ref()) {
         tracing::error!(?err, "a join that was not finished could not be taken back");
     }
     let accounts = AccountsRepo::new(&shared);
@@ -85,6 +84,7 @@ pub fn open(
     let cache_reset = tidied(&cache, &registry, &accounts, &prefs);
 
     let synced = SyncedSecrets {
+        db: shared.clone(),
         secrets: Arc::clone(secrets),
         registry: Arc::clone(&registry),
     };
@@ -97,11 +97,12 @@ pub fn open(
         Arc::clone(plugins),
         chrono::Utc::now(),
     );
-    if matches!(taken_back, Ok(true)) {
-        // Nothing else runs yet.
-        if let Err(err) = futures::executor::block_on(sync.onboarding.change_again()) {
-            tracing::warn!(?err, "what was changed during that join may be missing");
-        }
+    // Nothing else runs yet.
+    if let Err(err) = futures::executor::block_on(sync.onboarding.give_up()) {
+        tracing::error!(
+            ?err,
+            "a join that was not finished is not wholly taken back"
+        );
     }
     // Whatever began to sync after it was written, told once: credentials from before their
     // slot could, and settings from before their key was on the list.
@@ -111,8 +112,9 @@ pub fn open(
     // encrypt twice, which no other device could read.
     let plugins = LoadedPlugins(plugins);
     // With part of another dataset over its own rows, this device syncs with nobody.
-    let target = taken_back
-        .is_ok()
+    let target = sync
+        .onboarding
+        .stands()
         .then(|| restore_sync_target(&prefs, &accounts, secrets.as_ref(), &pins, &plugins));
     if let Some(target) = target.flatten() {
         sync.orchestrator.configure(target);

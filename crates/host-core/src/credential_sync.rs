@@ -39,6 +39,7 @@ use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore};
 
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::db::SharedConn;
+use crate::event_log::before_join::KeptSecrets;
 use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -133,14 +134,24 @@ fn credential_set(account_id: &str, slot: SecretSlot, secret: &str) -> SyncEvent
 /// The keychain as the sync writes to it: a credential that is not the one that was here is told
 /// to the registry, or its account would go on with the old one until the next start.
 pub(crate) struct SyncedSecrets {
+    pub db: SharedConn,
     pub secrets: Arc<dyn SecretStore>,
     pub registry: Arc<AdapterRegistry>,
+}
+
+impl SyncedSecrets {
+    fn kept(&self) -> KeptSecrets<'_> {
+        KeptSecrets {
+            db: &self.db,
+            secrets: self.secrets.as_ref(),
+        }
+    }
 }
 
 impl SecretStore for SyncedSecrets {
     fn store(&self, account_id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
         let before = self.secrets.retrieve(account_id, slot);
-        self.secrets.store(account_id, slot, value)?;
+        self.kept().store(account_id, slot, value)?;
         if before.map_or(true, |before| before != value) {
             self.registry.credential_changed(account_id);
         }
@@ -152,11 +163,11 @@ impl SecretStore for SyncedSecrets {
     }
 
     fn delete(&self, account_id: &str, slot: SecretSlot) -> Result<(), SecretError> {
-        self.secrets.delete(account_id, slot)
+        self.kept().delete(account_id, slot)
     }
 
     fn delete_all(&self, account_id: &str) -> Result<(), SecretError> {
-        self.secrets.delete_all(account_id)
+        self.kept().delete_all(account_id)
     }
 }
 

@@ -43,7 +43,7 @@ use crate::event_log::{
 };
 use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
-use sync_engine::{HeldSecret, SYNC_UNREADABLE_LOGS_PREF_KEY};
+use sync_engine::SYNC_UNREADABLE_LOGS_PREF_KEY;
 
 /// `user_prefs` key holding the user-chosen device name. Surfaces in
 /// other devices' "known devices" lists via `meta.json`. Optional —
@@ -409,10 +409,9 @@ impl OnboardingService {
         device_name: Option<&str>,
     ) -> SyncResult<OnboardingReport> {
         self.give_up().await?;
-        let secrets = self.applier.held_secrets()?;
-        let joined = self.take_in(adapter, device_name, &secrets).await;
-        if joined.is_err() && self.give_up().await? {
-            self.applier.weigh_secrets(&secrets)?;
+        let joined = self.take_in(adapter, device_name).await;
+        if joined.is_err() {
+            self.give_up().await?;
         }
         joined
     }
@@ -421,7 +420,6 @@ impl OnboardingService {
         &self,
         adapter: &dyn SyncAdapter,
         device_name: Option<&str>,
-        secrets: &[HeldSecret],
     ) -> SyncResult<OnboardingReport> {
         adapter.test_connection().await?;
         let meta = sync_core::dataset_meta(adapter).await?;
@@ -452,8 +450,9 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
-        before_join::keep(&self.db).map_err(before_join::failed)?;
+        before_join::keep(&self.db)?;
         let held = self.snapshot_builder.held()?;
+        let secrets = self.applier.held_secrets()?;
         let mut known = match &snapshot {
             Some(snapshot) => sync_engine::rows_named(snapshot)?,
             None => HashSet::new(),
@@ -499,7 +498,7 @@ impl OnboardingService {
 
         // Joining a (possibly different) dataset invalidates every
         // remote-missing sound verdict from the previous backend.
-        crate::sound_assets::reset_missing_cache();
+        crate::sound_assets::forget_dataset(&self.db)?;
         let mut report = OnboardingReport {
             remote_was_empty: false,
             ..Default::default()
@@ -516,7 +515,7 @@ impl OnboardingService {
         known.extend(pass.rows);
         let told = self.applier.weigh_held(held, &known)?;
         report.accounts_told = accounts_in(&told);
-        let newer = self.applier.weigh_secrets(secrets)?;
+        let newer = self.applier.weigh_secrets(&secrets)?;
         report.told = told;
         if meta.e2e_enabled {
             report.accounts_told.extend(newer);
@@ -908,18 +907,20 @@ impl OnboardingService {
     /// it brought.
     pub async fn joined(&self, report: &OnboardingReport) -> SyncResult<()> {
         self.queue(&report.told).await?;
-        before_join::let_go(&self.db).map_err(before_join::failed)
+        before_join::let_go(&self.db, self.applier.secrets())
     }
 
     /// Takes back a join that is not [through](Self::joined), and answers whether there was one:
     /// this device has what it had before, and what was changed here meanwhile. Nothing else may
     /// join or sync.
     pub async fn give_up(&self) -> SyncResult<bool> {
-        if !before_join::put_back(&self.db).map_err(before_join::failed)? {
+        if !before_join::is_kept(&self.db)? {
             return Ok(false);
         }
         info!("a join that was not finished is taken back");
+        before_join::put_back(&self.db, self.applier.secrets())?;
         self.change_again().await?;
+        before_join::let_go(&self.db, self.applier.secrets())?;
         Ok(true)
     }
 
@@ -929,13 +930,16 @@ impl OnboardingService {
         matches!(before_join::is_kept(&self.db), Ok(false))
     }
 
-    /// Lays this device's own pending changes over its rows, each where it is the newer.
-    pub(crate) async fn change_again(&self) -> SyncResult<()> {
-        let own = self.own_pending(false, true, false).await?;
-        let holds = Some(SnapshotHolds::Named(HashSet::new()));
-        let mut report = OnboardingReport::default();
-        let pass = self.apply_every_log(Vec::new(), &mut report, holds, own);
-        pass.await.map(|_| ())
+    /// Lays this device's own pending changes over its rows, each where it is the newer. The
+    /// keychain holds its own newest secrets.
+    async fn change_again(&self) -> SyncResult<()> {
+        let (files, _) = self.pending_files().await;
+        let files = merged_pending(files, Vec::new());
+        let lines = files.into_values().flatten();
+        let lines: Vec<_> = lines.filter(|line| !is_credential(line)).collect();
+        let unpushed = lines.iter().map(|line| line.id.clone()).collect();
+        let pass = sync_engine::PassContext { unpushed };
+        self.applier.catch_up_envelopes(lines, &pass).map(|_| ())
     }
 
     /// Writes a file that is there whole or not at all.
@@ -1217,9 +1221,21 @@ impl OnboardingService {
     ) -> SyncResult<OnboardingReport> {
         self.give_up().await?;
         adapter.test_connection().await?;
-        // Pointing at a (possibly different) remote invalidates every
-        // remote-missing sound verdict from the previous backend.
-        crate::sound_assets::reset_missing_cache();
+        before_join::keep(&self.db)?;
+        let begun = self.begin(adapter, device_name, e2e_params).await;
+        if begun.is_err() {
+            self.give_up().await?;
+        }
+        begun
+    }
+
+    async fn begin(
+        &self,
+        adapter: &dyn SyncAdapter,
+        device_name: Option<&str>,
+        e2e_params: Option<sync_core::EncryptionParams>,
+    ) -> SyncResult<OnboardingReport> {
+        crate::sound_assets::forget_dataset(&self.db)?;
 
         // Best-effort peek so we can log what was there before. A
         // missing meta means the remote was already empty and the
@@ -1647,11 +1663,6 @@ struct OwnPending {
     credentials_go_up: bool,
 }
 
-/// This device's pending changes as read `before` the fetch and `after` the
-/// snapshot apply, file by file: what either read of a file holds, each
-/// change once. A later read adds what was written meanwhile and never takes
-/// a change away — a file gone, emptied or met mid-write keeps what the
-/// earlier read had (review rounds 11 to 13 of #130).
 /// Whether a snapshot lies at a place without `meta.json`. One that does not read, or not
 /// without its key, lies there too.
 async fn holds_snapshot(adapter: &dyn SyncAdapter) -> SyncResult<bool> {
@@ -1672,6 +1683,11 @@ fn accounts_in(told: &[EventEnvelope]) -> Vec<String> {
     made.collect()
 }
 
+/// This device's pending changes as read `before` the fetch and `after` the
+/// snapshot apply, file by file: what either read of a file holds, each
+/// change once. A later read adds what was written meanwhile and never takes
+/// a change away — a file gone, emptied or met mid-write keeps what the
+/// earlier read had (review rounds 11 to 13 of #130).
 fn merged_pending(
     before: Vec<LogFile>,
     after: Vec<LogFile>,
@@ -1898,6 +1914,9 @@ mod tests {
             let svc = build_service_with_pending(db.shared(), pending.clone());
             let local = Arc::new(LocalAdapter::new(db.shared()));
             let label = local.create_color_label("Own", "#112233").unwrap();
+            let shared = db.shared();
+            let prefs = UserPrefsRepo::new(&shared);
+            prefs.set(SYNC_UNREADABLE_LOGS_PREF_KEY, "{}").unwrap();
             before_join::keep(&db.shared()).unwrap();
             svc.forget_dataset().unwrap();
             local.delete_color_label(label.id.as_str()).unwrap();
@@ -1910,8 +1929,15 @@ mod tests {
                     let report = svc.accept_remote(&remote, None).await.unwrap();
                     svc.joined(&report).await.unwrap();
                 }
-                "begin" => drop(svc.adopt_local(&remote, None, None).await.unwrap()),
-                _ => assert!(svc.give_up().await.unwrap()),
+                "begin" => {
+                    let report = svc.adopt_local(&remote, None, None).await.unwrap();
+                    svc.joined(&report).await.unwrap();
+                }
+                _ => {
+                    assert!(svc.give_up().await.unwrap());
+                    let unreadable = prefs.get(SYNC_UNREADABLE_LOGS_PREF_KEY).unwrap();
+                    assert_eq!(unreadable.as_deref(), Some("{}"));
+                }
             }
             assert!(!svc.give_up().await.unwrap(), "{next}");
 

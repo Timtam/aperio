@@ -26,6 +26,7 @@ use crate::account_setup::declared_schema;
 use crate::accounts::forget_another;
 use crate::conflicts::ConflictsRepo;
 use crate::db::{DbResult, SharedConn};
+use crate::event_log::before_join;
 use crate::operations::give_up_account;
 use crate::remote_plugins::RemotePluginsRepo;
 use crate::user_prefs::UserPrefsRepo;
@@ -460,7 +461,10 @@ impl SyncStore for DesktopSyncStore {
         let conn = self.db.lock().expect("db mutex poisoned");
         let gone = || -> DbResult<()> {
             let tx = conn.unchecked_transaction()?;
-            give_up_account(&tx, id)?;
+            // During a join it may still come back (`before_join::let_go`).
+            if !before_join::is_on(&tx)? {
+                give_up_account(&tx, id)?;
+            }
             tx.execute("DELETE FROM accounts WHERE id = ?", params![id])?;
             Ok(tx.commit()?)
         };

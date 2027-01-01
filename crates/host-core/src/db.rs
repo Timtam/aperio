@@ -185,6 +185,12 @@ impl DbHandle {
              PRAGMA busy_timeout = 5000;",
         )?;
 
+        // What stood here before a join that was not finished comes back into the schema it is
+        // from, and is brought up to date with the rest.
+        if let Err(err) = crate::event_log::before_join::put_rows_back(&mut conn) {
+            tracing::error!(?err, "a join that was not finished could not be taken back");
+        }
+
         // Bring the schema up to date BEFORE sharing the connection — the
         // adapter-local / sync-engine layers assume a migrated DB. The
         // runner lives in the shared `aperio-db` crate (so desktop and

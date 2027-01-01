@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use super::*;
 use crate::accounts::AdapterKind;
 use crate::db::DbHandle;
+use crate::event_log::before_join;
 use crate::overrides::{ContainerKind, OverridesRepo};
 use crate::startup::{open, Opened};
 
@@ -42,7 +43,7 @@ impl Device {
     }
 
     fn started(db: DbHandle, secrets: Arc<dyn SecretStore>, dir: tempfile::TempDir) -> Self {
-        let plugins = Arc::new(PluginManager::new("0.0.0"));
+        let plugins = Arc::new(sample_plugins::with(&[sample_plugins::server::linked]));
         Self {
             parts: open(&db, dir.path(), &secrets, &plugins),
             shared: db.shared(),
@@ -58,11 +59,13 @@ impl Device {
         let Self {
             parts,
             db,
+            shared,
             secrets,
             dir,
             ..
         } = self;
-        drop(parts);
+        drop((parts, db, shared));
+        let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
         Self::started(db, secrets, dir)
     }
 
@@ -921,6 +924,8 @@ async fn the_newer_password_stands() {
         let onboarding = leaves.host().onboarding;
         let refused = onboarding.accept_remote(target.as_ref(), None).await;
         refused.unwrap_err();
+        let own = leaves.secrets.retrieve(&work, SecretSlot::Password);
+        assert_eq!(own.unwrap(), "here");
         target.refuses.store(false, Ordering::SeqCst);
         leaves.knows(home.path());
         assert_eq!(leaves.selects(Some(PASSPHRASE)).await, Ok(true));
@@ -982,42 +987,166 @@ async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
     }
 }
 
-/// Where a dataset came but cannot be written down as this device's, it goes again, and the
-/// device syncs as before, with the key it had.
+/// Where a dataset came or began but cannot be written down as this device's, it goes again, and
+/// the device syncs as before, with the key it had.
 #[tokio::test]
 async fn a_dataset_that_cannot_be_written_down_goes_again() {
+    for begins in [false, true] {
+        let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let leaves = Device::new();
+        leaves.starts(home.path(), Some(PASSPHRASE)).await;
+        leaves.makes("Own");
+        leaves.round().await.unwrap();
+        let key = leaves.key();
+        if !begins {
+            let other = Device::new();
+            other.starts(elsewhere.path(), Some("another one")).await;
+            other.makes("Foreign");
+            other.round().await.unwrap();
+        }
+
+        let here = leaves.host().place().unwrap();
+        let refuse = format!(
+            "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs
+             WHEN NEW.key = 'sync.place' AND NEW.value <> '{here}'
+             BEGIN SELECT RAISE(ABORT, 'full'); END"
+        );
+        let run = |sql: &str| leaves.shared.lock().unwrap().execute_batch(sql).unwrap();
+        run(&refuse);
+        let values = form(elsewhere.path());
+        let (host, place, passphrase) = (leaves.host(), at(&values), Some("another one"));
+        let refused = match begins {
+            true => host.adopt(place, None, passphrase).await,
+            false => host.accept(place, None, passphrase).await,
+        };
+        assert_eq!(code(refused), "internal");
+        run("DROP TRIGGER refuses");
+        assert_eq!((leaves.names(), leaves.key()), (vec!["Own".into()], key));
+        leaves.makes("Since");
+        leaves.round().await.unwrap();
+        assert_eq!(leaves.reopened().names(), ["Own", "Since"]);
+        let joins = Device::new();
+        joins.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+        assert_eq!(joins.names(), ["Own", "Since"]);
+    }
+}
+
+/// A dataset whose `meta.json` does not go through has not begun: the device is part of the one
+/// it had, with every setting of it.
+#[tokio::test]
+async fn a_dataset_that_did_not_begin_is_taken_back() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (device, other) = (Device::new(), Device::new());
+    device.starts(home.path(), None).await;
+    device.round().await.unwrap();
+    other.starts(elsewhere.path(), None).await;
+    let settings = || -> Vec<(String, String)> {
+        let conn = device.shared.lock().unwrap();
+        let mut all = conn
+            .prepare("SELECT key, value FROM user_prefs ORDER BY key")
+            .unwrap();
+        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
+    };
+    let before = settings();
+
+    let target = Stubborn::at(&other);
+    target.refuses.store(true, Ordering::SeqCst);
+    let onboarding = device.host().onboarding;
+    let begun = onboarding.adopt_local(target.as_ref(), Some("New"), None);
+    begun.await.unwrap_err();
+    assert!(onboarding.stands());
+    assert_eq!(settings(), before);
+}
+
+/// The app ends after the dataset it was joining took the password of an account. The account
+/// opens at the next start, with the one it had.
+#[tokio::test]
+async fn an_account_opens_with_the_password_it_had() {
+    let device = Device::new();
+    let run = |sql: &str| device.shared.lock().unwrap().execute_batch(sql).unwrap();
+    run(
+        r#"INSERT INTO accounts
+               (id, adapter_kind, display_name, config_json, created_at, updated_at)
+           VALUES ('work', 'server', 'Work',
+                   '{"server_url": "https://server.invalid/", "username": "u"}', '', '')"#,
+    );
+    let password = SecretSlot::Password;
+    device.secrets.store("work", password, "old").unwrap();
+    let device = device.reopened();
+    assert!(device.parts.registry.has_adapter("work"));
+
+    before_join::keep(&device.shared).unwrap();
+    device.host().kept().delete_all("work").unwrap();
+    let device = device.reopened();
+    assert!(device.parts.registry.has_adapter("work"));
+    assert_eq!(device.secrets.retrieve("work", password).unwrap(), "old");
+}
+
+/// The app ends with the key of another dataset in the keychain, before it is written down that
+/// this device syncs with that one. What it then sends to its own can be read there.
+#[tokio::test]
+async fn a_key_that_came_too_early_goes_again() {
     let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (leaves, other) = (Device::new(), Device::new());
     leaves.starts(home.path(), Some(PASSPHRASE)).await;
-    leaves.makes("Own");
-    leaves.round().await.unwrap();
     other.starts(elsewhere.path(), Some("another one")).await;
-    other.makes("Foreign");
-    other.round().await.unwrap();
-
-    let here = leaves.host().place().unwrap();
-    let refuse = format!(
-        "CREATE TRIGGER refuses BEFORE INSERT ON user_prefs
-         WHEN NEW.key = 'sync.place' AND NEW.value <> '{here}'
-         BEGIN SELECT RAISE(ABORT, 'full'); END"
-    );
-    leaves
-        .shared
-        .lock()
-        .unwrap()
-        .execute_batch(&refuse)
+    let target = Stubborn::at(&other);
+    target.refuses.store(false, Ordering::SeqCst);
+    let onboarding = leaves.host().onboarding;
+    onboarding
+        .accept_remote(target.as_ref(), None)
+        .await
         .unwrap();
-    let refused = leaves.joins(elsewhere.path(), Some("another one")).await;
-    assert_eq!(refused, Err("internal"));
-    assert_eq!(leaves.names(), ["Own"]);
-    let allow = "DROP TRIGGER refuses";
-    leaves.shared.lock().unwrap().execute_batch(allow).unwrap();
+    leaves.host().keep_key(&other.key().unwrap()).unwrap();
+    assert_eq!(leaves.key(), other.key());
+
+    let leaves = leaves.reopened();
+    assert_eq!(leaves.state(), (true, true));
     leaves.makes("Since");
     leaves.round().await.unwrap();
-    assert_eq!(leaves.reopened().names(), ["Own", "Since"]);
     let joins = Device::new();
     joins.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
-    assert_eq!(joins.names(), ["Own", "Since"]);
+    assert_eq!(joins.names(), ["Since"]);
+}
+
+/// With part of another dataset over its rows, a device syncs with nobody, whatever is done to
+/// the account it syncs through.
+#[tokio::test]
+async fn what_may_be_anothers_is_not_sent() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    let orchestrator = &device.parts.sync.orchestrator;
+    crate::event_log::before_join::keep(&device.shared).unwrap();
+    orchestrator.deconfigure();
+    device.host().open_anew().unwrap();
+    assert!(orchestrator.adapter_handle().is_none());
+    assert!(device.host().onboarding.give_up().await.unwrap());
+    device.host().open_anew().unwrap();
+    assert!(orchestrator.adapter_handle().is_some());
+}
+
+/// A sound this device uploaded elsewhere goes to the dataset it comes to, too.
+#[tokio::test]
+async fn sounds_go_where_the_device_goes() {
+    let places = [(); 3].map(|()| tempfile::tempdir().unwrap());
+    let [home, there, empty] = &places;
+    Device::new().starts(there.path(), None).await;
+    let device = Device::new();
+    let sound = Path::new("assets/sounds").join(format!("{}.mp3", "a".repeat(64)));
+    let own = device.dir.path().join(&sound);
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(own, b"sound").unwrap();
+    device.starts(home.path(), None).await;
+    device.round().await.unwrap();
+    for (place, joins) in [(there, true), (empty, false)] {
+        assert_eq!(device.moves(place.path()).await, joins);
+        device.round().await.unwrap();
+    }
+    for place in &places {
+        assert!(place.path().join(&sound).is_file());
+    }
 }
 
 /// What changed here after another device deleted it stands as it was, and so does what only
