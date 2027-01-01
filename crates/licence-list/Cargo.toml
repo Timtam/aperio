@@ -1,0 +1,22 @@
+[package]
+name = "licence-list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio — gathers the libraries an app is built from with their licences. For the build script of an app."
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json.workspace = true
+
+[dev-dependencies]
+# Reads what is written here.
+cal-core.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

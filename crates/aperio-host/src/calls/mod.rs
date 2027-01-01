@@ -3,6 +3,7 @@
 
 use crate::call::Call;
 
+mod about;
 pub(crate) mod accounts;
 mod contacts;
 mod containers;
@@ -25,6 +26,7 @@ mod tasks;
 pub(crate) mod visibility;
 
 pub(crate) const TABLES: &[&[Call]] = &[
+    about::CALLS,
     accounts::CALLS,
     contacts::CALLS,
     containers::CALLS,
@@ -53,6 +55,8 @@ pub(crate) const TABLES: &[&[Call]] = &[
 #[ts(export)]
 #[allow(dead_code)]
 pub struct HostCalls {
+    #[ts(flatten)]
+    about: about::AboutCalls,
     #[ts(flatten)]
     accounts: accounts::AccountCalls,
     #[ts(flatten)]

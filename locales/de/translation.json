@@ -1071,7 +1071,8 @@
         "tasks": "Aufgaben",
         "contacts": "Kontakte",
         "logs": "Protokolle",
-        "feedback": "Feedback"
+        "feedback": "Feedback",
+        "about": "Über Aperio"
       },
       "logs": {
         "hint": "Aperio führt zur Fehlersuche eine rollierende Protokolldatei. Wähle, wie ausführlich protokolliert wird, sieh die letzten Zeilen ein oder exportiere das Protokoll, um es für den Support zu senden.",
@@ -1126,6 +1127,17 @@
           "service": "Beim Feedback-Dienst ist ein Fehler aufgetreten. Versuch es später noch einmal.",
           "rejected": "Der Feedback-Dienst hat die Nachricht abgelehnt. Versuch es später noch einmal oder melde dich über die Projektseite auf GitHub."
         }
+      },
+      "about": {
+        "version": "Version {{version}}, Kern {{core}}",
+        "licence": "Aperio ist freie Software. Du darfst sie unter der MIT-Lizenz oder der Apache-Lizenz 2.0 nutzen und weitergeben, wie du möchtest.",
+        "website": "Website",
+        "sourceCode": "Quelltext auf GitHub",
+        "libraries": "Bibliotheken",
+        "librariesHint": "Aperio enthält Bibliotheken von anderen. Hier steht, unter welcher Lizenz jede steht, mit ihrem ganzen Text.",
+        "library": "{{title}}, {{licence}}",
+        "licenceOf": "Lizenz von {{title}}",
+        "sourceOf": "Seite von {{title}}"
       },
       "general": {
         "languageLabel": "Sprache der App",

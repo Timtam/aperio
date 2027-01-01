@@ -66,6 +66,10 @@ members = [
     # of this workspace, and of each app over its own Rust.
     "crates/marker-text",
 
+    # Gathers the libraries an app is built from with their licences, for the
+    # build script of each app. `cal_core::licences` reads the list.
+    "crates/licence-list",
+
     # Developer tool: dump this machine's own account credentials so the
     # first-run path can be walked again without regenerating them.
     "crates/dev-secret-export",
