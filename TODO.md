@@ -1305,12 +1305,16 @@ Vorschläge sind nicht aufgenommen.
       Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
       nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
       Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
-- [ ] **Ein Monat, den Aperio noch nicht gelesen hat, sieht aus wie ein
-      leerer.** Bis der Anbieter antwortet, und solange er nicht zu erreichen
-      ist, steht dort „Keine Termine“. Besser ein eigener Satz („noch nicht
-      geladen“) auf allen Oberflächen. Dass ein Monat leer blieb, der sich mit
-      einer Aktualisierung kreuzte, ist seit 2027-01-01 behoben: Er wird
-      danach gelesen.
+- [x] **Ein Monat, den Aperio noch nicht gelesen hat, sieht aus wie ein
+      leerer.** Seit 2027-01-01 nennt jede Ansicht auf Desktop, Handy und
+      Tablet die Kalender, die für den gezeigten Zeitraum noch nicht geladen
+      sind (`CalendarWindow.unread`), und „Keine Termine“ steht nur noch da,
+      wo alle gelesen sind. Ein Monat, der sich mit einer Aktualisierung
+      kreuzte, wird danach gelesen.
+- [ ] **Handy: Scheitert das Lesen der nächsten Tage, stehen die vorigen
+      unter der neuen Überschrift** (gelesen 2027-01-01): `AgendaScreen`
+      behält die Liste und `YearScreen` die Zahlen, bis die neuen da sind.
+      Kommt statt ihrer ein Fehler, müssen sie weg.
 - [ ] **Abonnierte Kalender und die des Handys: Eine Aktualisierung, die ein
       Lesen der Ansicht trifft, lässt den Kalender bis zur nächsten aus**
       (gelesen 2027-01-01, `CacheRefresher::refresh_one` in
