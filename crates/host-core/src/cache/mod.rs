@@ -248,7 +248,7 @@ pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub(crate) use series::kept_series_rows;
 pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
-pub(crate) use swr::{changes_since, reread_contacts, reread_tasks};
+pub(crate) use swr::{changes_since, read_key, reread_contacts, reread_tasks};
 pub use swr::{
     covers, event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events,
     refresh_sections, refresh_tasks, spawn_item_refresh, spawn_read_refresh, ReadRefresh,
@@ -615,11 +615,94 @@ pub struct Delta<T> {
 /// reads of the same container don't stack redundant network refreshes.
 #[derive(Default)]
 pub struct RefreshCoordinator {
-    /// Key → the container's refresh generation when the claim was taken.
-    in_flight: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    reads: std::sync::Mutex<Reads>,
     /// The changes that wait for the accounts that are read
     /// ([`refresh::CacheRefresher::set_operations`]).
     operations: std::sync::Mutex<Option<std::sync::Arc<Operations>>>,
+}
+
+#[derive(Default)]
+struct Reads {
+    running: HashMap<String, Running>,
+    /// What was read of a container within [`READ_LATELY`], at which refresh generation.
+    lately: HashMap<String, Vec<(tokio::time::Instant, u64, DateRange)>>,
+}
+
+/// A read that runs.
+struct Running {
+    /// The container's refresh generation when the claim was taken.
+    generation: u64,
+    range: DateRange,
+    /// The ranges asked for meanwhile that it does not read, the last one asked for last.
+    waiting: Vec<(DateRange, Again)>,
+}
+
+/// Asks for a range again, once the read that kept it from being read is over.
+pub type Again = Box<dyn FnOnce(DateRange) + Send>;
+
+/// How long a range counts as just read. What is told of one read makes the views read
+/// again: two ranges so far apart that only one of them fits the snapshot would otherwise
+/// push each other out of it at once, and again.
+const READ_LATELY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The longest stretch waiting ranges that touch are read in at once.
+const WAITING_AT_ONCE: chrono::Duration = chrono::Duration::days(400);
+
+/// The longest stretch read in one with what was read just now: this year, the one before and
+/// the one after, whichever of them comes first.
+const LATELY_AT_ONCE: chrono::Duration = chrono::Duration::days(1200);
+
+/// Ranges this close touch: a view ends its month a millisecond before the next begins.
+const TOUCHING: chrono::Duration = chrono::Duration::seconds(1);
+
+/// How many ranges wait at most. Whoever turned more pages has left the first of them.
+const WAITING: usize = 3;
+
+/// The right to read a container, until it is dropped. What had to wait for it is asked
+/// for then.
+#[must_use]
+pub struct ReadClaim {
+    coord: std::sync::Arc<RefreshCoordinator>,
+    key: String,
+    generation: u64,
+    range: DateRange,
+}
+
+impl ReadClaim {
+    /// What it was claimed for is read.
+    pub fn done(&self) {
+        let now = tokio::time::Instant::now();
+        let mut reads = self.coord.reads();
+        let lately = reads.lately.entry(self.key.clone()).or_default();
+        lately.retain(|(at, ..)| now.duration_since(*at) < READ_LATELY);
+        lately.push((now, self.generation, self.range));
+    }
+}
+
+impl Drop for ReadClaim {
+    fn drop(&mut self) {
+        let waiting = {
+            let mut reads = self.coord.reads();
+            // A newer read took over, and with it what waits.
+            if reads
+                .running
+                .get(&self.key)
+                .is_none_or(|running| running.generation != self.generation)
+            {
+                return;
+            }
+            reads.running.remove(&self.key)
+        };
+        if std::thread::panicking() {
+            return;
+        }
+        // What was asked for last is on the screen. The others wait for it in turn, and are
+        // mostly read with it.
+        let mut waiting = waiting.map(|running| running.waiting).unwrap_or_default();
+        for (range, again) in waiting.pop().into_iter().chain(waiting) {
+            again(range);
+        }
+    }
 }
 
 impl RefreshCoordinator {
@@ -627,9 +710,12 @@ impl RefreshCoordinator {
         Self::default()
     }
 
-    /// Claim `key` for a refresh starting at container generation
-    /// `generation`. Returns `true` if the caller now owns a refresh (and must
-    /// call [`RefreshCoordinator::release`] when done).
+    fn reads(&self) -> std::sync::MutexGuard<'_, Reads> {
+        self.reads.lock().expect("refresh coordinator poisoned")
+    }
+
+    /// Claim `key` for a refresh of `range` starting at container generation
+    /// `generation`; `None` if one that runs already answers it.
     ///
     /// Deduplication is per GENERATION, not per key. A second refresh of a
     /// container nothing has changed is genuinely redundant and is refused —
@@ -643,24 +729,75 @@ impl RefreshCoordinator {
     /// create invalidates, the read that follows finds a claim already held,
     /// spawns nothing — and the change only surfaced when something unrelated
     /// (a warm pass, a navigation) happened to refresh later.
-    pub fn try_claim(&self, key: &str, generation: u64) -> bool {
-        let mut in_flight = self.in_flight.lock().expect("refresh coordinator poisoned");
-        match in_flight.get(key) {
-            // Same generation → the running refresh will answer this too.
-            Some(running) if *running >= generation => false,
-            // Either nothing running, or what is running is already stale.
-            _ => {
-                in_flight.insert(key.to_string(), generation);
-                true
+    ///
+    /// Nor does one that runs answer for a range it does not read: that waits for it and is
+    /// asked for `again` as it ends. Without that a month opened meanwhile stayed empty
+    /// until something else read it.
+    pub fn claim(
+        self: &std::sync::Arc<Self>,
+        key: &str,
+        generation: u64,
+        range: DateRange,
+        again: Option<Again>,
+    ) -> Option<ReadClaim> {
+        let mut reads = self.reads();
+        let waiting = match reads.running.get_mut(key) {
+            Some(running) if running.generation >= generation => {
+                let within = running.range.start <= range.start && running.range.end >= range.end;
+                if let (false, Some(again)) = (within, again) {
+                    wait(&mut running.waiting, range, again);
+                }
+                return None;
             }
-        }
+            // What is running is already stale: what waits for it waits for this one.
+            Some(running) => std::mem::take(&mut running.waiting),
+            None => Vec::new(),
+        };
+        let running = Running {
+            generation,
+            range,
+            waiting,
+        };
+        reads.running.insert(key.to_string(), running);
+        Some(ReadClaim {
+            coord: std::sync::Arc::clone(self),
+            key: key.to_string(),
+            generation,
+            range,
+        })
     }
 
-    pub fn release(&self, key: &str) {
-        self.in_flight
-            .lock()
-            .expect("refresh coordinator poisoned")
-            .remove(key);
+    /// How much longer all of `range` counts as just read. `None` where it does not, or
+    /// something changed the container since.
+    pub(crate) fn read_lately(
+        &self,
+        key: &str,
+        generation: u64,
+        range: DateRange,
+    ) -> Option<std::time::Duration> {
+        let reads = self.reads();
+        let lately = reads.lately.get(key)?.iter();
+        let of_it = lately.filter(|(_, of, read)| {
+            *of == generation && read.start <= range.start && read.end >= range.end
+        });
+        let left = of_it.filter_map(|(at, ..)| READ_LATELY.checked_sub(at.elapsed()));
+        left.filter(|left| !left.is_zero()).max()
+    }
+
+    /// `range` in one with what was read of `key` just now, as far as [`LATELY_AT_ONCE`]
+    /// allows. The snapshot holds one stretch: read alone, `range` would take the other from
+    /// whoever went back to that.
+    pub(crate) fn with_lately(&self, key: &str, range: DateRange) -> DateRange {
+        let reads = self.reads();
+        let lately = reads.lately.get(key).into_iter().flatten();
+        let lately = lately.filter(|(at, ..)| at.elapsed() < READ_LATELY);
+        lately.fold(range, |range, (_, _, read)| {
+            let both = in_one(range, *read);
+            match both.end - both.start <= LATELY_AT_ONCE {
+                true => both,
+                false => range,
+            }
+        })
     }
 
     pub(crate) fn set_operations(&self, operations: std::sync::Arc<Operations>) {
@@ -681,6 +818,31 @@ impl RefreshCoordinator {
         if let Some(operations) = self.operations() {
             operations.look_again();
         }
+    }
+}
+
+/// The stretch that holds both.
+fn in_one(one: DateRange, other: DateRange) -> DateRange {
+    DateRange::new(one.start.min(other.start), one.end.max(other.end))
+}
+
+/// Let `range` wait, in one with those it touches: somebody who turns the pages meanwhile
+/// asks for one month after the other.
+fn wait(waiting: &mut Vec<(DateRange, Again)>, range: DateRange, again: Again) {
+    let mut range = range;
+    waiting.retain(|(other, _)| {
+        let both = in_one(range, *other);
+        let joins = other.start <= range.end + TOUCHING
+            && range.start <= other.end + TOUCHING
+            && both.end - both.start <= WAITING_AT_ONCE;
+        if joins {
+            range = both;
+        }
+        !joins
+    });
+    waiting.push((range, again));
+    if waiting.len() > WAITING {
+        drop(waiting.remove(0));
     }
 }
 
@@ -1273,14 +1435,17 @@ impl CacheStore {
     /// 15-month provider expansion on every stale read. Out-of-range
     /// provider-side deletions are reconciled by the warm pass's wide
     /// fetch. Returns whether cached content changed (see
-    /// [`Self::replace_calendar_events`]).
+    /// [`Self::replace_calendar_events`]), and `None` where the calendar
+    /// changed since `generation` (see
+    /// [`Self::replace_calendar_events_if_current`]).
     pub fn replace_calendar_events_in_range(
         &self,
         account: &str,
         calendar: &str,
         range: DateRange,
         events: &[Event],
-    ) -> DbResult<bool> {
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
         let now = now_ts();
         let (rs, re) = (ts(&range.start), ts(&range.end));
         let mut incoming = HashMap::with_capacity(events.len());
@@ -1288,6 +1453,9 @@ impl CacheStore {
             incoming.insert(ev.id.as_str(), to_json(ev, "cache_events")?);
         }
         self.db.with_tx(|tx| {
+            if self.refresh_generation(account, SyncScope::Events, calendar) != generation {
+                return Ok(None);
+            }
             // Compare against the rows the same half-open overlap query the
             // reader uses would return for `range`.
             let unchanged = rows_match(
@@ -1338,7 +1506,7 @@ impl CacheStore {
                    consecutive_failures = 0",
                 params![account, calendar, ws, we, now],
             )?;
-            Ok(!unchanged)
+            Ok(Some(!unchanged))
         })
     }
 

@@ -1360,19 +1360,38 @@ fn folder_complete_window_round_trips_and_covers_any_range() {
     assert!(ws <= far.start && we >= far.end);
 }
 
+const KEY: &str = "events:acc-1:cal-1";
+
+/// The ranges that were asked for again.
+type AskedAgain = Arc<std::sync::Mutex<Vec<DateRange>>>;
+
+fn again(asked: &AskedAgain) -> Option<super::Again> {
+    let asked = Arc::clone(asked);
+    Some(Box::new(move |range| asked.lock().unwrap().push(range)))
+}
+
+/// From the first of one month to the last moment before another, as a view asks for it.
+fn months(first: u32, last: u32) -> DateRange {
+    let start = |month| Utc.with_ymd_and_hms(2026, month, 1, 0, 0, 0).unwrap();
+    DateRange::new(
+        start(first),
+        start(last) - chrono::Duration::milliseconds(1),
+    )
+}
+
 #[test]
 fn refresh_coordinator_dedups_until_released() {
-    let coord = RefreshCoordinator::new();
-    let key = "events:acc-1:cal-1";
+    let coord = Arc::new(RefreshCoordinator::new());
+    let claim = |key| coord.claim(key, 0, wide(), None);
     // First claim wins; a second concurrent claim at the SAME generation is
     // rejected so we never stack redundant background refreshes.
-    assert!(coord.try_claim(key, 0));
-    assert!(!coord.try_claim(key, 0));
+    let running = claim(KEY).expect("nothing running yet");
+    assert!(claim(KEY).is_none());
     // A different container is independent.
-    assert!(coord.try_claim("events:acc-1:cal-2", 0));
-    // Once released, the key can be claimed again (next refresh cycle).
-    coord.release(key);
-    assert!(coord.try_claim(key, 0));
+    assert!(claim("events:acc-1:cal-2").is_some());
+    // Once it is over, the key can be claimed again (next refresh cycle).
+    drop(running);
+    assert!(claim(KEY).is_some());
 }
 
 #[test]
@@ -1383,19 +1402,124 @@ fn a_refresh_in_flight_does_not_shield_a_container_that_has_since_changed() {
     // its write is discarded by the generation guard — and refusing the new
     // claim used to leave the fresh data unfetched entirely, until something
     // unrelated happened to refresh later.
-    let coord = RefreshCoordinator::new();
-    let key = "events:acc-1:cal-1";
-    assert!(coord.try_claim(key, 0), "nothing running yet");
-    assert!(!coord.try_claim(key, 0), "same generation is redundant");
-    assert!(
-        coord.try_claim(key, 1),
-        "a newer generation must get its own refresh"
-    );
-    // And that newer one now owns the key.
-    assert!(!coord.try_claim(key, 1));
-    // An OLDER request arriving late is still redundant — the running refresh
+    let coord = Arc::new(RefreshCoordinator::new());
+    let asked = AskedAgain::default();
+    let claim = |generation| coord.claim(KEY, generation, wide(), None);
+    let old = claim(0).expect("nothing running yet");
+    assert!(claim(0).is_none(), "same generation is redundant");
+    assert!(coord.claim(KEY, 0, months(8, 9), again(&asked)).is_none());
+    let newer = claim(1).expect("a newer generation must get its own refresh");
+    // And that newer one now owns the key, also once the older is over. An
+    // OLDER request arriving late is still redundant — the running refresh
     // already covers it.
-    assert!(!coord.try_claim(key, 0));
+    for over in [None, Some(old)] {
+        drop(over);
+        assert!(claim(1).is_none());
+        assert!(claim(0).is_none());
+        assert!(asked.lock().unwrap().is_empty());
+    }
+    // What waited for the older one waits for it.
+    drop(newer);
+    assert_eq!(*asked.lock().unwrap(), [months(8, 9)]);
+}
+
+#[test]
+fn a_range_the_running_read_leaves_out_is_asked_for_after_it() {
+    let coord = Arc::new(RefreshCoordinator::new());
+    let asked = AskedAgain::default();
+    let running = coord.claim(KEY, 0, months(5, 7), None).unwrap();
+    // The first two are in what runs. Turning the pages asks for one month after
+    // the other: they are read in one, and before what was asked for earlier.
+    for range in [
+        months(5, 7),
+        months(6, 7),
+        months(1, 2),
+        months(9, 10),
+        months(10, 11),
+        months(9, 10),
+    ] {
+        assert!(coord.claim(KEY, 0, range, again(&asked)).is_none());
+    }
+    assert!(asked.lock().unwrap().is_empty());
+    drop(running);
+    assert_eq!(*asked.lock().unwrap(), [months(9, 11), months(1, 2)]);
+    assert!(coord.claim(KEY, 0, months(1, 2), None).is_some());
+}
+
+#[test]
+fn what_waits_is_not_read_in_one_across_years() {
+    let coord = Arc::new(RefreshCoordinator::new());
+    let asked = AskedAgain::default();
+    let running = coord.claim(KEY, 0, months(5, 7), None).unwrap();
+    let days = |from: i64, to: i64| {
+        let start = wide().start;
+        DateRange::new(
+            start + chrono::Duration::days(from),
+            start + chrono::Duration::days(to),
+        )
+    };
+    for range in [days(0, 300), days(300, 401)] {
+        assert!(coord.claim(KEY, 0, range, again(&asked)).is_none());
+    }
+    drop(running);
+    assert_eq!(*asked.lock().unwrap(), [days(300, 401), days(0, 300)]);
+}
+
+/// Who turned many pages sees the last of them first, and the first ones are not read.
+#[test]
+fn what_was_asked_for_last_is_read_first() {
+    let coord = Arc::new(RefreshCoordinator::new());
+    let asked = AskedAgain::default();
+    let take = || std::mem::take(&mut *asked.lock().unwrap());
+    let turned = [
+        months(1, 2),
+        months(3, 4),
+        months(5, 6),
+        months(7, 8),
+        months(9, 10),
+    ];
+    let [_, _, third, fourth, last] = turned;
+    let mut running = coord.claim(KEY, 0, months(11, 12), None).unwrap();
+    for range in turned {
+        assert!(coord.claim(KEY, 0, range, again(&asked)).is_none());
+    }
+    // Each time the first takes the read, and the others wait for it.
+    for left in [vec![last, third, fourth], vec![fourth, third], vec![third]] {
+        drop(running);
+        let over = take();
+        assert_eq!(over, left);
+        running = coord.claim(KEY, 0, over[0], None).unwrap();
+        for range in &over[1..] {
+            assert!(coord.claim(KEY, 0, *range, again(&asked)).is_none());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_what_was_read_at_this_generation_was_read_just_now() {
+    let coord = Arc::new(RefreshCoordinator::new());
+    let failed = coord.claim(KEY, 3, months(5, 7), None).unwrap();
+    drop(failed);
+    assert_eq!(coord.read_lately(KEY, 3, months(5, 7)), None);
+    let read = coord.claim(KEY, 3, months(5, 7), None).unwrap();
+    read.done();
+    for (generation, range, lately) in [
+        (3, months(5, 7), true),
+        (3, months(6, 7), true),
+        (3, months(6, 8), false),
+        (4, months(5, 7), false),
+    ] {
+        let said = coord.read_lately(KEY, generation, range);
+        assert_eq!(said.is_some(), lately, "{generation} {range:?}");
+    }
+    let other = coord.read_lately("events:acc-1:cal-2", 3, months(5, 7));
+    assert_eq!(other, None);
+    let seconds = std::time::Duration::from_secs;
+    tokio::time::advance(seconds(3)).await;
+    let left = coord.read_lately(KEY, 3, months(5, 7));
+    assert_eq!(left, Some(seconds(2)));
+    tokio::time::advance(seconds(2)).await;
+    assert_eq!(coord.read_lately(KEY, 3, months(5, 7)), None);
 }
 
 // ── External-cache full-text search (migration 0027 + cache/search.rs) ──
@@ -2708,9 +2832,9 @@ fn in_range_replace_keeps_rows_outside_the_fetched_range() {
     let mut renamed = event("m", 8, 10);
     renamed.title = "Extended".into();
     let changed = store
-        .replace_calendar_events_in_range(ACC, CAL, range(6, 12), &[renamed])
+        .replace_calendar_events_in_range(ACC, CAL, range(6, 12), &[renamed], 0)
         .unwrap();
-    assert!(changed);
+    assert_eq!(changed, Some(true));
 
     let events = store.read_events(ACC, CAL, wide()).unwrap();
     let mut ids: Vec<&str> = events.iter().map(|e| e.id.as_str()).collect();
@@ -2732,9 +2856,27 @@ fn in_range_replace_reports_unchanged_for_identical_rows() {
     store
         .replace_calendar_events(ACC, CAL, wide(), &[event("m", 8, 9), event("a", 14, 15)])
         .unwrap();
-    assert!(!store
-        .replace_calendar_events_in_range(ACC, CAL, range(6, 12), &[event("m", 8, 9)])
-        .unwrap());
+    let same = [event("m", 8, 9)];
+    let replace = |generation| {
+        store.replace_calendar_events_in_range(ACC, CAL, range(6, 12), &same, generation)
+    };
+    assert_eq!(replace(0).unwrap(), Some(false));
+}
+
+/// A read that began before something was saved writes nothing over it.
+#[test]
+fn in_range_replace_writes_nothing_read_before_a_change() {
+    let store = setup();
+    store
+        .replace_calendar_events(ACC, CAL, wide(), &[event("saved", 8, 9)])
+        .unwrap();
+    store.invalidate(ACC, SyncScope::Events, CAL).unwrap();
+    let written = store
+        .replace_calendar_events_in_range(ACC, CAL, range(6, 12), &[event("older", 8, 9)], 0)
+        .unwrap();
+    assert_eq!(written, None);
+    let events = store.read_events(ACC, CAL, wide()).unwrap();
+    assert_eq!(events[0].id, "saved");
 }
 
 #[test]
@@ -2747,7 +2889,7 @@ fn in_range_replace_disjoint_window_records_only_the_fetched_range() {
     // Disjoint fetch (afternoon) — union across the gap would fabricate
     // coverage of the 8–14h hole, so only the fetched range is recorded.
     store
-        .replace_calendar_events_in_range(ACC, CAL, range(14, 18), &[event("a", 14, 15)])
+        .replace_calendar_events_in_range(ACC, CAL, range(14, 18), &[event("a", 14, 15)], 0)
         .unwrap();
     let (ws, we) = event_window(&store, ACC, CAL).unwrap();
     assert_eq!(ws, range(14, 18).start);

@@ -1132,7 +1132,8 @@ mod tests {
                 SyncScope::Events,
                 "acc".into(),
                 id.into(),
-                ReadRefresh::Stale,
+                ReadRefresh::Stale(range()),
+                None,
                 move || async move {
                     calendar.get_events(id, range()).await?;
                     Ok(true)

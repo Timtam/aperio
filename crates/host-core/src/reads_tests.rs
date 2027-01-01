@@ -20,6 +20,9 @@ use crate::event_write::event_at_target;
 use crate::overrides::ContainerKind as Named;
 use crate::write_fixture::event_log;
 
+#[path = "reads_ranges_tests.rs"]
+mod ranges;
+
 /// One account behind all three traits: what it holds, and what it was asked.
 #[derive(Default)]
 struct Provider {
@@ -484,8 +487,8 @@ async fn events_are_served_at_once_and_asked_for_where_the_snapshot_falls_short(
         (30, 30, false),
         (90, 30, true),
         (30, 29, true),
-        // Just written: asking again at once would not reach further.
-        (0, 29, false),
+        // However new it is: that day is not in it.
+        (0, 29, true),
     ] {
         let f = Fixture::new("server", provider());
         f.registry.note_calendar_route(CAL, ACC);
