@@ -524,7 +524,7 @@ Jeder Adapter hat sein Repository, `aperio-cal/ews` und so weiter. Der Kern kenn
 
 ### 4.4 Das reMarkable (Stufe 7)
 
-Die dritte Oberfläche ist `aperio-cal/remarkable`, für das reMarkable Paper Pro Move im Entwicklermodus. Die Recherche dazu ist vom Juli 2026.
+Die dritte Oberfläche ist `aperio-cal/remarkable`, für die Tablets von reMarkable. Erprobt ist sie auf dem Paper Pro Move im Entwicklermodus. Die Recherche dazu ist vom Juli 2026.
 
 Entschieden:
 
@@ -534,12 +534,14 @@ Entschieden:
 - **Aufbau:** ein eigenes Programm in Rust mit `aperio-host` darin und eine Oberfläche in QML, die im Fenster der Tablet-Software läuft. Dazwischen steht AppLoad, das beide startet und Nachrichten zwischen ihnen weiterreicht. Eine WebView gibt es auf dem Gerät nicht.
 - **Eigene Anbindung an AppLoad:** AppLoad steht unter der GPL, Aperio unter MIT oder Apache 2.0. Darum schreibt Aperio die Gegenstelle zu dessen Protokoll selbst und übernimmt keinen Code von dort.
 - **Adapter** sind fest eingebunden wie am Handy. Plugins lädt das Tablet keine.
-- **Passwörter** liegen in einer Datei neben der Datenbank, die nur ihr Besitzer liest. Einen Schlüsselspeicher hat das Tablet nicht; die Partition, auf der beide liegen, verschlüsselt es selbst.
+- **Passwörter** liegen in einer Datei neben der Datenbank, die nur ihr Besitzer liest. Einen Schlüsselspeicher hat das Tablet nicht; die Partition, auf der beide liegen, verschlüsseln die Paper-Modelle selbst. Vom reMarkable 1 und 2 ist das nicht belegt: Dort fragt Aperio einmal mit Ja oder Nein, bevor es die ersten Zugangsdaten speichert (Toni, 2027-01-01).
 
 - **Das Programm beschreibt jeden Bildschirm ganz**, die Oberfläche zeichnet ihn nur und schickt zurück, was getippt wurde. So lässt sich dieselbe App am Rechner in einem Terminal bedienen, auch mit Screenreader, und jeder Bildschirm ohne Tablet prüfen.
 - **Zeitzone:** Das Tablet läuft auf UTC und kennt keine andere. Aperio fragt beim ersten Start danach, merkt sich die Antwort und läuft auf dieser Uhr (`TZ`). `ical_mapping::zone_definitions::device_zone` ist die eine Stelle im Kern, die nach der Zone des Geräts fragt, und richtet sich danach.
 - **Jeder Bildschirm steht möglichst auf einer Seite** (Toni, 2026-12-31). Was etwas zu lang ist, wird kleiner gezeichnet, bis auf 78 %. Was auch dann nicht passt, etwa die Liste der Zeitzonen, behält die normale Größe und wird **in Seiten geblättert**, weil Rollen auf dieser Anzeige schmiert. Keine Zeile steht auf zwei Seiten.
 - **Tag und Woche gibt es als Liste und im Stundenraster**. Vorgabe sind die Liste für den Tag und das Raster für die Woche. Das merkt sich das Tablet für sich. Welche Stunden das Raster zeigt, kommt mit dem Abgleich („Sichtbare Stunden“). Sind keine eingestellt, reicht es von 7 bis 22 Uhr, weil ein ganzer Tag dort zu klein würde. Was außerhalb liegt, steht darüber und darunter.
+- **Andere Tablets** (Toni, 2027-01-01): Alle Maße in der Oberfläche sind die des Move. Die anderen haben gröbere Punkte, also zeichnet `ui/Sheet.qml` dort alles kleiner, und Schrift und Knöpfe sind in der Hand gleich groß. Welches Tablet es ist, sagt das System (`src/device.rs`); ein unbekanntes gilt als Move. Auf der größeren Fläche steht **eine breite Spalte**, keine zwei Seiten nebeneinander. Die Farbe ist nirgends das einzige Zeichen: Hat ein Termin oder eine Aufgabe eine eigene, steht ihr Name dabei, und im Raster steht der Kalender hinter dem Titel, wo Platz ist.
+- **Zwei Programme:** `aperio-paper` für Paper Pro, Paper Pro Move und Paper Pure (64 Bit), `aperio-remarkable-1-2` für die beiden älteren (32 Bit). Das zweite startet in der CI in einem Emulator. Außer dem Move gilt jedes als nicht erprobt, bis es jemand getan hat.
 - **Gedreht** wird das Bild vom Tablet selbst, so wie man es hält (Toni, 2026-12-31). Aperio ordnet nur neu an, was es zeigt. Ein eigenes Querformat hat es nicht.
 - **„Ansicht“** in der Leiste sammelt, was du siehst: Liste oder Raster, welche Kalender und Aufgabenlisten. Das gilt nur für dieses Tablet.
 - **„Einstellungen“** im Menü sind die des Kerns und gelten auf allen Geräten (Toni, 2026-12-31). Angeboten wird nur, was auf dem Tablet etwas bewirkt: also nichts zu Erinnerungen, Klängen, Tagesstart und Aussehen. Allein die Zeitzone gehört dem Tablet. Die Sprache folgt der Einstellung, „Systemsprache“ ist die des Tablets.
