@@ -1127,33 +1127,34 @@ async fn nobody_stops_the_sync_beside_a_join() {
     drop(hold);
 }
 
+/// Renews the token as soon as somebody has read it.
+#[derive(Default)]
+struct Renews {
+    keychain: FakeSecrets,
+    now: AtomicBool,
+}
+impl SecretStore for Renews {
+    fn store(&self, id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
+        self.keychain.store(id, slot, value)
+    }
+    fn retrieve(&self, id: &str, slot: SecretSlot) -> Result<String, SecretError> {
+        let held = self.keychain.retrieve(id, slot);
+        if slot == SecretSlot::RefreshToken && self.now.swap(false, Ordering::SeqCst) {
+            self.keychain.store(id, slot, "renewed")?;
+        }
+        held
+    }
+    fn delete(&self, id: &str, slot: SecretSlot) -> Result<(), SecretError> {
+        self.keychain.delete(id, slot)
+    }
+    fn delete_all(&self, id: &str) -> Result<(), SecretError> {
+        self.keychain.delete_all(id)
+    }
+}
+
 /// A provider may renew a token while a join runs, and the one before is worth nothing then.
 #[tokio::test]
 async fn a_token_renewed_during_a_join_stays() {
-    /// Renews the token as soon as somebody has read it.
-    #[derive(Default)]
-    struct Renews {
-        keychain: FakeSecrets,
-        now: AtomicBool,
-    }
-    impl SecretStore for Renews {
-        fn store(&self, id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
-            self.keychain.store(id, slot, value)
-        }
-        fn retrieve(&self, id: &str, slot: SecretSlot) -> Result<String, SecretError> {
-            let held = self.keychain.retrieve(id, slot);
-            if slot == SecretSlot::RefreshToken && self.now.swap(false, Ordering::SeqCst) {
-                self.keychain.store(id, slot, "renewed")?;
-            }
-            held
-        }
-        fn delete(&self, id: &str, slot: SecretSlot) -> Result<(), SecretError> {
-            self.keychain.delete(id, slot)
-        }
-        fn delete_all(&self, id: &str) -> Result<(), SecretError> {
-            self.keychain.delete_all(id)
-        }
-    }
     let elsewhere = tempfile::tempdir().unwrap();
     Device::new().starts(elsewhere.path(), None).await;
     let dir = tempfile::tempdir().unwrap();
@@ -1169,6 +1170,37 @@ async fn a_token_renewed_during_a_join_stays() {
 
     renews.now.store(true, Ordering::SeqCst);
     device.joins(elsewhere.path(), None).await.unwrap();
+    assert!(!renews.now.load(Ordering::SeqCst));
+    assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
+}
+
+/// The same where the dataset brings an older one of its own: what stood here right before that
+/// is the newest.
+#[tokio::test]
+async fn a_token_renewed_before_the_dataset_writes_stays() {
+    let (home, plain) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, slot) = (Device::new(), SecretSlot::RefreshToken);
+    let accounts = AccountsRepo::new(&first.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let work = work.unwrap().id;
+    first.secrets.store(&work, slot, "old").unwrap();
+    first.starts(home.path(), Some(PASSPHRASE)).await;
+    first.round().await.unwrap();
+    Device::new().starts(plain.path(), None).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
+    let renews = Arc::new(Renews::default());
+    let device = Device::started(db, renews.clone(), dir);
+    device.joins(home.path(), Some(PASSPHRASE)).await.unwrap();
+    assert!(device.moves(plain.path()).await);
+    device.secrets.store(&work, slot, "held").unwrap();
+    let (log, shared, plugins) = (&device.parts.sync.writer, &device.shared, &device.plugins);
+    crate::credential_sync::emit_credential_set(log, shared, plugins, &work, slot, "held");
+
+    renews.now.store(true, Ordering::SeqCst);
+    device.knows(home.path());
+    assert_eq!(device.selects(Some(PASSPHRASE)).await, Ok(true));
     assert!(!renews.now.load(Ordering::SeqCst));
     assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
 }

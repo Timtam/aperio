@@ -521,13 +521,13 @@ impl EventLogApplier {
                 _ => return None,
             };
             let (account, slot) = (account.to_owned(), SecretSlot::syncable_from_wire(slot)?);
-            let secret = self.secrets.retrieve(&account, slot).ok()?;
+            // Of one that is not here its time says nothing.
+            self.secrets.retrieve(&account, slot).ok()?;
             let at = clock.changed;
             Some(HeldSecret {
                 key,
                 account,
                 slot,
-                secret,
                 at,
             })
         });
@@ -541,7 +541,7 @@ impl EventLogApplier {
     pub fn weigh_secrets(
         &self,
         held: &[HeldSecret],
-        written_over: &[(String, SecretSlot)],
+        written_over: &[WrittenOver],
     ) -> SyncResult<Vec<String>> {
         let mut told = Vec::new();
         for held in held {
@@ -550,8 +550,9 @@ impl EventLogApplier {
                 continue;
             }
             let mut over = written_over.iter();
-            if over.any(|(account, slot)| *account == held.account && *slot == held.slot) {
-                let stored = self.secrets.store(&held.account, held.slot, &held.secret);
+            let over = over.find(|it| it.account == held.account && it.slot == held.slot);
+            if let Some(WrittenOver { before, .. }) = over {
+                let stored = self.secrets.store(&held.account, held.slot, before);
                 if let Err(err) = stored {
                     warn!(?err, account_id = %held.account, "could not put a credential back");
                     continue;
@@ -1734,13 +1735,22 @@ impl EventLogApplier {
     }
 }
 
-/// A secret of this device's keychain and when it changed.
+/// A secret that is in this device's keychain, and when it changed.
 pub struct HeldSecret {
     key: RowKey,
     account: String,
     slot: SecretSlot,
-    secret: String,
     at: DateTime<Utc>,
+}
+
+/// A secret the dataset wrote over.
+#[derive(Debug, PartialEq)]
+pub struct WrittenOver {
+    pub account: String,
+    pub slot: SecretSlot,
+    /// What stood there right before. An adapter may have renewed it after it was
+    /// [held](HeldSecret).
+    pub before: String,
 }
 
 /// What a pass knows beyond the envelopes it weighs

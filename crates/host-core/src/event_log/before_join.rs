@@ -8,7 +8,7 @@ use std::fmt::Display;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use sync_core::{SyncError, SyncResult};
-use sync_engine::{SecretError, SecretSlot, SecretStore};
+use sync_engine::{SecretError, SecretSlot, SecretStore, WrittenOver};
 
 use crate::db::{DbError, DbResult, SharedConn};
 use crate::operations::give_up_account;
@@ -123,7 +123,11 @@ pub(crate) fn let_go(db: &SharedConn, secrets: &dyn SecretStore) -> SyncResult<(
         Ok(tx.commit()?)
     };
     let_go().map_err(failed)?;
-    sweep(db, secrets)
+    // The join stands: what is left is done the next time.
+    if let Err(err) = sweep(db, secrets) {
+        tracing::warn!(?err, "copies of secrets stay in the keychain for now");
+    }
+    Ok(())
 }
 
 /// Deletes the copies nobody needs any more. Where the keychain refuses, the next start or join
@@ -285,11 +289,29 @@ fn forgets_copy(secrets: &dyn SecretStore, it: &Changed) -> bool {
 pub(crate) fn written_over(
     db: &SharedConn,
     secrets: &dyn SecretStore,
-) -> SyncResult<Vec<(String, SecretSlot)>> {
+) -> SyncResult<Vec<WrittenOver>> {
     let noted = noted(&db.lock().expect("db mutex poisoned"), SECRETS).map_err(failed)?;
-    let there = |it: &Changed| secrets.retrieve(&kept_for(&it.account), it.slot).is_ok();
-    let noted = noted.into_iter().filter(there);
-    Ok(noted.map(|it| (it.account, it.slot)).collect())
+    let before = |it: Changed| {
+        let before = secrets.retrieve(&kept_for(&it.account), it.slot);
+        let (account, slot) = (it.account, it.slot);
+        let over = before.map(|before| WrittenOver {
+            account,
+            slot,
+            before,
+        });
+        present(over).map_err(failed).transpose()
+    };
+    let noted = noted.into_iter().filter(|it| it.was_there);
+    noted.filter_map(before).collect()
+}
+
+/// A secret that is not there is none; one that cannot be read is an error.
+fn present<T>(found: Result<T, SecretError>) -> Result<Option<T>, SecretError> {
+    match found {
+        Ok(secret) => Ok(Some(secret)),
+        Err(SecretError::NotFound) => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 /// The keychain, for whoever writes to it during a join: what is overwritten or deleted there is
@@ -311,14 +333,13 @@ impl KeptSecrets<'_> {
             let mut noted = noted.iter();
             noted.any(|it| it.account == account && it.slot == slot)
         };
-        let present = |found: Result<String, SecretError>| match found {
-            Ok(secret) => Ok(Some(secret)),
-            Err(SecretError::NotFound) => Ok(None),
-            Err(err) => Err(err),
-        };
         let copy = kept_for(account);
-        if known && present(self.secrets.retrieve(&copy, slot))?.is_some() {
-            return Ok(());
+        if present(self.secrets.retrieve(&copy, slot))?.is_some() {
+            if known {
+                return Ok(());
+            }
+            // Left by an earlier join: it would be taken for the one of this.
+            self.secrets.delete(&copy, slot)?;
         }
         let before = present(self.secrets.retrieve(account, slot))?;
         // The note first: a copy nobody knows of would stay for good.
@@ -541,7 +562,7 @@ mod tests {
         for account in ["changed", "again", "deleted", "gone", "came"] {
             kept.store(account, Password, "theirs").unwrap();
         }
-        assert_eq!(written_over(&shared, &keychain).unwrap().len(), 5);
+        assert_eq!(written_over(&shared, &keychain).unwrap().len(), 4);
         for account in ["changed", "again", "came"] {
             own.store(account, Password, "own").unwrap();
         }
@@ -550,7 +571,12 @@ mod tests {
         assert!(written_over(&shared, &keychain).unwrap().is_empty());
         kept.store("again", Password, "theirs").unwrap();
         let over = written_over(&shared, &keychain).unwrap();
-        assert_eq!(over, [("again".to_owned(), Password)]);
+        let again = WrittenOver {
+            account: "again".into(),
+            slot: Password,
+            before: "own".into(),
+        };
+        assert_eq!(over, [again]);
 
         put_back(&shared, &keychain).unwrap();
         for account in ["changed", "again", "came"] {
@@ -569,6 +595,7 @@ mod tests {
         struct Moody {
             keychain: FakeSecrets,
             refuses: AtomicBool,
+            is_mute: AtomicBool,
         }
         impl Moody {
             fn asked(&self) -> Result<&FakeSecrets, SecretError> {
@@ -583,7 +610,10 @@ mod tests {
                 self.asked()?.store(id, slot, value)
             }
             fn retrieve(&self, id: &str, slot: SecretSlot) -> Result<String, SecretError> {
-                self.keychain.retrieve(id, slot)
+                match self.is_mute.load(SeqCst) {
+                    true => Err(SecretError::Backend("locked".into())),
+                    false => self.keychain.retrieve(id, slot),
+                }
             }
             fn delete(&self, id: &str, slot: SecretSlot) -> Result<(), SecretError> {
                 self.asked()?.delete(id, slot)
@@ -603,6 +633,10 @@ mod tests {
             kept.store("a", Password, "before").unwrap();
             keep(&shared).unwrap();
             kept.store("a", Password, "theirs").unwrap();
+            assert_eq!(written_over(&shared, &moody).unwrap().len(), 1);
+            moody.is_mute.store(true, SeqCst);
+            written_over(&shared, &moody).unwrap_err();
+            moody.is_mute.store(false, SeqCst);
             moody.refuses.store(true, SeqCst);
             match stands {
                 true => let_go(&shared, &moody).unwrap(),
@@ -622,6 +656,27 @@ mod tests {
             let conn = shared.lock().unwrap();
             assert!(!is_there(&conn, COPIES).unwrap());
         }
+    }
+
+    /// The next join makes its own copy, also where the one of the last is still there.
+    #[test]
+    fn a_copy_that_was_left_is_not_taken_for_a_new_one() {
+        use SecretSlot::Password;
+        let db = DbHandle::open_in_memory().unwrap();
+        let shared = db.shared();
+        let keychain = FakeSecrets::default();
+        let kept = KeptSecrets {
+            db: &shared,
+            secrets: &keychain,
+        };
+        keychain.store("a", Password, "now").unwrap();
+        keychain
+            .store(&kept_for("a"), Password, "long ago")
+            .unwrap();
+        keep(&shared).unwrap();
+        kept.store("a", Password, "theirs").unwrap();
+        put_back(&shared, &keychain).unwrap();
+        assert_eq!(keychain.retrieve("a", Password).unwrap(), "now");
     }
 
     /// What waits to be sent to an account the dataset deleted is given up once the join stands,

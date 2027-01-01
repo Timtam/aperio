@@ -42,7 +42,7 @@ mod snapshot;
 mod writer;
 pub use applier::{
     conflict_still_genuine, lift_rule_zone, take_remote_event_field, take_remote_task_field,
-    ApplyReport, EventLogApplier, HeldSecret, PassContext,
+    ApplyReport, EventLogApplier, HeldSecret, PassContext, WrittenOver,
 };
 pub use compactor::{
     CompactionReport, Compactor, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, DEFAULT_MAX_LOGS,
