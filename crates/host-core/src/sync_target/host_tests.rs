@@ -1065,12 +1065,10 @@ async fn a_dataset_that_did_not_begin_is_taken_back() {
 async fn an_account_opens_with_the_password_it_had() {
     let device = Device::new();
     let run = |sql: &str| device.shared.lock().unwrap().execute_batch(sql).unwrap();
-    run(
-        r#"INSERT INTO accounts
+    run(r#"INSERT INTO accounts
                (id, adapter_kind, display_name, config_json, created_at, updated_at)
            VALUES ('work', 'server', 'Work',
-                   '{"server_url": "https://server.invalid/", "username": "u"}', '', '')"#,
-    );
+                   '{"server_url": "https://server.invalid/", "username": "u"}', '', '')"#);
     let password = SecretSlot::Password;
     device.secrets.store("work", password, "old").unwrap();
     let device = device.reopened();
