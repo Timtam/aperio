@@ -299,7 +299,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,

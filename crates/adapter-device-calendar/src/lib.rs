@@ -805,7 +805,8 @@ impl RuleEnd {
     fn of(rule: &TaskRecurrence) -> Self {
         match rule.end {
             Some(RecurrenceEnd::After { occurrences }) => Self {
-                count: Some(occurrences),
+                // EventKit ends the app over a nought.
+                count: Some(occurrences.max(1)),
                 until: None,
             },
             Some(RecurrenceEnd::OnDate { date }) => Self {
