@@ -1,7 +1,7 @@
 //! Whether the guests of an appointment are free.
 
 use cal_core::message::{key, Message};
-use cal_core::{CalendarFeature, DateRange, Error, FreeBusy};
+use cal_core::{CalendarFeature, DateRange, Error};
 use serde::Serialize;
 
 use crate::meetings::attendee_addresses;
@@ -19,12 +19,21 @@ pub struct Availability {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct GuestAvailability {
     pub email: String,
-    /// Not for somebody whose calendar the provider cannot see, either: it does not say
-    /// whether it can.
-    pub busy: bool,
+    pub state: GuestState,
 }
 
-/// Whether `attendees` are free at `range`, as the account behind `adapter` knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum GuestState {
+    Free,
+    Busy,
+    /// Their provider does not say.
+    Unknown,
+}
+
+/// Whether `attendees` are free at `range`, as the account behind `adapter` knows it. Of
+/// whom it knows nothing, that is said: an unknown guest is neither free nor busy.
 ///
 /// Whatever keeps it from being known is an error: an empty answer would be read as
 /// "everybody is free" (decisions 270 and 273).
@@ -55,26 +64,43 @@ pub async fn availability(
         ));
     };
     let answer = adapter.get_free_busy(&addresses, range).await?;
-    let is_busy = |guest: &FreeBusy| {
-        let mut slots = guest.slots.iter();
-        slots.any(|slot| slot.start < range.end && slot.end > range.start)
+    let state = |email: &str| {
+        let guest = answer
+            .iter()
+            .find(|it| it.email.eq_ignore_ascii_case(email));
+        let Some(slots) = guest.and_then(|guest| guest.slots.as_ref()) else {
+            return GuestState::Unknown;
+        };
+        let mut slots = slots.iter();
+        match slots.any(|slot| slot.start < range.end && slot.end > range.start) {
+            true => GuestState::Busy,
+            false => GuestState::Free,
+        }
     };
-    let guests = answer.into_iter().map(|guest| GuestAvailability {
-        busy: is_busy(&guest),
-        email: guest.email,
+    let guests = addresses.iter().map(|email| GuestAvailability {
+        email: (*email).to_owned(),
+        state: state(email),
     });
     let guests: Vec<_> = guests.collect();
-    let said = match guests.iter().filter(|guest| guest.busy).count() {
-        0 if not_asked.is_some() => key("dialogs.event.availability.askedFree"),
-        0 => key("dialogs.event.availability.allFree"),
-        busy => key("dialogs.event.availability.someBusy").with("count", busy as u32),
+    let in_state = |state| {
+        let guests = guests.iter().filter(move |guest| guest.state == state);
+        guests.map(|guest| guest.email.as_str()).collect::<Vec<_>>()
     };
-    let said = Message::from(said);
+    let unknown = in_state(GuestState::Unknown);
+    let summary = match in_state(GuestState::Busy).len() {
+        0 if unknown.is_empty() && not_asked.is_none() => {
+            Some(key("dialogs.event.availability.allFree"))
+        }
+        0 if unknown.len() == guests.len() => None,
+        0 => Some(key("dialogs.event.availability.knownFree")),
+        busy => Some(key("dialogs.event.availability.someBusy").with("count", busy as u32)),
+    };
+    let unknown = (!unknown.is_empty())
+        .then(|| key("dialogs.event.availability.unknownOf").with("names", unknown.join(", ")));
+    let said = [summary, unknown, not_asked].into_iter().flatten();
+    let said = said.map(Message::from).reduce(|said, next| said.then(next));
     Ok(Availability {
-        said: match not_asked {
-            Some(not_asked) => said.then(not_asked),
-            None => said,
-        },
+        said: said.unwrap_or_default(),
         guests,
     })
 }
@@ -84,14 +110,17 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use cal_core::message::spoken::say;
-    use cal_core::{Calendar, Event, FreeBusySlot, NewEvent};
+    use cal_core::{Calendar, Event, FreeBusy, FreeBusySlot, NewEvent};
     use chrono::{TimeZone, Utc};
 
     /// A calendar adapter whose free/busy answers `answer`.
-    struct Answers(fn(&[&str]) -> cal_core::Result<Vec<FreeBusy>>);
+    struct Answers<F>(F);
 
     #[async_trait]
-    impl CalendarFeature for Answers {
+    impl<F> CalendarFeature for Answers<F>
+    where
+        F: Fn(&[&str]) -> cal_core::Result<Vec<FreeBusy>> + Send + Sync,
+    {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
             unreachable!()
         }
@@ -139,10 +168,10 @@ mod tests {
     fn ada_at(emails: &[&str], slots: &[FreeBusySlot]) -> cal_core::Result<Vec<FreeBusy>> {
         let of = |email: &&str| FreeBusy {
             email: (*email).into(),
-            slots: match email.starts_with("ada") {
+            slots: Some(match email.starts_with("ada") {
                 true => slots.to_vec(),
                 false => Vec::new(),
-            },
+            }),
         };
         Ok(emails.iter().map(of).collect())
     }
@@ -151,18 +180,17 @@ mod tests {
     async fn a_guest_is_busy_who_has_something_at_that_time() {
         let around = |emails: &[&str]| ada_at(emails, &[slot(8, 0, 60), slot(10, 0, 30)]);
         let free = ask(around).await.unwrap();
-        assert!(free.guests.iter().all(|guest| !guest.busy));
+        assert!(free
+            .guests
+            .iter()
+            .all(|guest| guest.state == GuestState::Free));
         let within = |emails: &[&str]| ada_at(emails, &[slot(8, 0, 60), slot(9, 30, 15)]);
         let busy = ask(within).await.unwrap();
-        let guests = busy.guests.iter().map(|it| (it.email.as_str(), it.busy));
-        assert_eq!(
-            guests.collect::<Vec<_>>(),
-            [("ada@example.com", true), ("ben@example.com", false)]
-        );
+        assert_eq!(states(&busy), [GuestState::Busy, GuestState::Free]);
         assert_eq!(
             [&free, &busy].map(|it| say("de", &it.said)),
             [
-                "Alle geprüften Teilnehmer sind zu dieser Zeit frei. \
+                "Alle Teilnehmer, deren Zeiten bekannt sind, sind zu dieser Zeit frei. \
                  Ohne E-Mail-Adresse und deshalb nicht geprüft: Room 3.",
                 "1 Teilnehmer ist zu dieser Zeit beschäftigt. \
                  Ohne E-Mail-Adresse und deshalb nicht geprüft: Room 3.",
@@ -170,11 +198,73 @@ mod tests {
         );
         let hour = slot(9, 0, 60);
         let range = DateRange::new(hour.start, hour.end);
-        let calendar = Answers(|emails| ada_at(emails, &[]));
+        let calendar = Answers(|emails: &[&str]| ada_at(emails, &[]));
         let ada = ["ada@example.com".to_owned()];
         let free = availability(Some(&calendar), &ada, range).await.unwrap();
         let all = "Alle Teilnehmer sind zu dieser Zeit frei.";
         assert_eq!(say("de", &free.said), all);
+    }
+
+    fn states(answer: &Availability) -> Vec<GuestState> {
+        answer.guests.iter().map(|guest| guest.state).collect()
+    }
+
+    /// Nobody is said to be free of whom nothing is known, however the adapter says so.
+    #[tokio::test]
+    async fn a_guest_nothing_is_known_of_is_neither_free_nor_busy() {
+        use GuestState::{Busy, Free, Unknown};
+
+        // Left out of the answer, or in it with the times or without.
+        let given = |slots: [Option<Option<Vec<FreeBusySlot>>>; 2]| {
+            let emails = ["Ada@Example.com", "ben@example.com"];
+            let answer = emails.into_iter().zip(slots).filter_map(|(email, slots)| {
+                let email = email.to_owned();
+                slots.map(|slots| FreeBusy { email, slots })
+            });
+            answer.collect::<Vec<_>>()
+        };
+        let hour = slot(9, 0, 60);
+        let (free, busy) = (Some(Some(Vec::new())), Some(Some(vec![hour])));
+        let known = "Alle Teilnehmer, deren Zeiten bekannt sind, sind zu dieser Zeit frei.";
+        let ben = "Ob frei oder beschäftigt, ist unbekannt: ben@example.com.";
+        for (answer, expected, said) in [
+            (
+                given([free, Some(None)]),
+                [Free, Unknown],
+                format!("{known} {ben}"),
+            ),
+            (
+                given([busy, None]),
+                [Busy, Unknown],
+                format!("1 Teilnehmer ist zu dieser Zeit beschäftigt. {ben}"),
+            ),
+            (
+                given([None, None]),
+                [Unknown, Unknown],
+                "Ob frei oder beschäftigt, ist unbekannt: ada@example.com, ben@example.com."
+                    .to_owned(),
+            ),
+        ] {
+            let guests = ["ada@example.com", "ben@example.com"].map(String::from);
+            let range = DateRange::new(hour.start, hour.end);
+            let adapter = Answers(move |_: &[&str]| Ok(answer.clone()));
+            let answer = availability(Some(&adapter), &guests, range).await.unwrap();
+            assert_eq!(states(&answer), expected);
+            assert_eq!(say("de", &answer.said), said);
+        }
+    }
+
+    /// As an adapter built before that could be said, or a provider without the field.
+    #[test]
+    fn busy_times_that_are_not_given_are_unknown() {
+        for (given, slots) in [
+            (r#"{"email":"a@example.com"}"#, None),
+            (r#"{"email":"a@example.com","slots":null}"#, None),
+            (r#"{"email":"a@example.com","slots":[]}"#, Some(Vec::new())),
+        ] {
+            let read: FreeBusy = serde_json::from_str(given).unwrap();
+            assert_eq!(read.slots, slots, "{given}");
+        }
     }
 
     /// Never read as nobody being busy.
@@ -193,7 +283,7 @@ mod tests {
         let ada = ["ada@example.com".to_owned()];
         assert!(availability(None, &ada, range).await.is_err());
         // Without an address, nobody was asked about, and nobody is said to be free.
-        let calendar = Answers(|_| unreachable!());
+        let calendar = Answers(|_: &[&str]| unreachable!());
         let room = ["Room 3".to_owned()];
         let answer = availability(Some(&calendar), &room, range).await.unwrap();
         assert!(answer.guests.is_empty());

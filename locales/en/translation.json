@@ -2079,8 +2079,10 @@
         "someBusy_other": "{{count}} attendees are busy at this time.",
         "busy": "Busy",
         "free": "Free",
+        "unknown": "Unknown",
         "failed": "Availability could not be checked: {{reason}}.",
-        "askedFree": "Every attendee who was checked is free at this time.",
+        "knownFree": "Every attendee whose times are known is free at this time.",
+        "unknownOf": "Not known whether free or busy: {{names}}.",
         "notAsked": "Without an e-mail address, so not checked: {{names}}."
       },
       "rsvp": {

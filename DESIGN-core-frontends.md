@@ -113,7 +113,7 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - Ein Adressbuch, für das der Anbieter keinen Namen hat (ein Firmenverzeichnis, vorgeschlagene Personen), benennt der Adapter: `ContactList::name_key` zeigt in die Texte seines Manifests. `list_contact_lists` und `list_calendars` (für die Geburtstage daraus) antworten in der Sprache, die gefragt wird. Keine Oberfläche kennt die Id eines solchen Buchs.
 - `contact_books` und `found_contacts(query)` antworten mit den Adressbüchern samt Überschrift und ihren Kontakten nach Namen: erst die auf diesem Gerät, dann die beschreibbaren, zuletzt die Verzeichnisse. Welche Bücher dieses Gerät ausblendet, weiß der Host selbst (3.16). Was eine Zeile neben dem Namen zeigt, bleibt bei der Oberfläche.
 - `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
-- `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
+- `check_availability` sagt je Gast, ob er frei, beschäftigt oder unbekannt ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
 - Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.
 
 ### 3.12 Gruppen von Terminen

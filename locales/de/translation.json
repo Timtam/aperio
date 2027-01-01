@@ -2079,8 +2079,10 @@
         "someBusy_other": "{{count}} Teilnehmer sind zu dieser Zeit beschäftigt.",
         "busy": "Beschäftigt",
         "free": "Frei",
+        "unknown": "Unbekannt",
         "failed": "Die Verfügbarkeit ließ sich nicht prüfen: {{reason}}.",
-        "askedFree": "Alle geprüften Teilnehmer sind zu dieser Zeit frei.",
+        "knownFree": "Alle Teilnehmer, deren Zeiten bekannt sind, sind zu dieser Zeit frei.",
+        "unknownOf": "Ob frei oder beschäftigt, ist unbekannt: {{names}}.",
         "notAsked": "Ohne E-Mail-Adresse und deshalb nicht geprüft: {{names}}."
       },
       "rsvp": {

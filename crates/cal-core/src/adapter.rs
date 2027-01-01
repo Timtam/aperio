@@ -104,6 +104,11 @@ pub trait CalendarFeature: Send + Sync {
     /// this call on the source, so a changed occurrence moved on its own leaves
     /// its series in place.
     async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()>;
+
+    /// When the people behind `emails` are busy in `range`. One the provider says
+    /// nothing about, or reports an error for, has no [`FreeBusy::slots`]; whom the
+    /// answer leaves out counts the same. Never an empty list of times: that says they
+    /// are free. An error is for a question that failed as a whole.
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>>;
 
     /// Append `occurrence` to the recurring event's EXDATE list so

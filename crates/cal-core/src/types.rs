@@ -859,10 +859,13 @@ pub struct EventRecurrence {
     pub exceptions: Vec<DateTime<Utc>>,
 }
 
+/// When somebody is busy, as their provider says it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreeBusy {
     pub email: String,
-    pub slots: Vec<FreeBusySlot>,
+    /// The times they are busy, none of them where they are free. `None` where the provider
+    /// does not say: it does not know the address, or may not tell.
+    pub slots: Option<Vec<FreeBusySlot>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
