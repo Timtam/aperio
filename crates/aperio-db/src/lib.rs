@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 76;
+pub const CURRENT_SCHEMA_VERSION: u32 = 77;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -336,6 +336,10 @@ const MIGRATIONS: &[Migration] = &[
         target: 76,
         sql: include_str!("sql/0076_task_moved_from.sql"),
     },
+    Migration {
+        target: 77,
+        sql: include_str!("sql/0077_group_members_rewarm.sql"),
+    },
 ];
 
 /// Bring `conn` up to [`CURRENT_SCHEMA_VERSION`] by applying every
@@ -473,6 +477,37 @@ mod tests {
             count("SELECT COUNT(*) FROM cache_sync_state WHERE scope = 'contacts'"),
             1
         );
+    }
+
+    /// Migration 0077 has the groups read again, and leaves the people in sight until then.
+    #[test]
+    fn migration_0077_re_fetches_the_groups() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 77) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+                 VALUES ('acc', 'caldav', 'iCloud', '2027-01-01', '2027-01-01');
+               INSERT INTO cache_contacts (account_id, list_id, id, payload, cached_at)
+                 VALUES ('acc', 'book', 'ada', '{"members":null}', '2027-01-01'),
+                        ('acc', 'book', 'bo', '{}', '2027-01-01'),
+                        ('acc', 'book', 'team', '{"members":[]}', '2027-01-01'),
+                        ('acc', 'book', 'broken', 'x', '2027-01-01');
+               INSERT INTO cache_sync_state (account_id, scope, container_id, sync_token)
+                 VALUES ('acc', 'events', 'cal', 'token-1'), ('acc', 'contacts', 'book', 'token-2');"#,
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0077_group_members_rewarm.sql"))
+            .unwrap();
+        let text = |sql: &str| -> String { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        let left = "SELECT group_concat(id) FROM (SELECT id FROM cache_contacts ORDER BY id)";
+        assert_eq!(text(left), "ada,bo");
+        let synced = "SELECT group_concat(scope) FROM cache_sync_state";
+        assert_eq!(text(synced), "events");
     }
 
     /// Migration 0053 moves the zone from the rule onto the event: the local

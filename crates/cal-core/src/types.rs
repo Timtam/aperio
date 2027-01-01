@@ -1842,25 +1842,20 @@ pub struct ContactAddress {
     pub country: Option<String>,
 }
 
-/// One member of a distribution list. Mirrors the
-/// `<t:Mailbox>` shape EWS uses and the `MEMBER` shape vCard 4.0
-/// uses — both encode "(optional display name, email address)" as
-/// the canonical identity. We do not link to a concrete `Contact.id`
-/// here because the underlying contact can live on a different
-/// server, in a different book, or not yet exist as a row at all
-/// (typing an email into the picker should still produce a valid
-/// member).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One member of a group: whom its provider names, or an address somebody typed. Whoever it is
+/// may stand in another book, at another server, or nowhere as a contact.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct GroupMember {
-    /// Display name as the user / provider typed it. Optional —
-    /// raw email addresses without a name are common in dumb
-    /// CSV imports.
+    /// The name shown, where one is known.
     pub name: Option<String>,
-    /// Required: the picker needs an addressable identifier and
-    /// vCard's `MEMBER:mailto:` only accepts a URI scheme that
-    /// resolves to something. We pin email here.
+    /// The mail address. Empty where the provider knows the member without one.
     pub email: String,
+    /// What the provider calls the member, where that is more than an address. Only the provider
+    /// can read it, and only in the group it came with. Whoever was typed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub reference: Option<String>,
 }
 
 /// The year of a birthday or an anniversary of which nobody said one. Apple and Outlook
@@ -1879,6 +1874,17 @@ impl GroupMember {
         name.filter(|name| !name.is_empty())
             .unwrap_or(&self.email)
             .to_owned()
+    }
+
+    /// Whether both are the same member: to the provider, or else by the address, or by the name
+    /// where neither has one.
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        if let (Some(one), Some(other)) = (&self.reference, &other.reference) {
+            return one == other;
+        }
+        let address = |member: &Self| member.email.trim().to_lowercase();
+        let (mine, others) = (address(self), address(other));
+        mine == others && (!mine.is_empty() || self.called() == other.called())
     }
 }
 
@@ -1964,6 +1970,15 @@ impl Contact {
     }
 }
 
+/// `members` without what the provider of their group calls them, which no other one knows.
+fn names_alone(members: &[GroupMember]) -> Vec<GroupMember> {
+    let alone = |member: &GroupMember| GroupMember {
+        reference: None,
+        ..member.clone()
+    };
+    members.iter().map(alone).collect()
+}
+
 impl NewContact {
     /// All that `contact` says, as a contact to create with the picture `photo`. A group
     /// has none.
@@ -1984,7 +1999,7 @@ impl NewContact {
             department: contact.department.clone(),
             notes: contact.notes.clone(),
             addresses: contact.addresses.clone(),
-            members: contact.members.clone(),
+            members: contact.members.as_deref().map(names_alone),
             photo: photo.filter(|_| contact.members.is_none()),
             key: None,
         }

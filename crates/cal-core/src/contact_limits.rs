@@ -96,7 +96,7 @@ pub struct ContactLimits {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pictures_untold: bool,
     /// Reading the book leaves out some of what a person in it says: only the contact read by
-    /// itself has it all. Of a group's members some may be left out in any book.
+    /// itself has it all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub listed_in_part: bool,
 }
@@ -191,6 +191,7 @@ fn said(contact: &Contact, part: ContactPart) -> Vec<Said> {
         ContactPart::Addresses => contact.addresses.iter().filter_map(address).collect(),
         ContactPart::Members => {
             let named = contact.members.iter().flatten().map(GroupMember::called);
+            let named = named.filter(|name| !name.is_empty());
             named.map(|value| Said { label: None, value }).collect()
         }
         ContactPart::Photo => Vec::new(),
