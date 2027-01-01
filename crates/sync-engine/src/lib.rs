@@ -77,6 +77,24 @@ pub const PREF_DEVICE_NAME: &str = "sync.deviceName";
 
 // ─────────────────────────── round report / status ─────────────────────────
 
+/// What a round could not carry over though it went on: the first cause, by its stable
+/// code ([`sync_core::SyncError::code`]) and in the words of whoever refused.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Shortfall {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl From<sync_core::SyncError> for Shortfall {
+    fn from(err: sync_core::SyncError) -> Self {
+        Self {
+            code: err.code(),
+            message: err.to_string(),
+        }
+    }
+}
+
 /// Result of one `sync_now()` invocation. Surfaced to the UI so the user can
 /// see "12 events applied" or "no new changes".
 #[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
@@ -95,12 +113,11 @@ pub struct SyncRoundReport {
     pub skipped_older: usize,
     /// Per-envelope apply failures (non-fatal; the round still succeeds).
     pub apply_failures: usize,
-    /// Push failures logged but tolerated (one bad file shouldn't sink a round).
-    pub push_failures: usize,
-    /// Fetch-phase failures logged but tolerated (the round still surfaces
-    /// what its push phase managed). Counted apart from `push_failures` so
-    /// a pull outage can't masquerade as a push problem in diagnostics.
-    pub fetch_failures: usize,
+    /// Why not every change of this device went up: one bad file does not sink a round.
+    /// What is missing waits here and is tried again with the next one.
+    pub not_sent: Option<Shortfall>,
+    /// Why what is new elsewhere was not read, though the round could send.
+    pub not_fetched: Option<Shortfall>,
     /// Field-level conflicts recorded this round (DESIGN.md §19.3).
     pub conflicts: usize,
     /// `user_prefs` keys this round wrote, de-duplicated. The host tells of a

@@ -326,17 +326,22 @@ impl From<SyncLogEntry> for SyncLogLine {
     fn from(entry: SyncLogEntry) -> Self {
         let count = |of: Option<u32>| of.unwrap_or(0).to_string();
         let is_compaction = entry.trigger == SyncTrigger::Compaction.as_str();
-        let summary = match (entry.success, is_compaction) {
-            (false, _) => {
-                let error = entry.error.unwrap_or_else(|| "?".to_owned());
-                said("protocolSummaryFailure").with("error", error)
-            }
-            // A compaction counts the logs it removed as applied.
-            (true, true) => said("protocolSummaryCompaction").with("deleted", count(entry.applied)),
-            (true, false) => said("protocolSummarySuccess")
+        let error = || entry.error.clone().unwrap_or_else(|| "?".to_owned());
+        let counted = |sentence: Sentence| {
+            sentence
                 .with("pushed", count(entry.pushed_logs))
                 .with("fetched", count(entry.fetched_logs))
-                .with("applied", count(entry.applied)),
+                .with("applied", count(entry.applied))
+        };
+        let summary = match (entry.success, is_compaction) {
+            // A round that failed altogether counted nothing.
+            (false, false) if entry.pushed_logs.is_some() => {
+                counted(said("protocolSummaryPartly")).with("error", error())
+            }
+            (false, _) => said("protocolSummaryFailure").with("error", error()),
+            // A compaction counts the logs it removed as applied.
+            (true, true) => said("protocolSummaryCompaction").with("deleted", count(entry.applied)),
+            (true, false) => counted(said("protocolSummarySuccess")),
         };
         let took = entry.duration_ms;
         Self {

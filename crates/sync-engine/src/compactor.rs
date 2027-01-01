@@ -995,7 +995,7 @@ async fn sweep_redundant_pending(
                 },
                 e2e_enabled,
             );
-            let uploaded = outgoing.is_some_and(|log| {
+            let uploaded = outgoing.is_ok_and(|log| {
                 remote_lengths
                     .get(name)
                     .is_some_and(|remote| *remote >= log.bytes.len())

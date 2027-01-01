@@ -16,8 +16,8 @@
 //! silent drift this file exists to catch. Two sharper probes share the
 //! harness: a cursor spy pinning that translation to a literal +28
 //! (sync-core's own tests can't — asserting the module constant against
-//! itself proves nothing), and a failing-fetch round pinning the
-//! report's failure taxonomy.
+//! itself proves nothing), and rounds over an adapter that refuses a part,
+//! pinning what the report says is missing.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -403,14 +403,26 @@ async fn encrypting_adapter_translates_known_lengths_by_exactly_the_wire_overhea
     );
 }
 
-/// Adapter whose fetch phase is permanently down while pushes keep
-/// working — the probe for the round report's failure taxonomy.
-struct FailingFetchAdapter {
+/// Adapter that refuses a part of a round while the rest keeps working.
+struct RefusingAdapter {
     inner: LocalFsSyncAdapter,
+    fetches: bool,
+    /// The name of a log it does not take, until that is taken back.
+    refused: Mutex<Option<String>>,
+}
+
+impl RefusingAdapter {
+    fn new(remote: &Path) -> Self {
+        Self {
+            inner: LocalFsSyncAdapter::new(remote),
+            fetches: true,
+            refused: Mutex::new(None),
+        }
+    }
 }
 
 #[async_trait::async_trait]
-impl SyncAdapter for FailingFetchAdapter {
+impl SyncAdapter for RefusingAdapter {
     async fn test_connection(&self) -> SyncResult<()> {
         self.inner.test_connection().await
     }
@@ -420,10 +432,16 @@ impl SyncAdapter for FailingFetchAdapter {
     async fn push_meta(&self, meta: &MetaJson) -> SyncResult<()> {
         self.inner.push_meta(meta).await
     }
-    async fn fetch_new_logs(&self, _since: &DeviceCursor) -> SyncResult<Vec<LogFile>> {
-        Err(SyncError::network("simulated fetch outage"))
+    async fn fetch_new_logs(&self, since: &DeviceCursor) -> SyncResult<Vec<LogFile>> {
+        if !self.fetches {
+            return Err(SyncError::network("simulated fetch outage"));
+        }
+        self.inner.fetch_new_logs(since).await
     }
     async fn push_log(&self, log: &LogFile) -> SyncResult<()> {
+        if *self.refused.lock().unwrap() == Some(log.name.to_filename()) {
+            return Err(SyncError::io("the disk is full"));
+        }
         self.inner.push_log(log).await
     }
     async fn fetch_snapshot(&self) -> SyncResult<Option<Snapshot>> {
@@ -443,29 +461,92 @@ impl SyncAdapter for FailingFetchAdapter {
     }
 }
 
+/// The round itself still succeeds and keeps what its push phase did, but it is no round
+/// in which everything was carried over.
 #[tokio::test]
-async fn a_failed_fetch_phase_lands_in_fetch_failures_not_push_failures() {
-    // The fetch Err arm used to bump `push_failures`, so a pull outage
-    // was indistinguishable from a push problem in the surfaced report.
-    // The round itself must still succeed (phase failures are tolerated)
-    // and keep the push phase's result.
+async fn a_round_that_cannot_read_says_why() {
+    let tmp = TempDir::new().expect("tempdir");
+    let adapter = RefusingAdapter {
+        fetches: false,
+        ..RefusingAdapter::new(&tmp.path().join("remote"))
+    };
+    let a = build_stack(tmp.path(), "dev-a", Arc::new(adapter));
+    write_session(&a, &[envelope(&a.device_id, 0)]);
+    begin_dataset(&a).await;
+
+    let round = a.orchestrator.sync_now().await.expect("round");
+
+    assert_eq!(round.pushed_logs, 1, "push phase unaffected by the outage");
+    assert_eq!(round.not_sent, None);
+    let why = round.not_fetched.expect("why nothing was read");
+    assert_eq!(why.code, "network");
+    assert!(why.message.contains("simulated fetch outage"), "{why:?}");
+    assert_eq!(a.orchestrator.status().last_synced_at, None);
+}
+
+/// One file of two is refused: the other goes up, what is new elsewhere still comes, and the
+/// round says what is missing. Once the place takes it, it goes up.
+#[tokio::test]
+async fn a_round_that_cannot_send_everything_says_why() {
     let tmp = TempDir::new().expect("tempdir");
     let remote = tmp.path().join("remote");
+    let b = build_stack(tmp.path(), "dev-b", Arc::new(RefusingAdapter::new(&remote)));
+    write_session(&b, &[envelope(&b.device_id, 7)]);
+    begin_dataset(&b).await;
+    b.orchestrator.sync_now().await.expect("round of the other");
+
+    let adapter = Arc::new(RefusingAdapter::new(&remote));
     let a = build_stack(
         tmp.path(),
         "dev-a",
-        Arc::new(FailingFetchAdapter {
-            inner: LocalFsSyncAdapter::new(&remote),
-        }),
+        Arc::clone(&adapter) as Arc<dyn SyncAdapter>,
     );
     write_session(&a, &[envelope(&a.device_id, 0)]);
+    let later = session_ts() + chrono::Duration::seconds(60);
+    let second =
+        LogFile::from_envelopes(a.device_id.clone(), later, &[envelope(&a.device_id, 1)]).unwrap();
+    let name = second.name.to_filename();
+    std::fs::write(a.pending_dir.join(&name), &second.bytes).unwrap();
+    *adapter.refused.lock().unwrap() = Some(name);
+
+    let round = a.orchestrator.sync_now().await.expect("round");
+    assert_eq!((round.pushed_logs, round.fetched_logs), (1, 1));
+    assert_eq!(round.not_fetched, None);
+    let why = round.not_sent.expect("why not everything went up");
+    assert!(why.message.contains("the disk is full"), "{why:?}");
+    assert_eq!(a.orchestrator.status().last_synced_at, None);
+    assert!(a.orchestrator.has_unsent().await);
+
+    let pushed = a.orchestrator.push_now().await.expect("push");
+    assert_eq!(pushed.pushed_logs, 0);
+    assert!(pushed.not_sent.is_some());
+
+    *adapter.refused.lock().unwrap() = None;
+    let round = a.orchestrator.sync_now().await.expect("round");
+    assert_eq!((round.pushed_logs, round.not_sent), (1, None));
+    assert!(a.orchestrator.status().last_synced_at.is_some());
+    assert!(!a.orchestrator.has_unsent().await);
+}
+
+/// A change only a newer version reads stays here, and that is said by the name of its file.
+/// A first line that is still being written is none.
+#[tokio::test]
+async fn a_file_that_does_not_read_is_named() {
+    let tmp = TempDir::new().expect("tempdir");
+    let adapter = RefusingAdapter::new(&tmp.path().join("remote"));
+    let a = build_stack(tmp.path(), "dev-a", Arc::new(adapter));
     begin_dataset(&a).await;
-    let round = a
-        .orchestrator
-        .sync_now()
-        .await
-        .expect("a fetch outage must not sink the round");
-    assert_eq!(round.pushed_logs, 1, "push phase unaffected by the outage");
-    assert_eq!(round.fetch_failures, 1, "outage counted in its own bucket");
-    assert_eq!(round.push_failures, 0, "not misfiled as a push failure");
+    let path = a
+        .pending_dir
+        .join(LogFileName::new(session_ts(), a.device_id.clone()).to_filename());
+
+    std::fs::write(&path, "{\"id\":").unwrap();
+    let round = a.orchestrator.sync_now().await.expect("round");
+    assert_eq!((round.pushed_logs, round.not_sent), (0, None));
+
+    std::fs::write(&path, "{\"of\":\"a newer version\"}\n").unwrap();
+    let round = a.orchestrator.sync_now().await.expect("round");
+    let why = round.not_sent.expect("why it stays");
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert!(why.message.contains(name), "{why:?}");
 }

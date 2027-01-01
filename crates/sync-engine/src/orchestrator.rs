@@ -41,8 +41,8 @@ use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
 use crate::{
-    ApplyReport, CompactionReport, Compactor, EventLogApplier, SyncRoundReport, SyncStatus,
-    SyncStore,
+    ApplyReport, CompactionReport, Compactor, EventLogApplier, Shortfall, SyncRoundReport,
+    SyncStatus, SyncStore,
 };
 
 /// `user_prefs` key holding the RFC 3339 timestamp of the
@@ -231,31 +231,41 @@ pub const CATCH_UP_RETRY: chrono::Duration = chrono::Duration::hours(1);
 /// there in the clear. A line a crash or a full disk left half written goes
 /// up as the whole lines around it ([`crate::written_lines`]): as it was, the
 /// file never went up while E2E is off and no peer read it while it is on
-/// (review round 14). `None` for a file with a line this build cannot read
-/// while E2E is off: what it holds cannot be vouched for; and for one with no
-/// whole line. The one rule for
-/// every way a pending file goes out, and for the compactor weighing whether
-/// it has.
-pub(crate) fn outgoing_log(log: LogFile, e2e_enabled: bool) -> Option<LogFile> {
+/// (review round 14). The one rule for every way a pending file goes out, and
+/// for the compactor weighing whether it has.
+pub(crate) fn outgoing_log(log: LogFile, e2e_enabled: bool) -> Result<LogFile, StaysHere> {
     let Some((envelopes, damaged)) = crate::written_lines(&log) else {
-        return e2e_enabled.then_some(log);
+        return match e2e_enabled {
+            true => Ok(log),
+            false => Err(StaysHere::Unreadable),
+        };
     };
-    // Nothing whole yet — a line being written: nothing goes up.
     if damaged && envelopes.is_empty() {
-        return None;
+        return Err(StaysHere::NothingWhole);
     }
     let is_credential = |envelope: &sync_core::EventEnvelope| {
         matches!(envelope.event, sync_core::SyncEvent::CredentialSet(_))
     };
     let credentials_stay = !e2e_enabled && envelopes.iter().any(is_credential);
     if !damaged && !credentials_stay {
-        return Some(log);
+        return Ok(log);
     }
     let kept: Vec<_> = envelopes
         .into_iter()
         .filter(|e| e2e_enabled || !is_credential(e))
         .collect();
-    LogFile::from_envelopes(log.name.device_id.clone(), log.name.timestamp, &kept).ok()
+    LogFile::from_envelopes(log.name.device_id.clone(), log.name.timestamp, &kept)
+        .map_err(|_| StaysHere::Unreadable)
+}
+
+/// Why a pending file does not go up ([`outgoing_log`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StaysHere {
+    /// No whole line yet: one is being written.
+    NothingWhole,
+    /// A line this build cannot read while E2E is off: what it holds cannot be
+    /// vouched for.
+    Unreadable,
 }
 
 /// RFC 3339 instant from which this device's applied record is EXACT
@@ -353,9 +363,10 @@ pub trait SyncRoundHooks: Send + Sync {
         round_meta: Option<&sync_core::MetaJson>,
     ) -> SyncResult<()>;
     /// Sync out-of-band sound assets (push local-only files, fetch
-    /// referenced-but-missing ones). Best-effort; default no-op.
-    async fn sync_sound_assets(&self, _adapter: &dyn SyncAdapter) -> SyncResult<()> {
-        Ok(())
+    /// referenced-but-missing ones), and why not all of this device's went up.
+    /// Best-effort; default no-op.
+    async fn sync_sound_assets(&self, _adapter: &dyn SyncAdapter) -> SyncResult<Option<Shortfall>> {
+        Ok(None)
     }
     /// §19.10 — recover a device that fell behind the GC horizon: re-pull the
     /// current `snapshot.json`, apply it, replay this device's own pending logs
@@ -498,6 +509,15 @@ struct PendingFile {
     log: LogFile,
 }
 
+/// A file in `pending/` that does not read, and why.
+type Unread = (sync_core::LogFileName, sync_core::SyncError);
+
+/// What a push did: how many files went up, and why not all of them.
+struct Pushed {
+    files: usize,
+    short: Option<Shortfall>,
+}
+
 /// Whether the §19.10 held-horizon backstop must force a snapshot resume:
 /// this device's `held` horizon — `max(foreign cursor, own newest log)` — is
 /// below the dataset's GC high-water mark, i.e. the compactor has DELETED
@@ -587,14 +607,7 @@ impl SyncOrchestrator {
     pub fn status(&self) -> SyncStatus {
         let configured = self.adapter.lock().expect("adapter mutex poison").is_some();
         let in_flight = *self.in_flight.lock().expect("in-flight mutex poison");
-        let last_synced_at = self
-            .store
-            .get_pref(SYNC_LAST_ROUND_PREF_KEY)
-            .ok()
-            .flatten()
-            // Fall back to the fetch cursor on pre-upgrade
-            // datasets that don't have the new pref written yet.
-            .or_else(|| self.read_cursor().ok().flatten());
+        let last_synced_at = self.store.get_pref(SYNC_LAST_ROUND_PREF_KEY).ok().flatten();
         let e2e_enabled = self
             .store
             .get_pref(crate::whitelist::PREF_E2E_ENABLED)
@@ -898,16 +911,11 @@ impl SyncOrchestrator {
         }
 
         // 1. Push pending logs.
-        match self
+        let pushed = self
             .push_pending(adapter.as_ref(), round_meta, hold.below)
-            .await
-        {
-            Ok(count) => report.pushed_logs = count,
-            Err(err) => {
-                warn!(?err, "push phase of sync round failed");
-                report.push_failures += 1;
-            }
-        }
+            .await;
+        report.pushed_logs = pushed.files;
+        report.not_sent = pushed.short;
 
         // 2. Fetch + apply. A device whose record is exact also fetches a
         //    file it has no length for at/below the cursor
@@ -1022,6 +1030,7 @@ impl SyncOrchestrator {
                     Err(err) => {
                         warn!(?err, "apply phase of sync round failed");
                         report.apply_failures += 1;
+                        report.not_fetched = Some(err.into());
                         applied_lengths.clear();
                         newest = cursor.last_seen_log;
                     }
@@ -1049,7 +1058,7 @@ impl SyncOrchestrator {
             }
             Err(err) => {
                 warn!(?err, "fetch phase of sync round failed");
-                report.fetch_failures += 1;
+                report.not_fetched = Some(err.into());
             }
         }
 
@@ -1062,8 +1071,7 @@ impl SyncOrchestrator {
         // decoupled the two: a device whose fetch failed still stamped
         // `now`, so the compactor judged it caught up and GC'd logs it
         // never consumed. (Liveness — the "Letzter Abgleich: vor 2 Min"
-        // display — comes from `SYNC_LAST_ROUND_PREF_KEY` below, which DOES
-        // bump every round.)
+        // display — comes from `SYNC_LAST_ROUND_PREF_KEY` below.)
         //
         // Failures here are non-fatal: the next round retries, and a missed
         // heartbeat at worst means our entry looks slightly behind in
@@ -1090,9 +1098,14 @@ impl SyncOrchestrator {
         // out-of-band from the event log. A platform hook owns the
         // algorithm (desktop: `sound_assets`). Best-effort: a failure here
         // doesn't sink the round, the next pass retries.
-        if let Err(err) = self.hooks.sync_sound_assets(adapter.as_ref()).await {
-            warn!(?err, "sound asset sync failed");
-        }
+        let unsent_sounds = match self.hooks.sync_sound_assets(adapter.as_ref()).await {
+            Ok(unsent) => unsent,
+            Err(err) => {
+                warn!(?err, "sound asset sync failed");
+                Some(err.into())
+            }
+        };
+        report.not_sent = report.not_sent.or(unsent_sounds);
 
         // 6. Evaluate compaction thresholds. We run
         // inline so the snapshot + log GC happens before the next
@@ -1126,7 +1139,8 @@ impl SyncOrchestrator {
             Err(err) => warn!(?err, "couldn't evaluate compaction thresholds"),
         }
 
-        // Record that the round finished successfully. The UI's
+        // Record that the round finished successfully: everything went both
+        // ways. The UI's
         // "last synced at" reads this pref, not the fetch cursor
         // — the cursor only advances when we actually fetch
         // foreign logs, so on a single-device setup it would
@@ -1136,6 +1150,8 @@ impl SyncOrchestrator {
         // older build left it (review round 8 of #130).
         if !hold.cutoff_frozen {
             warn!("not recording the round: the leftovers' cutoff is not frozen yet");
+        } else if report.not_sent.is_some() || report.not_fetched.is_some() {
+            debug!("not recording the round: it did not carry everything over");
         } else if let Err(err) = self
             .store
             .set_pref(SYNC_LAST_ROUND_PREF_KEY, &Utc::now().to_rfc3339())
@@ -1158,13 +1174,16 @@ impl SyncOrchestrator {
     /// process dies but don't care about pulling new work that
     /// won't be applied before exit anyway.
     ///
-    /// Returns the number of files actually pushed. Errors here are
-    /// the same "soft" kind `sync_now` produces: a single bad file
-    /// downgrades to a warning + counter rather than aborting the
-    /// shutdown round.
-    pub async fn push_now(&self) -> SyncResult<usize> {
+    /// The report says what went up, and why not everything did: as in
+    /// `sync_now`, a single bad file does not hold up the others.
+    pub async fn push_now(&self) -> SyncResult<SyncRoundReport> {
         let _guard = InFlightGuard::acquire(&self.in_flight)?;
-        self.push_gated(true).await
+        let pushed = self.push_gated(true).await?;
+        Ok(SyncRoundReport {
+            pushed_logs: pushed.files,
+            not_sent: pushed.short,
+            ..SyncRoundReport::default()
+        })
     }
 
     /// Whether something was changed here that no push of this session took along. Where
@@ -1174,9 +1193,12 @@ impl SyncOrchestrator {
         if let Some(writer) = self.compactor.writer() {
             writer.flush().await;
         }
-        let Ok(files) = self.read_pending().await else {
+        let Ok((files, unread)) = self.read_pending().await else {
             return true;
         };
+        if !unread.is_empty() {
+            return true;
+        }
         let pushed = self
             .pushed_lengths
             .lock()
@@ -1190,12 +1212,13 @@ impl SyncOrchestrator {
     /// has cleared the local E2E flag while this orchestrator's adapter
     /// still encrypts: what is pending goes up encrypted, to be rewritten
     /// as plaintext with the rest of the dataset. Every other gate holds.
-    /// It is part of what the caller holds the rounds for.
-    pub async fn flush_before_e2e_downgrade(&self, _held: &RoundHold<'_>) -> SyncResult<usize> {
-        self.push_gated(false).await
+    /// It is part of what the caller holds the rounds for. What does not go up
+    /// stays pending, and goes up as plaintext later.
+    pub async fn flush_before_e2e_downgrade(&self, _held: &RoundHold<'_>) -> SyncResult<()> {
+        self.push_gated(false).await.map(|_| ())
     }
 
-    async fn push_gated(&self, encryption_gate: bool) -> SyncResult<usize> {
+    async fn push_gated(&self, encryption_gate: bool) -> SyncResult<Pushed> {
         let adapter = match self.adapter.lock().expect("adapter mutex poison").clone() {
             Some(a) => a,
             None => {
@@ -1214,13 +1237,13 @@ impl SyncOrchestrator {
         self.name_pending(adapter.as_ref(), Some(&meta), &self.pending_names().await)
             .await;
         let hold = self.settle_leftovers(adapter.as_ref(), &meta, frozen).await;
-        self.push_pending(adapter.as_ref(), Some(&meta), hold.below)
-            .await
+        let pushed = self.push_pending(adapter.as_ref(), Some(&meta), hold.below);
+        Ok(pushed.await)
     }
 
     /// Push every pending file this app session has not pushed at its
-    /// length. Returns the number of successful pushes; per-file errors get
-    /// a warning + skip rather than sinking the whole batch.
+    /// length. One that does not go up is skipped rather than sinking the
+    /// whole batch; the first says why.
     ///
     /// The files are named in this device's `meta.json` record first
     /// (`DeviceRecord::pending`, review round 6 of #130): no compactor deletes
@@ -1235,7 +1258,7 @@ impl SyncOrchestrator {
         adapter: &dyn SyncAdapter,
         meta: Option<&sync_core::MetaJson>,
         hold_below: Option<DateTime<Utc>>,
-    ) -> SyncResult<usize> {
+    ) -> Pushed {
         let live_at = self.live_at();
         // A tail settling wrote is named before the live file, and is no
         // older build's file (review round 10 of #130).
@@ -1247,9 +1270,18 @@ impl SyncOrchestrator {
                     && !tails.contains(&name.to_filename())
             })
         };
-        let files: Vec<PendingFile> = self
-            .read_pending()
-            .await?
+        let (files, unread) = match self.read_pending().await {
+            Ok(read) => read,
+            Err(err) => {
+                warn!(?err, "couldn't list what is pending");
+                return Pushed {
+                    files: 0,
+                    short: Some(err.into()),
+                };
+            }
+        };
+        let mut short = unread.into_iter().next().map(|(_, err)| err.into());
+        let files: Vec<PendingFile> = files
             .into_iter()
             .filter(|file| !held(&file.log.name))
             .collect();
@@ -1312,7 +1344,15 @@ impl SyncOrchestrator {
                 debug!(name = %name, "pending log unchanged since last push; skipping");
                 continue;
             }
-            if self.push_one(adapter, log).await {
+            let sent = self.push_one(adapter, log).await;
+            if let Err(err) = &sent {
+                warn!(name = %name, ?err, "a pending log did not go up");
+            }
+            let is_sent = sent.unwrap_or_else(|err| {
+                short.get_or_insert_with(|| err.into());
+                false
+            });
+            if is_sent {
                 pushed += 1;
                 self.pushed_lengths
                     .lock()
@@ -1347,7 +1387,10 @@ impl SyncOrchestrator {
                 }
             }
         }
-        Ok(pushed)
+        Pushed {
+            files: pushed,
+            short,
+        }
     }
 
     /// The time the file the writer appends to is named by.
@@ -1449,7 +1492,7 @@ impl SyncOrchestrator {
         };
         let live_at = self.live_at();
         let files = match self.read_pending().await {
-            Ok(files) => files,
+            Ok((files, _)) => files,
             Err(err) => {
                 warn!(
                     ?err,
@@ -1672,17 +1715,18 @@ impl SyncOrchestrator {
         names
     }
 
-    /// Every log file in `pending/`, read.
-    async fn read_pending(&self) -> SyncResult<Vec<PendingFile>> {
+    /// Every log file in `pending/`, read, and why some are not.
+    async fn read_pending(&self) -> SyncResult<(Vec<PendingFile>, Vec<Unread>)> {
         let mut entries = match tokio::fs::read_dir(&self.pending_dir).await {
             Ok(rd) => rd,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 // Nothing to push — the writer hasn't run yet this session.
-                return Ok(Vec::new());
+                return Ok((Vec::new(), Vec::new()));
             }
             Err(err) => return Err(sync_core::SyncError::io(err.to_string())),
         };
         let mut files = Vec::new();
+        let mut unread = Vec::new();
         while let Some(entry) = entries
             .next_entry()
             .await
@@ -1709,8 +1753,12 @@ impl SyncOrchestrator {
             }
             let bytes = match tokio::fs::read(&path).await {
                 Ok(b) => b,
+                // Removed since it was listed: it went up, or is in a snapshot.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(err) => {
                     warn!(name = %name, ?err, "couldn't read pending log");
+                    let why = sync_core::SyncError::io(format!("{name}: {err}"));
+                    unread.push((parsed, why));
                     continue;
                 }
             };
@@ -1723,33 +1771,28 @@ impl SyncOrchestrator {
                 },
             });
         }
-        Ok(files)
+        Ok((files, unread))
     }
 
-    /// Push one file, as it may go out (`outgoing_log`); whether it went.
-    async fn push_one(&self, adapter: &dyn SyncAdapter, log: LogFile) -> bool {
+    /// Push one file, as it may go out (`outgoing_log`); whether it went. One
+    /// whose first line is still being written has nothing to send yet.
+    async fn push_one(&self, adapter: &dyn SyncAdapter, log: LogFile) -> SyncResult<bool> {
         let name = log.name.to_filename();
         let byte_count = log.bytes.len();
-        let Some(log) = outgoing_log(log, self.store.e2e_enabled()) else {
-            warn!(
-                name = %name,
-                "pending log does not parse while E2E is off; not pushed this round",
-            );
-            return false;
+        let log = match outgoing_log(log, self.store.e2e_enabled()) {
+            Ok(log) => log,
+            Err(StaysHere::NothingWhole) => return Ok(false),
+            Err(StaysHere::Unreadable) => {
+                let why = format!("{name} holds a change this version cannot read");
+                return Err(sync_core::SyncError::protocol(why));
+            }
         };
-        match adapter.push_log(&log).await {
-            Ok(()) => {
-                // Bump the compactor's "logs since snapshot" counters so its
-                // threshold check picks up the new push without an extra
-                // round-trip.
-                self.compactor.record_pushed_log(byte_count);
-                true
-            }
-            Err(err) => {
-                warn!(name = %name, ?err, "push_log failed");
-                false
-            }
-        }
+        adapter.push_log(&log).await?;
+        // Bump the compactor's "logs since snapshot" counters so its
+        // threshold check picks up the new push without an extra
+        // round-trip.
+        self.compactor.record_pushed_log(byte_count);
+        Ok(true)
     }
 
     /// What never went up of an older build's leftover, as a pending file
@@ -2206,16 +2249,16 @@ mod tests {
         );
         let log = LogFile::from_envelopes(device.clone(), at, &[secret, setting.clone()]).unwrap();
 
-        assert_eq!(outgoing_log(log.clone(), true), Some(log.clone()));
+        assert_eq!(outgoing_log(log.clone(), true), Ok(log.clone()));
         let out = outgoing_log(log, false).unwrap();
         assert_eq!(out.into_envelopes().unwrap(), vec![setting.clone()]);
         let plain = LogFile::from_envelopes(device.clone(), at, &[setting]).unwrap();
-        assert_eq!(outgoing_log(plain.clone(), false), Some(plain), "unchanged");
+        assert_eq!(outgoing_log(plain.clone(), false), Ok(plain), "unchanged");
         let torn = LogFile {
             name: sync_core::LogFileName::new(at, device),
             bytes: b"{\"id\":".to_vec(),
         };
-        assert_eq!(outgoing_log(torn, false), None);
+        assert_eq!(outgoing_log(torn, false), Err(StaysHere::NothingWhole));
     }
 
     #[test]
@@ -2263,6 +2306,7 @@ mod tests {
 
     use super::{
         is_stale_empty_stub, merge_applied_log_lengths, outgoing_log, snapshot_backstop_trips,
+        StaysHere,
     };
     use chrono::{DateTime, Duration, TimeZone, Timelike, Utc};
     use sync_core::LogFile;

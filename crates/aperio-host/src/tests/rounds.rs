@@ -1,6 +1,8 @@
 //! What the host tells and does by itself: the rounds of the sync, and what
 //! they bring.
 
+use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
+
 use super::sync::Device;
 use super::*;
 
@@ -88,6 +90,67 @@ fn a_round_is_said_where_that_is_news() {
     assert_eq!(said("periodic"), ["announceSynced"]);
     assert!(ends_in_the_next_stay(true));
     assert_eq!(said("periodic"), nothing);
+}
+
+/// That not everything went up is a state of its own: it hides no failure that comes after
+/// it, and none hides it.
+#[test]
+fn falling_short_and_failing_are_news_to_each_other() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    device.ask("app_in_front", json!({ "yes": true })).unwrap();
+    let said = || -> Vec<String> {
+        device.told("");
+        let _ = device.ask("sync_now", json!({ "trigger": "periodic" }));
+        let told = device.told("sync_status").into_iter();
+        let said = told.flat_map(|news| news["said"].as_array().unwrap().clone());
+        said.map(|sentence| sentence["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (synced, failed) = ("syncStatus.announceSynced", "syncStatus.announceFailure");
+    assert_eq!(said(), [synced]);
+
+    let pending = device.dir.path().join("sync").join("log").join("pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    let name = sync_core::LogFileName::new(chrono::Utc::now(), sync_core::DeviceId::new());
+    let of_a_newer = pending.join(name.to_filename());
+    std::fs::write(&of_a_newer, "{\"of\":\"a newer version\"}\n").unwrap();
+    let short = said();
+    assert!(
+        short.len() == 1 && ![synced, failed].contains(&short[0].as_str()),
+        "{short:?}"
+    );
+    assert!(said().is_empty());
+
+    let meta = folder.path().join("meta.json");
+    let whole = std::fs::read(&meta).unwrap();
+    std::fs::write(&meta, "no JSON").unwrap();
+    assert_eq!(said(), [failed]);
+    assert!(said().is_empty());
+    std::fs::write(&meta, &whole).unwrap();
+    assert_eq!(said(), short);
+
+    std::fs::remove_file(&of_a_newer).unwrap();
+    assert_eq!(said(), [synced]);
+
+    // A conflict that waits is said once, whatever goes up beside it.
+    let conflict = NewConflict {
+        row_kind: ConflictKind::Task,
+        row_id: "task-1".into(),
+        field: "title".into(),
+        local_value: Some(r#""Local""#.into()),
+        remote_value: Some(r#""Remote""#.into()),
+        remote_device_id: "device-2".into(),
+        remote_timestamp: chrono::Utc::now(),
+        remote_moved: None,
+    };
+    let conflicts = device.db.shared();
+    ConflictsRepo::new(&conflicts).record(conflict).unwrap();
+    assert_eq!(said(), ["syncStatus.announceConflict"]);
+    std::fs::write(&of_a_newer, "{\"of\":\"a newer version\"}\n").unwrap();
+    assert!(said().is_empty());
+    std::fs::remove_file(&of_a_newer).unwrap();
+    assert!(said().is_empty());
 }
 
 /// Another device's settings and days are told, and so is what the interval

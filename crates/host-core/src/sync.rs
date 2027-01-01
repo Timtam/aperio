@@ -8,11 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use adapter_local::LocalAdapter;
+use cal_core::sync_failure::NOT_SENT;
 use chrono::{DateTime, Utc};
 use sync_core::{DeviceId, SyncError, SyncResult};
 use sync_engine::{
     Compactor, EventLogApplier, EventLogWriter, SecretStore, SnapshotBuilder, SyncOrchestrator,
-    SyncStatus, SyncStore,
+    SyncRoundReport, SyncStatus, SyncStore,
 };
 use tokio::sync::Notify;
 
@@ -147,42 +148,82 @@ pub fn build_orchestrator(
 /// the surfaces say so.
 const LASTING: u32 = 3;
 
-/// How the last rounds ended: how many failed in a row, and why the last one did, by its
-/// code and in the words of the engine. The engine knows one round at a time, so its
-/// status says nothing of it.
+/// How the last rounds ended. The engine knows one round at a time, so its status says
+/// nothing of it.
 #[derive(Debug, Default)]
-pub struct FailureStreak(Mutex<(u32, Option<(&'static str, String)>)>);
+pub struct FailureStreak(Mutex<Streak>);
+
+#[derive(Debug, Default, Clone)]
+struct Streak {
+    /// How many failed in a row.
+    failures: u32,
+    /// What the last one could not do, by its code and in the words of the engine.
+    why: Option<(&'static str, String)>,
+    /// It reached the place, and could not read what is new elsewhere.
+    unread: bool,
+}
 
 impl FailureStreak {
-    /// A round is over. One that worked ends the streak; one that found another running
-    /// did nothing and counts for nothing.
-    pub fn heard<T>(&self, result: &SyncResult<T>) {
+    /// A round is over. One that worked ends the streak; one that found another running did
+    /// nothing and counts for nothing. One that could not read what is new elsewhere failed.
+    /// One that only could not send everything says so, and is no reason to wait longer for
+    /// what the others have.
+    pub fn heard(&self, result: &SyncResult<SyncRoundReport>) {
         let mut streak = self.0.lock().expect("sync streak poisoned");
-        match result {
-            Ok(_) => *streak = (0, None),
-            Err(SyncError::AlreadyRunning) => {}
-            Err(err) => {
-                let why = (err.code(), err.to_string());
-                *streak = (streak.0.saturating_add(1), Some(why));
-            }
+        let failures = streak.failures.saturating_add(1);
+        *streak = match result {
+            Err(SyncError::AlreadyRunning) => return,
+            Err(err) => Streak {
+                failures,
+                why: Some((err.code(), err.to_string())),
+                unread: false,
+            },
+            Ok(SyncRoundReport {
+                not_fetched: Some(why),
+                ..
+            }) => Streak {
+                failures,
+                why: Some((why.code, why.message.clone())),
+                unread: true,
+            },
+            Ok(report) => Streak {
+                why: (report.not_sent.as_ref()).map(|why| (NOT_SENT, why.message.clone())),
+                ..Streak::default()
+            },
+        };
+    }
+
+    /// What was new here was sent, and nothing else done: that it worked says nothing of what
+    /// a round could not read, nor of a sound it could not send.
+    pub fn heard_sending(&self, result: &SyncResult<SyncRoundReport>) {
+        let stays = {
+            let streak = self.0.lock().expect("sync streak poisoned");
+            let fell_short = streak
+                .why
+                .as_ref()
+                .is_some_and(|(code, _)| *code == NOT_SENT);
+            streak.unread || fell_short
+        };
+        if result.is_err() || !stays {
+            self.heard(result);
         }
     }
 
     /// Another target: what the last rounds met says nothing of it.
     pub fn starts_anew(&self) {
-        *self.0.lock().expect("sync streak poisoned") = (0, None);
+        *self.0.lock().expect("sync streak poisoned") = Streak::default();
     }
 
     pub fn failures(&self) -> u32 {
-        self.0.lock().expect("sync streak poisoned").0
+        self.0.lock().expect("sync streak poisoned").failures
     }
 
     /// `status` with what is known of the last rounds, and what the last one said if it
     /// failed. Where nothing is synced any more, they say nothing.
     pub fn told(&self, mut status: SyncStatus) -> (SyncStatus, Option<String>) {
-        let (failures, why) = match status.configured {
+        let Streak { failures, why, .. } = match status.configured {
             true => self.0.lock().expect("sync streak poisoned").clone(),
-            false => (0, None),
+            false => Streak::default(),
         };
         status.sustained_failure = failures >= LASTING;
         let (code, words) = why.unzip();
@@ -242,6 +283,62 @@ mod tests {
         }
     }
 
+    /// What did not go up is told, though the round is no failure; what could not be read is
+    /// one.
+    #[test]
+    fn a_round_that_fell_short_says_so() {
+        let streak = FailureStreak::default();
+        let short = |code: &'static str| {
+            Some(sync_engine::Shortfall {
+                code,
+                message: "why".into(),
+            })
+        };
+        let heard = |not_fetched, not_sent| {
+            streak.heard(&Ok(SyncRoundReport {
+                not_fetched,
+                not_sent,
+                ..SyncRoundReport::default()
+            }));
+            let (status, words) = streak.told(status());
+            (streak.failures(), status.last_error_code, words)
+        };
+        let told = |failures, code: &str| (failures, Some(code.to_owned()), Some("why".to_owned()));
+        assert_eq!(heard(None, short("io")), told(0, "not_sent"));
+        assert_eq!(heard(short("network"), None), told(1, "network"));
+        assert_eq!(heard(short("auth"), short("auth")), told(2, "auth"));
+        assert_eq!(heard(None, short("io")), told(0, "not_sent"));
+        assert_eq!(heard(None, None), (0, None, None));
+    }
+
+    /// Who only sends reads nothing: what a round could not read stays told, and counts on.
+    #[test]
+    fn what_was_sent_says_nothing_of_what_was_not_read() {
+        let streak = FailureStreak::default();
+        let code = || streak.told(status()).0.last_error_code;
+        let sent = || Ok(SyncRoundReport::default());
+        streak.heard(&Ok(SyncRoundReport {
+            not_fetched: Some(SyncError::Network("reset".into()).into()),
+            ..SyncRoundReport::default()
+        }));
+        streak.heard_sending(&sent());
+        assert_eq!((streak.failures(), code()), (1, Some("network".into())));
+        // That the place could not be reached is over once something was sent.
+        streak.heard_sending(&Err(SyncError::Network("reset".into())));
+        assert_eq!((streak.failures(), code()), (2, Some("network".into())));
+        streak.heard_sending(&sent());
+        assert_eq!((streak.failures(), code()), (0, None));
+        // Nor does it send the sounds, one of which may be what did not go up.
+        streak.heard(&Ok(SyncRoundReport {
+            not_sent: Some(SyncError::Network("too large".into()).into()),
+            ..SyncRoundReport::default()
+        }));
+        streak.heard_sending(&sent());
+        assert_eq!(code(), Some("not_sent".into()));
+        streak.heard(&sent());
+        assert_eq!(code(), None);
+    }
+
     /// The third failure in a row lasts, a round that found another running counts for
     /// nothing, and one that works ends it all.
     #[test]
@@ -251,16 +348,16 @@ mod tests {
             let (status, _) = streak.told(status());
             (status.sustained_failure, status.last_error_code)
         };
-        let lost = || Err::<(), _>(SyncError::Network("reset".into()));
+        let lost = || Err(SyncError::Network("reset".into()));
         assert_eq!(told(), (false, None));
 
         streak.heard(&lost());
         streak.heard(&lost());
-        streak.heard(&Err::<(), _>(SyncError::AlreadyRunning));
+        streak.heard(&Err(SyncError::AlreadyRunning));
         assert_eq!(streak.failures(), 2);
         assert_eq!(told(), (false, Some("network".into())));
 
-        streak.heard(&Err::<(), _>(SyncError::Io("disk".into())));
+        streak.heard(&Err(SyncError::Io("disk".into())));
         assert_eq!(told(), (true, Some("io".into())));
         let words = streak.told(status()).1.expect("why it failed");
         assert!(words.contains("disk"), "{words}");
@@ -276,7 +373,7 @@ mod tests {
             (false, None)
         );
 
-        streak.heard(&Ok(()));
+        streak.heard(&Ok(SyncRoundReport::default()));
         assert_eq!(streak.failures(), 0);
         streak.heard(&lost());
         streak.starts_anew();

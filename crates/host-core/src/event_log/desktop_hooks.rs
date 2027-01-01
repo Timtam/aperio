@@ -12,7 +12,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sync_core::{MetaJson, SyncAdapter, SyncError, SyncResult};
-use sync_engine::{ApplyReport, CompactionReport, SyncRoundHooks};
+use sync_engine::{ApplyReport, CompactionReport, Shortfall, SyncRoundHooks};
 use tracing::{info, warn};
 
 use crate::db::SharedConn;
@@ -72,7 +72,7 @@ impl SyncRoundHooks for DesktopSyncRoundHooks {
             .map(|report| report.detail)
     }
 
-    async fn sync_sound_assets(&self, adapter: &dyn SyncAdapter) -> SyncResult<()> {
+    async fn sync_sound_assets(&self, adapter: &dyn SyncAdapter) -> SyncResult<Option<Shortfall>> {
         let report = crate::sound_assets::sync_assets(&self.db, &self.sounds_dir, adapter).await?;
         if report.pushed > 0 || report.fetched > 0 || report.missing_on_remote > 0 {
             info!(
@@ -82,7 +82,7 @@ impl SyncRoundHooks for DesktopSyncRoundHooks {
                 "sound asset sync",
             );
         }
-        Ok(())
+        Ok(report.not_sent)
     }
 
     fn cache_device_names(&self, meta: &MetaJson) {

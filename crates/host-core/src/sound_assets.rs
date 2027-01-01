@@ -61,6 +61,7 @@ use chrono::Utc;
 use rusqlite::params;
 use serde::Serialize;
 use sync_core::{SyncAdapter, SyncError, SyncResult};
+use sync_engine::Shortfall;
 use tracing::{debug, warn};
 
 use crate::db::SharedConn;
@@ -92,6 +93,8 @@ pub struct SoundAssetReport {
     /// Failures during push / fetch / disk IO. Counted so the
     /// caller can decide whether to surface a soft warning.
     pub failed: usize,
+    /// Why not every sound of this device is at the place: the first cause.
+    pub not_sent: Option<Shortfall>,
 }
 
 /// Sync the sound asset store between local + remote.
@@ -122,6 +125,8 @@ pub async fn sync_assets(
                     Err(err) => {
                         warn!(?path, ?err, "couldn't read local sound for push",);
                         report.failed += 1;
+                        let why = || SyncError::io(format!("{hash}.{extension}: {err}")).into();
+                        report.not_sent.get_or_insert_with(why);
                         continue;
                     }
                 };
@@ -150,6 +155,7 @@ pub async fn sync_assets(
                             "push_sound_asset failed",
                         );
                         report.failed += 1;
+                        report.not_sent.get_or_insert_with(|| err.into());
                     }
                 }
             }
@@ -159,6 +165,7 @@ pub async fn sync_assets(
             // anything else here is a real IO problem.
             warn!(?err, "couldn't enumerate local sounds dir");
             report.failed += 1;
+            report.not_sent = Some(SyncError::io(err.to_string()).into());
         }
     }
 
@@ -915,6 +922,29 @@ mod tests {
             .unwrap();
         assert_eq!(second.pushed, 0);
         assert_eq!(second.fetched, 0);
+    }
+
+    /// A sound the place does not take is not at the others: that is told, and it is tried
+    /// again.
+    #[tokio::test]
+    async fn a_sound_that_does_not_go_up_is_told() {
+        use adapter_local::LocalFsSyncAdapter;
+        let (_tmp_db, db) = fresh_db();
+        let shared = db.shared();
+        let (sounds, remote) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let adapter = LocalFsSyncAdapter::new(remote.path().to_path_buf());
+        let hash = "c".repeat(64);
+        std::fs::write(sounds.path().join(format!("{hash}.mp3")), b"audio").unwrap();
+        // A file where the folder of the sounds belongs.
+        let blocked = remote.path().join("assets");
+        std::fs::write(&blocked, b"").unwrap();
+        let synced = async || {
+            let report = sync_assets(&shared, sounds.path(), &adapter).await.unwrap();
+            (report.pushed, report.not_sent.is_some())
+        };
+        assert_eq!(synced().await, (0, true));
+        std::fs::remove_file(&blocked).unwrap();
+        assert_eq!(synced().await, (1, false));
     }
 
     #[tokio::test]
