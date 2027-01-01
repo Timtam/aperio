@@ -3,6 +3,7 @@
 //! background refresh repopulates it and notifies the host via
 //! [`CacheObserver::cache_updated`].
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -11,8 +12,8 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 use cal_core::{CalendarFeature, ChangeSet, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
-    tell_refreshed, unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload,
-    Delta, RefreshCoordinator, SyncScope, SyncState,
+    native_id, tell_refreshed, unbounded_window, Attempt, CacheObserver, CacheStore,
+    CacheUpdatedPayload, Delta, RefreshCoordinator, SyncScope, SyncState,
 };
 use crate::account_traffic::{for_a_view, for_something_waited_for};
 use crate::db::DbResult;
@@ -531,7 +532,7 @@ fn month_ceil(dt: DateTime<Utc>) -> DateTime<Utc> {
 /// has no such call, and the whole container is read. One that does not even
 /// `offer` it is not asked: that would take a turn of its account for nothing
 /// ([`crate::account_traffic`]).
-async fn changes_since<T>(
+pub(crate) async fn changes_since<T>(
     offered: bool,
     delta: impl Future<Output = cal_core::Result<ChangeSet<T>>>,
 ) -> cal_core::Result<Option<ChangeSet<T>>> {
@@ -682,7 +683,19 @@ pub(crate) async fn reread_contacts(
         .and_then(|s| s.sync_token);
     let delta = ext.get_contacts_delta(list, token.as_deref());
     match changes_since(ext.offers_changes(), delta).await {
-        Ok(Some(cs)) if cs.full_resync || token.is_none() => {
+        Ok(Some(mut cs)) if cs.full_resync || token.is_none() => {
+            if !cs.unfetched.is_empty() {
+                // As for appointments: what the adapter could not read is still there, and only
+                // the cache has it.
+                let rows = match cache.read_contacts(account, list) {
+                    Ok(rows) => rows,
+                    Err(err) => return Ok(Err(err)),
+                };
+                let unread: HashSet<&str> = cs.unfetched.iter().map(String::as_str).collect();
+                let rows = rows.into_iter();
+                let kept = rows.filter(|row| unread.contains(native_id(&row.id)));
+                cs.changes.extend(kept);
+            }
             let kept = cache.replace_list_contacts_if_current(account, list, &cs.changes, gen);
             // Only with its rows, as for tasks.
             if matches!(kept, Ok(Some(_))) {

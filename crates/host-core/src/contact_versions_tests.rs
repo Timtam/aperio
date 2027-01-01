@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use cal_core::{ContactList, NewContact};
+use cal_core::{ChangeSet, ContactList, NewContact};
 
 use super::*;
 use crate::write_fixture::Store;
@@ -25,6 +25,8 @@ struct Server {
     weak: bool,
     /// Its book cannot be read.
     unread: bool,
+    /// Its book can, but for the contact.
+    untold: bool,
 }
 
 fn at_version(contact: Contact, version: &str) -> Contact {
@@ -100,6 +102,21 @@ impl ContactsFeature for Server {
             return Err(Error::Network("no answer".into()));
         }
         Ok(self.rows.lock().unwrap().clone())
+    }
+    async fn get_contacts_delta(
+        &self,
+        book: &str,
+        _: Option<&str>,
+    ) -> cal_core::Result<ChangeSet<Contact>> {
+        if !self.untold {
+            return Err(Error::Unsupported("no delta".into()));
+        }
+        self.asked.lock().unwrap().push(format!("read {book}"));
+        Ok(ChangeSet {
+            unfetched: vec!["c-1".into()],
+            full_resync: true,
+            ..ChangeSet::default()
+        })
     }
     async fn search_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
         Ok(Vec::new())
@@ -208,6 +225,22 @@ async fn an_edit_that_would_lose_something_is_refused() {
     let server = Server::default();
     let gone = save_over(&server, Some(opened())).await;
     assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
+}
+
+/// A contact that is there and does not read is not gone: the edit is refused, and a deletion
+/// does not count as done.
+#[tokio::test]
+async fn a_contact_that_was_not_told_is_not_gone() {
+    let server = Server {
+        untold: true,
+        ..Server::holding(noted())
+    };
+    let refused = save_over(&server, Some(opened())).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert_eq!(server.asked(), ["save 1", "read book-a"]);
+    let refused = delete_seen(&server, BOOK, &opened(), |_, _| true).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert!(server.row().is_some());
 }
 
 /// Changed again and again, it is tried three times. A server that turns away the
