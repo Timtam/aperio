@@ -105,10 +105,15 @@ fn a_group_has_limits_of_its_own() {
     let member = |name: Option<&str>, email: &str| GroupMember {
         name: name.map(Into::into),
         email: email.into(),
+        reference: None,
     };
     let team = contact(|it| {
         it.anniversary = NaiveDate::from_ymd_opt(2020, 5, 1);
-        it.members = Some(vec![member(Some("Bo"), "b@x.org"), member(None, "c@x.org")]);
+        it.members = Some(vec![
+            member(Some("Bo"), "b@x.org"),
+            member(None, "c@x.org"),
+            member(None, ""),
+        ]);
     });
     let limits = ContactLimits {
         person: vec![ContactLimit::none(ContactPart::Anniversary)],

@@ -166,6 +166,7 @@ fn a_group_has_a_member_on_each_line() {
     let hedy = GroupMember {
         name: Some("Hedy".into()),
         email: "hedy@example.org".into(),
+        reference: None,
     };
     assert_eq!(members[3..], [hedy]);
 
@@ -180,6 +181,46 @@ fn a_group_has_a_member_on_each_line() {
         ..lacks
     };
     assert_eq!(refused(&person, Some(&team)), None, "nobody sees the lines");
+}
+
+/// Its provider knows more of them than an address, and some have none.
+#[test]
+fn a_member_stays_the_one_its_provider_knows() {
+    let team = ada(json!({
+        "display_name": "Team",
+        "members": [
+            { "name": "Ada", "email": "home@example.org", "reference": "1" },
+            { "name": null, "email": "", "reference": "2" },
+            { "name": " Grace\n Hopper ", "email": "", "reference": "3" },
+            { "name": "Ada", "email": "home@example.org", "reference": "4" },
+            { "name": "Emmy", "email": "home@example.org", "reference": "5" },
+        ],
+    }));
+    let form = on(&team);
+    let ada = "Ada <home@example.org>";
+    let lines = [ada, "Grace Hopper", ada, "Emmy <home@example.org>"];
+    assert_eq!(form.members.lines().collect::<Vec<_>>(), lines);
+
+    let left = |lines: &[&str]| {
+        let form = ContactForm {
+            members: lines.join("\n"),
+            ..form.clone()
+        };
+        assert_eq!(refused(&form, Some(&team)), None);
+        let members = form.over(&team).members.unwrap();
+        let names = members
+            .iter()
+            .map(|it| it.reference.clone().unwrap_or_default());
+        names.collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(left(&lines), "1 3 4 5 2", "who is on no line stays");
+    assert_eq!(left(&lines[..2]), "1 3 2");
+    assert_eq!(left(&["Grace Hopper", ada]), "3 1 2");
+    assert_eq!(left(&[]), "2");
+
+    let copy = NewContact::copy_of(&team, None).members.unwrap();
+    assert_eq!(copy.len(), 5);
+    assert!(copy.iter().all(|it| it.reference.is_none()));
 }
 
 #[test]

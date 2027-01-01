@@ -16,6 +16,6 @@ members_are_contacts?: boolean,
 pictures_untold?: boolean, 
 /**
  * Reading the book leaves out some of what a person in it says: only the contact read by
- * itself has it all. Of a group's members some may be left out in any book.
+ * itself has it all.
  */
 listed_in_part?: boolean, };

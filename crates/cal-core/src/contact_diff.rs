@@ -6,13 +6,11 @@
 //! was opened, writing that whole would take their change back, though the user
 //! never touched it.
 
-use std::collections::BTreeSet;
-
 use serde::Serialize;
 
 use crate::change::{Change, Remaining};
 use crate::signatures::same_text;
-use crate::Contact;
+use crate::{Contact, GroupMember};
 
 /// What of a contact changes as one thing. Its picture is a write of its own. It is
 /// written as its [`token`](Self::token).
@@ -44,14 +42,13 @@ fn same(a: &Option<String>, b: &Option<String>) -> bool {
 /// Whether two lists hold the same, whatever the order and however often: some
 /// providers hand a list back in an order of their own, or an entry twice.
 fn alike<T: PartialEq>(a: &[T], b: &[T]) -> bool {
-    a.iter().all(|one| b.contains(one)) && b.iter().all(|one| a.contains(one))
+    alike_by(a, b, T::eq)
 }
 
-/// The addresses of a group's members; `None` for a person.
-fn addresses(contact: &Contact) -> Option<BTreeSet<String>> {
-    let members = contact.members.as_ref()?;
-    let address = |member: &crate::GroupMember| member.email.trim().to_lowercase();
-    Some(members.iter().map(address).collect())
+/// [`alike`], where `same` says which are the same.
+fn alike_by<T>(a: &[T], b: &[T], same: impl Fn(&T, &T) -> bool) -> bool {
+    let has = |list: &[T], one: &T| list.iter().any(|other| same(other, one));
+    a.iter().all(|one| has(b, one)) && b.iter().all(|one| has(a, one))
 }
 
 /// The parts of its name, without the one shown.
@@ -144,7 +141,10 @@ impl ContactField {
             Self::Anniversary => a.anniversary == b.anniversary,
             Self::Notes => same(&a.notes, &b.notes),
             Self::Addresses => alike(&a.addresses, &b.addresses),
-            Self::Members => addresses(a) == addresses(b),
+            Self::Members => match (&a.members, &b.members) {
+                (Some(a), Some(b)) => alike_by(a, b, GroupMember::is_same_as),
+                (a, b) => a.is_some() == b.is_some(),
+            },
         }
     }
 
@@ -287,19 +287,30 @@ pub fn with_untold(edit: Contact, listed: &Contact, whole: &Contact) -> Contact 
                 let both = [whole.notes.as_deref(), out.notes.as_deref()];
                 out.notes = Some(both.into_iter().flatten().collect::<Vec<_>>().join("\n"));
             }
-            ContactField::Emails => beside(&mut out.emails, &listed.emails, &whole.emails),
+            ContactField::Emails => {
+                beside(
+                    &mut out.emails,
+                    &listed.emails,
+                    &whole.emails,
+                    PartialEq::eq,
+                );
+            }
             ContactField::PhoneNumbers => {
                 let (listed, whole) = (&listed.phone_numbers, &whole.phone_numbers);
-                beside(&mut out.phone_numbers, listed, whole);
+                beside(&mut out.phone_numbers, listed, whole, PartialEq::eq);
             }
-            ContactField::Urls => beside(&mut out.urls, &listed.urls, &whole.urls),
+            ContactField::Urls => {
+                beside(&mut out.urls, &listed.urls, &whole.urls, PartialEq::eq);
+            }
             ContactField::Addresses => {
-                beside(&mut out.addresses, &listed.addresses, &whole.addresses);
+                let (listed, whole) = (&listed.addresses, &whole.addresses);
+                beside(&mut out.addresses, listed, whole, PartialEq::eq);
             }
             ContactField::Members => {
                 let listed = listed.members.as_deref().unwrap_or_default();
                 let whole = whole.members.as_deref().unwrap_or_default();
-                beside(out.members.get_or_insert_with(Vec::new), listed, whole);
+                let yours = out.members.get_or_insert_with(Vec::new);
+                beside(yours, listed, whole, GroupMember::is_same_as);
             }
             _ => {}
         }
@@ -307,10 +318,11 @@ pub fn with_untold(edit: Contact, listed: &Contact, whole: &Contact) -> Contact 
     out
 }
 
-/// Put what `listed` leaves out of `whole` after `yours`.
-fn beside<T: Clone + PartialEq>(yours: &mut Vec<T>, listed: &[T], whole: &[T]) {
-    let untold = whole.iter().filter(|it| !listed.contains(it));
-    let more: Vec<T> = untold.filter(|it| !yours.contains(it)).cloned().collect();
+/// Put what `listed` leaves out of `whole` after `yours`. `same` says which are the same.
+fn beside<T: Clone>(yours: &mut Vec<T>, listed: &[T], whole: &[T], same: impl Fn(&T, &T) -> bool) {
+    let has = |list: &[T], one: &T| list.iter().any(|other| same(other, one));
+    let untold = whole.iter().filter(|it| !has(listed, it));
+    let more: Vec<T> = untold.filter(|it| !has(yours, it)).cloned().collect();
     yours.extend(more);
 }
 
@@ -324,7 +336,7 @@ pub fn still_the_one_to_delete(now: &Contact, seen: &Contact) -> bool {
 mod tests {
     use super::*;
     use crate::change::Found;
-    use crate::{ContactAddress, ContactValue, GroupMember};
+    use crate::{ContactAddress, ContactValue};
     use chrono::{NaiveDate, TimeZone, Utc};
 
     fn value(value: &str, label: &str) -> ContactValue {
@@ -336,8 +348,8 @@ mod tests {
 
     fn member(email: &str) -> GroupMember {
         GroupMember {
-            name: None,
             email: email.into(),
+            ..GroupMember::default()
         }
     }
 
@@ -485,6 +497,36 @@ mod tests {
         let edit = group(&[member("grace@example.com")]);
         let over = with_untold(edit, &listed, &whole);
         assert_eq!(over.members, Some(vec![member("grace@example.com"), mary]));
+    }
+
+    /// Two may share an address, and a new address makes nobody else of a member.
+    #[test]
+    fn a_member_is_whom_the_provider_names() {
+        let named = |name: &str, email: &str, reference: &str| GroupMember {
+            name: Some(name.into()),
+            email: email.into(),
+            reference: (!reference.is_empty()).then(|| reference.into()),
+        };
+        let same = |a: &[GroupMember], b: &[GroupMember]| {
+            let group = |members: &[GroupMember]| Contact {
+                members: Some(members.to_vec()),
+                ..ada()
+            };
+            let same = ContactField::Members.same(&group(a), &group(b));
+            assert_eq!(same, ContactField::Members.same(&group(b), &group(a)));
+            same
+        };
+        let (bo, cy) = (named("Bo", "x@x.org", "1"), named("Cy", "x@x.org", "2"));
+        assert!(same(&[bo.clone(), cy.clone()], &[cy.clone(), bo.clone()]));
+        assert!(!same(&[bo.clone(), cy.clone()], &[bo.clone()]));
+        assert!(same(&[bo.clone()], &[named("Bo B", "bo@x.org", "1")]));
+        // Whoever was typed is known by the address.
+        assert!(same(&[bo.clone()], &[named("", "X@x.org", "")]));
+        assert!(!same(&[bo], &[named("Bo", "", "")]));
+        let (dee, eve) = (named("Dee", "", "3"), named("Eve", "", ""));
+        assert!(same(&[dee.clone()], &[named("Dee", "", "")]));
+        assert!(!same(&[dee], &[eve]));
+        assert!(!ContactField::Members.same(&ada(), &with(&[|c| c.members = Some(Vec::new())])));
     }
 
     /// Yours and theirs both stay where they are of different things. Of the same

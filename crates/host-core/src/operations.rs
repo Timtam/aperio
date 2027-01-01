@@ -900,8 +900,7 @@ impl Waits for Contact {
         (seen, now): (&Self, Self),
     ) -> DbResult<Self> {
         let in_part = |book: ContactList| book.limits.listed_in_part;
-        let may_hide = now.members.is_some()
-            || now.has_photo
+        let may_hide = now.has_photo
             || seen.has_photo
             || contact_list_row(c, account, list)?.is_some_and(in_part);
         Ok(match may_hide {

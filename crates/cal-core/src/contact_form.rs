@@ -115,7 +115,8 @@ pub fn contact_form(on: ContactFormOn) -> ContactForm {
     };
     let text = Option::unwrap_or_default;
     let members = contact.members.as_deref();
-    let lines: Vec<_> = members.unwrap_or_default().iter().map(line_of).collect();
+    let lines = members.unwrap_or_default().iter().map(line_of);
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
     ContactForm {
         list_id: contact.list_id,
         display_name: contact.display_name,
@@ -306,20 +307,30 @@ impl ContactForm {
     }
 
     /// Those its lines name, or the first line that names no address. One `before` had
-    /// already is taken from there, whatever its provider calls an address.
+    /// already is taken from there, whatever its provider knows of them. Those that stand on no
+    /// line stay, as nobody can have taken them out.
     fn members_over(&self, before: Option<&Contact>) -> Result<Vec<GroupMember>, String> {
         let had = before.and_then(|contact| contact.members.as_deref());
         let had = had.unwrap_or_default();
         let lines = self.members.lines().map(str::trim);
         let lines = lines.filter(|line| !line.is_empty());
+        // Two of them may be called the same: each line stands for one.
+        let mut left: Vec<&GroupMember> = had.iter().collect();
         let member = |line: &str| {
-            let known = had.iter().find(|member| line_of(member).trim() == line);
+            let known = left.iter().position(|member| line_of(member) == line);
             known
-                .cloned()
+                .map(|at| left.remove(at).clone())
+                .or_else(|| had.iter().find(|member| line_of(member) == line).cloned())
                 .or_else(|| member_on(line))
                 .ok_or_else(|| line.to_owned())
         };
-        lines.map(member).collect()
+        let mut members = lines.map(member).collect::<Result<Vec<_>, _>>()?;
+        members.extend(
+            left.into_iter()
+                .filter(|it| line_of(it).is_empty())
+                .cloned(),
+        );
+        Ok(members)
     }
 }
 
@@ -381,18 +392,25 @@ fn address(row: &TypedAddress) -> Option<ContactAddress> {
     })
 }
 
-/// The line `member` stands on.
+/// The line `member` stands on. Nothing where nobody knows who it is.
 fn line_of(member: &GroupMember) -> String {
-    match member.name.as_deref().and_then(said) {
-        Some(name) => format!("{name} <{}>", member.email),
-        None => member.email.clone(),
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = words(member.name.as_deref().unwrap_or_default());
+    match (name, words(&member.email)) {
+        (name, email) if email.is_empty() => name,
+        (name, email) if name.is_empty() => email,
+        (name, email) => format!("{name} <{email}>"),
     }
 }
 
 /// Whom `line` names, by an address.
 fn member_on(line: &str) -> Option<GroupMember> {
     let (name, email) = crate::attendee::parse(line);
-    is_mail_address(&email).then_some(GroupMember { name, email })
+    is_mail_address(&email).then_some(GroupMember {
+        name,
+        email,
+        reference: None,
+    })
 }
 
 /// The biggest picture taken. Every CardDAV and Exchange server Aperio speaks to takes that

@@ -357,6 +357,7 @@ fn member(name: &str, email: &str) -> GroupMember {
     GroupMember {
         name: Some(name.into()),
         email: email.into(),
+        reference: None,
     }
 }
 
@@ -533,6 +534,11 @@ async fn members_a_book_does_not_know_are_named_before() {
                 member("Emmy", "emmy@example.org"),
                 member("Sofja", "sofja@example.org"),
                 member("Grace", ""),
+                // Whom nobody knows is not named, and goes nowhere.
+                GroupMember {
+                    reference: Some("9".into()),
+                    ..GroupMember::default()
+                },
             ]);
         });
         m.reads().await;
