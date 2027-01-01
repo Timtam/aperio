@@ -3,6 +3,7 @@
 //! questions and sets a plain field itself; whatever takes another field along is asked for
 //! here.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
@@ -13,8 +14,8 @@ use crate::message::{key, Message};
 use crate::task_priority::normal_priority;
 use crate::task_repeat::{RepeatEnds, RepeatShown, RepeatTakes, TaskRepeat};
 use crate::{
-    ColorLabelId, NewTask, RecurrenceFrequency, Reminder, Task, TaskAssignment, TaskEffort,
-    TaskPriority, TaskStatus, TaskUser, Weekday,
+    recurrence_needs_extras, ColorLabelId, NewTask, RecurrenceFrequency, Reminder, Task,
+    TaskAssignment, TaskEffort, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, Weekday,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,6 +40,9 @@ pub struct TaskForm {
     pub deadline_reminder_days: Option<i64>,
     pub description: String,
     pub repeat: TaskRepeat,
+    /// It had a repeat at some time since it was opened. The field for it then stays where
+    /// the list keeps none, so that it can be ended.
+    pub had_repeat: bool,
     pub reminders: Vec<Reminder>,
     pub color_label: Option<ColorLabelId>,
     pub assignees: Vec<TaskUser>,
@@ -179,7 +183,7 @@ pub struct TaskFormShown {
     pub until: bool,
     /// When it is reminded of its deadline. Empty where it has none.
     pub reminder_days: Vec<ReminderDays>,
-    /// None where the list keeps none.
+    /// None where the list keeps none, and the form has had none.
     pub repeat: Option<RepeatShown>,
     /// When it was done.
     pub completed: Option<Message>,
@@ -239,6 +243,59 @@ impl Default for TaskListTakes {
             task_span: false,
             task_assignment: TaskAssignment::None,
             recurrence: RepeatTakes::default(),
+        }
+    }
+}
+
+impl TaskListTakes {
+    /// What the list keeps of a repeat.
+    fn repeats(&self) -> Cow<'_, RepeatTakes> {
+        match self.task_recurrence {
+            true => Cow::Borrowed(&self.recurrence),
+            false => Cow::Owned(RepeatTakes::none(self.recurrence.on_demand)),
+        }
+    }
+
+    /// What the list keeps of `rule`, the repeat of a task that is due on `day`: none of it,
+    /// a plainer one, or all.
+    pub(crate) fn kept_of(
+        &self,
+        rule: &TaskRecurrence,
+        day: Option<NaiveDate>,
+    ) -> Option<TaskRecurrence> {
+        match recurrence_needs_extras(rule) {
+            true => self.recurrence.on_demand.then(|| rule.clone()),
+            false => self.repeats().kept_of(rule, day),
+        }
+    }
+
+    /// `task` without the times and what of its repeat the list does not keep.
+    #[must_use]
+    pub fn held(&self, task: Task) -> Task {
+        let day = task.scheduled_date.or(task.deadline_date);
+        let rule = task.recurrence.as_ref();
+        let time = |time: Option<NaiveTime>| time.filter(|_| self.task_time_of_day);
+        Task {
+            recurrence: rule.and_then(|rule| self.kept_of(rule, day)),
+            scheduled_time: time(task.scheduled_time),
+            scheduled_end_time: time(task.scheduled_end_time),
+            deadline_time: time(task.deadline_time),
+            ..task
+        }
+    }
+
+    /// [`Self::held`] for a new one.
+    #[must_use]
+    pub fn held_new(&self, task: NewTask) -> NewTask {
+        let day = task.scheduled_date.or(task.deadline_date);
+        let rule = task.recurrence.as_ref();
+        let time = |time: Option<NaiveTime>| time.filter(|_| self.task_time_of_day);
+        NewTask {
+            recurrence: rule.and_then(|rule| self.kept_of(rule, day)),
+            scheduled_time: time(task.scheduled_time),
+            scheduled_end_time: time(task.scheduled_end_time),
+            deadline_time: time(task.deadline_time),
+            ..task
         }
     }
 }
@@ -308,6 +365,7 @@ pub fn task_form(on: TaskFormOn) -> TaskForm {
             deadline_reminder_days: None,
             description: String::new(),
             repeat: TaskRepeat::default(),
+            had_repeat: false,
             reminders: Vec::new(),
             color_label: None,
             assignees: Vec::new(),
@@ -327,6 +385,7 @@ impl TaskForm {
             deadline: TypedDay::of(task.deadline_date, task.deadline_time, None),
             unimportant: normal_priority(Some(task.priority)),
             repeat: TaskRepeat::from(task.recurrence.as_ref()),
+            had_repeat: task.recurrence.is_some(),
             title: task.title,
             list_id: task.list_id,
             section_id: task.section_id,
@@ -391,7 +450,8 @@ impl TaskForm {
                 self.deadline_reminder_days = None;
             }
             TaskFormChange::Frequency { to, takes } => {
-                self.repeat.turn(to, &takes.unwrap_or_default().recurrence);
+                self.repeat.turn(to, &takes.unwrap_or_default().repeats());
+                self.had_repeat |= to.is_some();
             }
             TaskFormChange::Weekdays { to } => self.repeat.fall_on(to),
             TaskFormChange::Ends { to, today } => {
@@ -422,6 +482,7 @@ impl TaskForm {
             color_label: earlier.color_label,
             reminders: earlier.reminders,
             repeat: TaskRepeat::from(earlier.recurrence.as_ref()),
+            had_repeat: self.had_repeat || earlier.recurrence.is_some(),
             deadline_reminder_days: earlier.deadline_reminder_days,
             ..self
         };
@@ -454,15 +515,19 @@ impl TaskForm {
                 && self.planned.day.is_some()
                 && self.planned.time.is_some(),
             reminder_days: self.reminder_days(),
-            repeat: takes
-                .task_recurrence
-                .then(|| self.repeat.shown(&takes.recurrence)),
+            repeat: self
+                .shows_repeat(&takes)
+                .then(|| self.repeat.shown(&takes.repeats())),
             completed: done_at.map(|at| {
                 let said = key("dialogs.task.fields.completedAt");
                 said.with("date", at).into()
             }),
             subtasks: takes.subtasks,
         }
+    }
+
+    fn shows_repeat(&self, takes: &TaskListTakes) -> bool {
+        takes.task_recurrence || self.had_repeat
     }
 
     fn reminder_days(&self) -> Vec<ReminderDays> {
@@ -515,6 +580,7 @@ impl TaskForm {
             planned: day(&self.planned),
             deadline: day(&self.deadline),
             repeat: TaskRepeat::default(),
+            had_repeat: false,
             left_on: BTreeMap::new(),
             ..self.clone()
         }
@@ -527,7 +593,7 @@ impl TaskForm {
             () if self.title.trim().is_empty() => "titleRequired",
             () if self.list_id.is_empty() => "listRequired",
             () if !subtasks.is_empty() && !takes.subtasks => "subtasks.listNoSubtasks",
-            () if takes.task_recurrence && self.repeat.lacks_its_end() => {
+            () if self.shows_repeat(takes) && self.repeat.lacks_its_end() => {
                 "recurrence.untilRequired"
             }
             () => return None,
@@ -536,18 +602,16 @@ impl TaskForm {
     }
 
     /// The task it makes of `task`. A field nobody touched stays as it was stored, and so
-    /// does what its list does not keep and the form therefore does not show.
+    /// does what its list does not keep and the form therefore does not show. Before that is
+    /// lost in another list it is asked about ([`crate::task_questions::ask_lost`]).
     #[must_use]
     pub fn over(self, task: &Task, takes: &TaskListTakes) -> Task {
         let stays = self.list_id == task.list_id;
         let (day, time, until) = self.planned.counts();
         let (due, due_time, _) = self.deadline.counts();
-        let recurrence = match takes.task_recurrence {
-            true if self.repeat == TaskRepeat::from(task.recurrence.as_ref()) => {
-                task.recurrence.clone()
-            }
-            true => self.repeat.rule(),
-            false => task.recurrence.clone().filter(|_| stays),
+        let recurrence = match self.repeat == TaskRepeat::from(task.recurrence.as_ref()) {
+            true => task.recurrence.clone(),
+            false => self.repeat.rule(),
         };
         Task {
             title: text_kept(&self.title, Some(&task.title)).unwrap_or_default(),
@@ -594,7 +658,7 @@ impl TaskForm {
             deadline_date: due,
             deadline_time: due_time,
             deadline_reminder_days: self.deadline_reminder_days.filter(|_| due.is_some()),
-            recurrence: self.repeat.rule().filter(|_| takes.task_recurrence),
+            recurrence: self.repeat.rule(),
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,

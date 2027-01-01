@@ -24,7 +24,9 @@
   },
   "reminders": {
     "after_start": true,
-    "before_end": true
+    "before_end": true,
+    "fixed_time": true,
+    "app_start": true
   },
   "tasks": {
     "task_span": true,
@@ -34,7 +36,13 @@
     "subtasks": true,
     "move_between_projects": true,
     "create_lists": true,
-    "delete_lists": true
+    "delete_lists": true,
+    "reminders": {
+      "after_start": true,
+      "fixed_time": true,
+      "app_start": true,
+      "sounds": true
+    }
   },
   "account": {
     "fields": [

@@ -335,7 +335,7 @@ impl SyncRoundReport {
         // Sticky across the round's several logs: one log that moved a marker
         // is enough, and a later quiet log must not unset it.
         self.day_markers_touched |= report.day_markers_touched;
-        self.event_reminders_touched |= report.event_reminders_touched;
+        self.reminders_touched |= report.reminders_touched;
     }
 }
 

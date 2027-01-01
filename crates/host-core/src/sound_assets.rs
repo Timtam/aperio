@@ -452,6 +452,12 @@ fn referenced_hashes(db: &SharedConn) -> rusqlite::Result<HashSet<String>> {
             SELECT json_extract(r.value, '$.sound.source.sha256') AS hash
               FROM tasks, json_each(tasks.reminders) AS r
             UNION
+            SELECT json_extract(r.value, '$.sound.source.sha256') AS hash
+              FROM event_local_reminders AS own, json_each(own.reminders) AS r
+            UNION
+            SELECT json_extract(r.value, '$.sound.source.sha256') AS hash
+              FROM task_local_reminders AS own, json_each(own.reminders) AS r
+            UNION
             SELECT json_extract(value, '$.source.sha256') AS hash
               FROM user_prefs WHERE key LIKE 'sound.%'
         )
@@ -693,6 +699,34 @@ mod tests {
         assert_eq!(set.len(), 2);
         assert!(set.contains(&hash1));
         assert!(set.contains(&hash2));
+    }
+
+    /// A reminder that only Aperio has rings with its own sound on every device.
+    #[test]
+    fn referenced_hashes_collects_from_the_reminders_only_aperio_has() {
+        let (_tmp, db) = fresh_db();
+        let shared = db.shared();
+        let hashes = ["d".repeat(64), "e".repeat(64)];
+        let rows = [
+            (
+                "event_local_reminders (title, starts_at, calendar_id, event_id",
+                "'Standup', '2027-01-04T08:00:00Z', ",
+                &hashes[0],
+            ),
+            ("task_local_reminders (list_id, task_id", "", &hashes[1]),
+        ];
+        for (table, more, hash) in rows {
+            let reminders = format!(
+                r#"[{{"kind":{{"type":"app_start"}},"sound":{{"source":{{"type":"custom","sha256":"{hash}"}},"volume":50}}}}]"#
+            );
+            let sql = format!(
+                "INSERT INTO {table}, reminders, updated_at) VALUES ({more}'l', 'i', ?, ?)"
+            );
+            let conn = shared.lock().unwrap();
+            conn.execute(&sql, params![reminders, Utc::now().to_rfc3339()])
+                .unwrap();
+        }
+        assert_eq!(referenced_hashes(&shared).unwrap(), hashes.into());
     }
 
     fn insert_user_pref(db: &SharedConn, key: &str, value: &str) {

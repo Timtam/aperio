@@ -25,7 +25,7 @@ use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
     ItemKind, MovedFrom, NewEvent, PlacedReminder, RecurrenceEnd, RecurrenceFrequency, Reminder,
-    ReminderKind, Series, SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
+    ReminderKind, Series, SoundConfig, Task, TaskRecurrence, TaskUser, Zone,
 };
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
@@ -37,11 +37,12 @@ use tracing::{debug, warn};
 
 use crate::account_traffic::for_something_waited_for;
 use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::cache::{own_person_asked, CacheStore, Lookup, SyncScope};
+use crate::cache::{native_id, own_person_asked, CacheStore, Lookup, SyncScope};
 use crate::calendar_settings::default_reminders_key;
 use crate::db::{DbResult, SharedConn};
 use crate::registry::AdapterRegistry;
 use crate::sound::{ContainerKind, SoundPrefs};
+use crate::task_reminders::{kept_by_list, tasks_with_some, Kept};
 use crate::user_prefs::{settings, UserPrefsRepo};
 
 /// One concrete reminder occurrence, after expanding recurrence and resolving
@@ -139,15 +140,9 @@ const TASK_QUERY: &str = "SELECT id, title, \
     reminders, recurrence, list_id, status, moved_from FROM tasks \
     WHERE id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')";
 
-/// A done or cancelled task reminds of nothing. Its reminders stay on it (a
-/// task reopened rings again), but no scan turns them into triggers. Until
-/// 2026-11 no scan asked, so a task ticked off before its reminder still
-/// rang, and an "on next app start" one rang at every start.
-fn task_is_finished(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Completed | TaskStatus::Cancelled)
-}
-
-/// [`task_is_finished`] for the `status` column of the local store.
+/// [`cal_core::TaskStatus::is_over`] for the `status` column of the local store. A done or cancelled task
+/// reminds of nothing. Its reminders stay on it (a task reopened rings again), but no scan
+/// turns them into triggers.
 fn stored_status_is_finished(status: Option<&str>) -> bool {
     matches!(status, Some("completed") | Some("cancelled"))
 }
@@ -414,7 +409,9 @@ pub async fn enumerate_external_scan(
 
     // ── Task lists → tasks ────────────────────────────────────────────────
     for (account_id, adapter) in registry.snapshot_task_adapters() {
-        if device_accounts.contains(&account_id) {
+        // Its own reminders ring by themselves, not those Aperio keeps of its tasks.
+        let device_local = device_accounts.contains(&account_id);
+        if device_local && pass.kept_of_tasks.is_empty() {
             continue;
         }
         // "me" for this account, so a shared list's tasks assigned only to
@@ -435,6 +432,9 @@ pub async fn enumerate_external_scan(
             continue;
         };
         for list in lists {
+            if device_local && !pass.kept_of_tasks.contains_key(&list.id) {
+                continue;
+            }
             let Some(tasks) = read
                 .read(
                     SyncScope::Tasks,
@@ -447,7 +447,8 @@ pub async fn enumerate_external_scan(
                 continue;
             };
             let tasks = tasks_that_ring(cache, &account_id, &list.id, tasks);
-            acc.extend(pass.task_list_triggers(tasks, me.as_ref()));
+            let whose = (me.as_ref(), device_local);
+            acc.extend(pass.task_list_triggers(&list.id, tasks, whose));
         }
     }
 
@@ -639,13 +640,14 @@ pub async fn external_task_list_triggers(
     let Some(account_id) = registry.account_for_task_list(list_id) else {
         return ContainerTriggers::Unread;
     };
-    if device_local_accounts(db).contains(&account_id) {
+    let device_local = device_local_accounts(db).contains(&account_id);
+    let pass = ExternalPass::load(db);
+    if device_local && !pass.kept_of_tasks.contains_key(list_id) {
         return ContainerTriggers::Read(Vec::new());
     }
     let Some(adapter) = registry.task_adapter(&account_id) else {
         return ContainerTriggers::Unread;
     };
-    let pass = ExternalPass::load(db);
     let mut read = FamilyRead::new(cache, &account_id);
     let me = read.person(adapter.as_ref()).await;
     let tasks = read
@@ -659,7 +661,8 @@ pub async fn external_task_list_triggers(
     match tasks {
         Some(tasks) => {
             let tasks = tasks_that_ring(cache, &account_id, list_id, tasks);
-            ContainerTriggers::Read(pass.task_list_triggers(tasks, me.as_ref()))
+            let whose = (me.as_ref(), device_local);
+            ContainerTriggers::Read(pass.task_list_triggers(list_id, tasks, whose))
         }
         None => ContainerTriggers::Unread,
     }
@@ -739,6 +742,8 @@ struct ExternalPass {
     day_start: NaiveTime,
     /// The reminders Aperio keeps for single events of these calendars.
     event_local: EventLocalReminderMap,
+    /// Those it keeps for tasks, by the lists that have some.
+    kept_of_tasks: HashMap<String, Kept>,
 }
 
 impl ExternalPass {
@@ -756,6 +761,7 @@ impl ExternalPass {
             sound_prefs: SoundPrefs::load(db),
             day_start: day_start_time(db),
             event_local: event_local_reminder_map(db),
+            kept_of_tasks: kept_of_tasks(db),
         }
     }
 
@@ -792,14 +798,34 @@ impl ExternalPass {
         )
     }
 
-    /// The triggers of one list's tasks: only those that are mine or nobody's.
-    fn task_list_triggers(&self, tasks: Vec<Task>, me: Option<&TaskUser>) -> Vec<Trigger> {
-        let mine: Vec<Task> = tasks
-            .into_iter()
-            .filter(|t| is_mine_or_unassigned(&t.assignees, me))
-            .collect();
-        task_triggers(&mine, &self.sound_prefs, self.from, self.to)
+    /// The triggers of the tasks of `list`. What its provider stores of reminders rings for
+    /// those that are mine or nobody's, and not where the device rings by that itself. What
+    /// Aperio keeps of them somebody set here, so it always does.
+    fn task_list_triggers(
+        &self,
+        list: &str,
+        mut tasks: Vec<Task>,
+        (me, rings_itself): (Option<&TaskUser>, bool),
+    ) -> Vec<Trigger> {
+        let kept = self.kept_of_tasks.get(list);
+        for task in &mut tasks {
+            if rings_itself || !is_mine_or_unassigned(&task.assignees, me) {
+                task.reminders = kept.map_or(Vec::new(), |kept| kept.reminders_of(task).to_vec());
+            }
+        }
+        task_triggers(&tasks, &self.sound_prefs, self.from, self.to)
     }
+}
+
+/// What Aperio keeps of the reminders of tasks. Unread, none of them rings in this pass.
+fn kept_of_tasks(db: &SharedConn) -> HashMap<String, Kept> {
+    let Ok(conn) = db.lock() else {
+        return HashMap::new();
+    };
+    kept_by_list(&conn).unwrap_or_else(|err| {
+        warn!(%err, "reminder scan: what Aperio keeps of tasks could not be read");
+        HashMap::new()
+    })
 }
 
 /// The device-local accounts (iOS EventKit / Android CalendarProvider). They
@@ -1069,7 +1095,7 @@ const APP_START_LOOKBACK_DAYS: i64 = 400;
 /// either, its LATEST past occurrence, so each occurrence that passes rings
 /// once at the next start, and several missed ones ring once (Toni,
 /// 2026-11-08). A done or cancelled task rings for nothing
-/// (`task_is_finished`).
+/// ([`cal_core::TaskStatus::is_over`]).
 ///
 /// Until 2026-11 nothing remembered what had rung and no status was asked: a
 /// task due yesterday rang at every start for as long as it existed, ticked
@@ -1161,18 +1187,74 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
         }
     }
 
+    for due in app_start_tasks(&conn) {
+        let asks = |r: &&Reminder| matches!(r.kind, ReminderKind::AppStart);
+        if !due.reminders.iter().any(|r| asks(&r)) {
+            continue;
+        }
+        let past = due.dues.iter().filter_map(|(due, recurrence)| {
+            latest_past_moment(*due, recurrence.as_ref(), None, false, now)
+        });
+        let Some(moment) = past.max().filter(|m| within(*m)) else {
+            continue;
+        };
+        // An account can name a task by its version as well, and by its address once it is
+        // read; a new one rang under the name Aperio gave it.
+        let (own, after) = (native_id(&due.id), due.id.split_once('|'));
+        let mut names = [Some(own), after.map(|(_, id)| id), due.was.as_deref()]
+            .into_iter()
+            .flatten();
+        if names.any(|id| already(ItemKind::Task, id, false, moment)) {
+            continue;
+        }
+        for r in due.reminders.iter().filter(asks) {
+            acc.push(Trigger {
+                item_id: due.id.clone(),
+                item_kind: ItemKind::Task,
+                container_id: due.list.clone(),
+                title: due.title.clone(),
+                body: late_words(moment, false),
+                trigger_at: now,
+                relevant_until: moment,
+                start: moment,
+                all_day: false,
+                sound: sound_prefs.resolve(
+                    r.sound.as_ref(),
+                    &due.id,
+                    ContainerKind::TaskList,
+                    &due.list,
+                ),
+                absolute: false,
+                was: due.was.clone(),
+            });
+        }
+    }
+    acc
+}
+
+/// A task that may ring at the start of the app.
+struct AppStartTask {
+    id: String,
+    title: String,
+    list: String,
+    reminders: Vec<Reminder>,
+    dues: Vec<(DateTime<Utc>, Option<EventRecurrence>)>,
+    was: Option<String>,
+}
+
+/// The tasks with reminders that are not finished: those of Aperio's own, and those of an
+/// account, with what Aperio keeps of them. No provider stores such a reminder.
+fn app_start_tasks(conn: &rusqlite::Connection) -> Vec<AppStartTask> {
+    let mut found = Vec::new();
     if let Ok(mut stmt) = conn.prepare(TASK_QUERY) {
         if let Ok(mut rows) = stmt.query(params![]) {
             while let Some(row) = rows.next().unwrap_or(None) {
-                let id: String = row.get(0).unwrap_or_default();
-                let title: String = row.get(1).unwrap_or_default();
                 let scheduled_date: Option<String> = row.get(2).unwrap_or(None);
                 let scheduled_time: Option<String> = row.get(3).unwrap_or(None);
                 let deadline_date: Option<String> = row.get(4).unwrap_or(None);
                 let deadline_time: Option<String> = row.get(5).unwrap_or(None);
                 let reminders_json: Option<String> = row.get(6).unwrap_or(None);
                 let recurrence_json: Option<String> = row.get(7).unwrap_or(None);
-                let list_id: String = row.get(8).unwrap_or_default();
                 let status: Option<String> = row.get(9).unwrap_or(None);
                 let moved_json: Option<String> = row.get(10).unwrap_or(None);
                 if stored_status_is_finished(status.as_deref()) {
@@ -1181,12 +1263,6 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 let Some(reminders) = parse_reminders(reminders_json.as_deref()) else {
                     continue;
                 };
-                if !reminders
-                    .iter()
-                    .any(|r| matches!(r.kind, ReminderKind::AppStart))
-                {
-                    continue;
-                }
                 // A series of tasks repeats the way the regular scan and the
                 // views read it.
                 let rule = recurrence_json.and_then(|json| serde_json::from_str(&json).ok());
@@ -1195,43 +1271,39 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                     day_and_time(scheduled_date, scheduled_time),
                     day_and_time(deadline_date, deadline_time),
                 );
-                let dues = task_dues(days, moved.unwrap_or_default(), rule.as_ref());
-                let past = dues.iter().filter_map(|(due, recurrence)| {
-                    latest_past_moment(*due, recurrence.as_ref(), None, false, now)
+                found.push(AppStartTask {
+                    id: row.get(0).unwrap_or_default(),
+                    title: row.get(1).unwrap_or_default(),
+                    list: row.get(8).unwrap_or_default(),
+                    reminders,
+                    dues: task_dues(days, moved.unwrap_or_default(), rule.as_ref()),
+                    was: None,
                 });
-                let Some(moment) = past.max().filter(|m| within(*m)) else {
-                    continue;
-                };
-                if already(ItemKind::Task, &id, false, moment) {
-                    continue;
-                }
-                for r in &reminders {
-                    if matches!(r.kind, ReminderKind::AppStart) {
-                        acc.push(Trigger {
-                            item_id: id.clone(),
-                            item_kind: ItemKind::Task,
-                            container_id: list_id.clone(),
-                            title: title.clone(),
-                            body: late_words(moment, false),
-                            trigger_at: now,
-                            relevant_until: moment,
-                            start: moment,
-                            all_day: false,
-                            sound: sound_prefs.resolve(
-                                r.sound.as_ref(),
-                                &id,
-                                ContainerKind::TaskList,
-                                &list_id,
-                            ),
-                            absolute: false,
-                            was: None,
-                        });
-                    }
-                }
             }
         }
     }
-    acc
+    let of_accounts = tasks_with_some(conn).unwrap_or_else(|err| {
+        warn!(%err, "app start: what Aperio keeps of tasks could not be read");
+        Vec::new()
+    });
+    let open = of_accounts
+        .into_iter()
+        .filter(|task| !task.status.is_over());
+    found.extend(open.map(|task| {
+        let days = (
+            (task.scheduled_date, task.scheduled_time),
+            (task.deadline_date, task.deadline_time),
+        );
+        AppStartTask {
+            dues: task_dues(days, task.moved_from, task.recurrence.as_ref()),
+            id: task.id,
+            title: task.title,
+            list: task.list_id,
+            reminders: task.reminders,
+            was: task.was,
+        }
+    }));
+    found
 }
 
 /// The entry's latest moment at or before `now`: `first` itself without a
@@ -1360,12 +1432,16 @@ pub fn mark_app_start_moments(db: &SharedConn, rung: &[AppStartRung]) {
         }
     };
     for t in rung {
+        let id = match t.item_kind {
+            ItemKind::Task => native_id(&t.item_id),
+            ItemKind::Event => &t.item_id,
+        };
         if let Err(err) = conn.execute(
             "INSERT OR IGNORE INTO app_start_rung (item_kind, item_id, moment, rung_at)
              VALUES (?, ?, ?, ?)",
             params![
                 t.item_kind.as_str(),
-                t.item_id,
+                id,
                 app_start_key(t.item_kind, t.all_day, t.start, &Local),
                 now.to_rfc3339()
             ],
@@ -2042,7 +2118,7 @@ fn task_triggers(
 ) -> Vec<Trigger> {
     let mut out = Vec::new();
     for t in tasks {
-        if t.reminders.is_empty() || task_is_finished(t.status) {
+        if t.reminders.is_empty() || t.status.is_over() {
             continue;
         }
         let days = (
@@ -5813,6 +5889,120 @@ mod tests {
                 .filter(|t| t.item_kind == ItemKind::Task)
                 .collect();
             assert_eq!(moments(&of_list), moments(&refreshed));
+        }
+
+        /// What Aperio is to keep of the task `id` of `list-1`.
+        fn kept(shared: &SharedConn, id: &str, reminder: Reminder) {
+            let row = cal_core::TaskLocalReminders {
+                list_id: "list-1".into(),
+                task_id: id.into(),
+                reminders: vec![reminder],
+                updated_at: "2026-11-09T00:00:00Z".into(),
+            };
+            crate::task_reminders::put(&shared.lock().unwrap(), &row).unwrap();
+        }
+
+        /// A reminder Aperio keeps itself rings beside those of the provider, and also for a
+        /// task of somebody else: you set it here. The phone rings by its own ones, and by
+        /// none of these.
+        #[tokio::test]
+        async fn what_aperio_keeps_of_a_task_rings_whoever_has_it() {
+            for on_device in [false, true] {
+                let db = DbHandle::open_in_memory().expect("in-memory db");
+                let shared = db.shared();
+                let cache = CacheStore::new(db.clone());
+                add_account(&shared);
+                if on_device {
+                    let conn = shared.lock().unwrap();
+                    let sql = "UPDATE accounts SET adapter_kind = ?1";
+                    conn.execute(sql, [AdapterKind::DEVICE_CALENDAR]).unwrap();
+                }
+                let tasks = vec![
+                    due_tomorrow("mine", vec![user("me")]),
+                    due_tomorrow("theirs", vec![user("someone-else")]),
+                ];
+                let account = Account::new(Vec::new(), tasks, Some(user("me")));
+                let registry = registry_with(Arc::new(account));
+                let rings = || async {
+                    let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+                    let alone =
+                        external_task_list_triggers(&registry, &cache, &shared, "list-1").await;
+                    let ContainerTriggers::Read(alone) = alone else {
+                        panic!("a routed list is read");
+                    };
+                    assert_eq!(moments(&full), moments(&alone));
+                    ids(&alone)
+                };
+                let of_provider: &[&str] = if on_device { &[] } else { &["mine"] };
+                assert_eq!(rings().await, of_provider);
+                kept(&shared, "mine", rel(60));
+                kept(&shared, "theirs", rel(60));
+                let all = [of_provider, &["mine", "theirs"]].concat();
+                assert_eq!(rings().await, all, "{on_device}");
+            }
+        }
+
+        /// No provider stores one that rings when the app is opened.
+        #[test]
+        fn one_aperio_keeps_rings_when_the_app_is_opened() {
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            let yesterday = Local::now().date_naive() - ChronoDuration::days(1);
+            let past = |id: &str, status| Task {
+                deadline_date: Some(yesterday),
+                status,
+                ..due_tomorrow(id, Vec::new())
+            };
+            let done = past("done", cal_core::TaskStatus::Completed);
+            let open = past("open", cal_core::TaskStatus::Open);
+            keep(&cache, &shared, &[], &[], &[done, open]);
+            assert!(enumerate_app_start_triggers(&shared).is_empty());
+            for id in ["done", "open", "gone"] {
+                let at_start = Reminder {
+                    kind: ReminderKind::AppStart,
+                    sound: None,
+                };
+                kept(&shared, id, at_start);
+            }
+            let rings = enumerate_app_start_triggers(&shared);
+            assert_eq!(ids(&rings), ["open"]);
+            assert_eq!(rings[0].container_id, "list-1");
+        }
+
+        /// Exchange names a task anew by each change, and CalDAV by its address as well once
+        /// it is read: that has nothing ring once more.
+        #[test]
+        fn one_that_rang_rings_no_more_by_another_id_of_its_task() {
+            let yesterday = Local::now().date_naive() - ChronoDuration::days(1);
+            for (key, rang, now) in [
+                ("item", "item|version-1", "item|version-2"),
+                ("uid", "uid", "/list/uid.ics|uid"),
+            ] {
+                let db = DbHandle::open_in_memory().expect("in-memory db");
+                let shared = db.shared();
+                let cache = CacheStore::new(db.clone());
+                add_account(&shared);
+                let stands_as = |id: &str| {
+                    let due = Task {
+                        deadline_date: Some(yesterday),
+                        ..due_tomorrow(id, Vec::new())
+                    };
+                    keep(&cache, &shared, &[], &[], &[due]);
+                };
+                let at_start = Reminder {
+                    kind: ReminderKind::AppStart,
+                    sound: None,
+                };
+                kept(&shared, key, at_start);
+                stands_as(rang);
+                let rings = enumerate_app_start_triggers(&shared);
+                assert_eq!(ids(&rings), [rang]);
+                mark_app_start_rung(&shared, &rings);
+                stands_as(now);
+                assert!(enumerate_app_start_triggers(&shared).is_empty(), "{now}");
+            }
         }
 
         #[tokio::test]

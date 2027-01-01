@@ -48,6 +48,7 @@ use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::task_reminders::TaskReminders;
 
 mod ahead;
 mod days;
@@ -74,7 +75,7 @@ pub use list::{
     OldSeries, PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews,
     PendingOrigin, PendingWhat, SeriesSince,
 };
-pub(crate) use new_items::{key_of_new, name_for, still_to_come, Along};
+pub(crate) use new_items::{key_of_new, name_for, stands_as, still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};
 pub use runner::Run;
 use split::SplitPart;
@@ -712,6 +713,18 @@ impl Waits for Task {
         sending: Sending<Self>,
     ) -> cal_core::Result<Option<Self>> {
         runner::send_task(adapters.tasks()?, sending).await
+    }
+
+    fn is_over(
+        operations: &Operations,
+        kind: OperationKind,
+        (_, list): (&str, &str),
+        id: &str,
+        row: Option<&Self>,
+    ) {
+        if kind.is_deletion() && row.is_none() {
+            operations.task_reminders().forget(list, id);
+        }
     }
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
@@ -2450,9 +2463,18 @@ impl Operations {
         op.is_ok_and(|op| op.is_none_or(|op| op.state == OperationState::Landed))
     }
 
+    /// The reminders of tasks that Aperio keeps itself.
+    fn task_reminders(&self) -> TaskReminders<'_> {
+        TaskReminders {
+            db: &self.db,
+            event_log: &self.event_log,
+        }
+    }
+
     /// The list of the pending changes shows something else now.
     fn list_changed(&self) {
         links::follow(&self.db, &self.event_log);
+        self.task_reminders().follow();
         self.meetings_follow();
         if let Some(holds) = self.holds() {
             *self.told.lock().expect("told accounts poison") = Some(holds);

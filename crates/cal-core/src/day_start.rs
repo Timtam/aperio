@@ -16,7 +16,7 @@ use crate::settings::Settings;
 use crate::spawn::turns_left;
 use crate::task_assignment::mine_or_unassigned;
 use crate::task_occurrences::next_task_occurrence;
-use crate::{Task, TaskStatus};
+use crate::Task;
 
 /// What a list does at the start of a day with a task whose day has passed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -122,7 +122,7 @@ pub struct ReviewReminders {
 }
 
 fn is_to_do(task: &Task) -> bool {
-    let is_over = matches!(task.status, TaskStatus::Completed | TaskStatus::Cancelled);
+    let is_over = task.status.is_over();
     !is_over && !is_leaving(task.pending)
 }
 

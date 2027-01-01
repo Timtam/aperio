@@ -16,7 +16,9 @@ fn event(all_day: bool) -> RemindersOf {
 }
 
 fn local_event(all_day: bool) -> RemindersOf {
-    let keeps = json!({ "after_start": true, "before_end": true });
+    let keeps = json!({
+        "after_start": true, "before_end": true, "fixed_time": true, "app_start": true,
+    });
     let calendar = json!({
         "account_id": "local", "read_only": false, "reminder_capabilities": keeps,
     });
@@ -93,7 +95,7 @@ fn a_kind_is_offered_only_where_it_arrives() {
     ];
     assert_eq!(kinds(&before(15), &local_event(false)), plain);
     // Google counts from the start alone, and only what is stored here rings at app start.
-    let google = ["Vor Beginn", "Zu Beginn", "Zu festem Zeitpunkt"];
+    let google = ["Vor Beginn", "Zu Beginn"];
     assert_eq!(kinds(&before(15), &event(false)), google);
     // One that stays in Aperio rings whatever the calendar keeps.
     let here = row(ReminderKind::Relative { minutes_before: 15 }, false);
@@ -114,7 +116,7 @@ fn a_row_keeps_the_kind_it_has() {
         ),
     ] {
         let kinds = kinds(&reminder, &google);
-        assert_eq!(kinds.len(), 4, "{kinds:?}");
+        assert_eq!(kinds.len(), 3, "{kinds:?}");
         assert!(kinds.iter().any(|kind| kind == label), "{kinds:?}");
     }
 }
@@ -125,21 +127,78 @@ fn a_task_counts_from_when_it_is_due() {
     let labels = [
         "Vor Fälligkeit",
         "Bei Fälligkeit",
+        "Nach Fälligkeit",
         "Zu festem Zeitpunkt",
         "Beim nächsten App-Start nach Fälligkeit",
     ];
     let reminder = row(ReminderKind::Relative { minutes_before: 15 }, false);
     assert_eq!(kinds(&reminder, &task), labels);
     assert_eq!(shown(&reminder, &task).place, None);
-    let late = row(ReminderKind::Relative { minutes_before: -5 }, false);
-    assert_eq!(kinds(&late, &task)[2], "Nach Fälligkeit");
+}
+
+/// Every kind is offered in every list, as Aperio keeps what the list does not. It says so
+/// where it does.
+#[test]
+fn a_task_keeps_every_reminder_in_any_list() {
+    let exchange = json!({ "before_start": false, "fixed_time": true, "only_one": true });
+    let of_list = |keeps: Value| of(json!({ "of": "task", "keeps": keeps }));
+    let here = |kind| row(kind, false);
+    let due = here(ReminderKind::Relative { minutes_before: 0 });
+    let early = here(ReminderKind::Relative { minutes_before: 5 });
+    assert_eq!(kinds(&due, &of_list(exchange.clone())).len(), 5);
+    let said = |of: &RemindersOf, rows: &[PlacedReminder]| {
+        let shown = reminders_shown(rows, of, BERLIN);
+        shown.hint.map(|hint| say("de", &hint))
+    };
+    let exchange = of_list(exchange);
+    assert_eq!(said(&exchange, std::slice::from_ref(&due)), None);
+    for rows in [vec![early.clone()], vec![due.clone(), due.clone()]] {
+        let said = said(&exchange, &rows).unwrap();
+        assert!(said.contains("behält Aperio selbst"), "{said}");
+    }
+    let unknown = of(json!({ "of": "task" }));
+    assert_eq!(said(&unknown, &[early]), None);
+}
+
+/// The first one the list keeps goes there, and what it would lose stays with Aperio.
+#[test]
+fn what_a_list_does_not_keep_is_set_apart() {
+    let relative = |minutes_before| Reminder {
+        kind: ReminderKind::Relative { minutes_before },
+        sound: None,
+    };
+    let silent = Reminder {
+        sound: Some(SoundConfig {
+            source: crate::SoundSource::Silent,
+            volume: 0,
+        }),
+        ..relative(0)
+    };
+    let all = [relative(10), silent.clone(), relative(0), relative(0)];
+    let exchange = ReminderCapabilities {
+        before_start: false,
+        only_one: true,
+        ..ReminderCapabilities::default()
+    };
+    let here = vec![relative(10), silent, relative(0)];
+    assert_eq!(apart(&all, &[], exchange), (vec![relative(0)], here));
+    assert_eq!(apart(&all, &[], ReminderCapabilities::none()).1, all);
+    let own = ReminderCapabilities {
+        sounds: true,
+        ..ReminderCapabilities::default()
+    };
+    assert_eq!(apart(&all, &[], own).0, all);
+    // What the list has already stays there, also as the one it takes.
+    let held = &all[1..2];
+    assert_eq!(apart(&all, held, ReminderCapabilities::none()).0, held);
+    assert_eq!(apart(&all, held, exchange).0, held);
 }
 
 #[test]
 fn an_appointment_without_a_time_is_reminded_of_by_days() {
     let days = ["Am Tag selbst", "Tage vorher", "Tage danach"];
     assert_eq!(kinds(&before(0), &local_event(true))[..3], days);
-    let google = ["Am Tag selbst", "Tage vorher", "Zu festem Zeitpunkt"];
+    let google = ["Am Tag selbst", "Tage vorher"];
     assert_eq!(kinds(&before(0), &event(true)), google);
 
     let read = |minutes_before, of: &RemindersOf| {
@@ -420,9 +479,9 @@ fn an_event_without_a_time_takes_a_default_on_whole_days() {
 
 #[test]
 fn a_calendar_is_asked_about_once_for_what_it_does_not_keep() {
-    let one = RemindersKept {
-        one_before_start: true,
-        ..RemindersKept::default()
+    let one = ReminderCapabilities {
+        only_one: true,
+        ..ReminderCapabilities::default()
     };
     let asked = |keeps, now: &[PlacedReminder], to: &[PlacedReminder]| {
         let question = ask_defaults("Arbeit", keeps, now, to)?;
@@ -430,7 +489,7 @@ fn a_calendar_is_asked_about_once_for_what_it_does_not_keep() {
         say("en", &question.text);
         Some(say("de", &question.text))
     };
-    let none = RemindersKept::default();
+    let none = ReminderCapabilities::default();
     let here = row(ReminderKind::Relative { minutes_before: -5 }, false);
     assert_eq!(asked(none, &[], &[before(15), before(30), here]), None);
     let late = asked(none, &[], &[before(-5)]).unwrap();

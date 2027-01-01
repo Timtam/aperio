@@ -16,7 +16,7 @@ use crate::operations::give_up_account;
 /// The tables a join writes to, and those that lose something with the rows in them. What a row
 /// is in or names comes before it. What waits to be sent is not among them: it may have gone out
 /// since, and is given up only with an account that is really gone ([`let_go`]).
-const TABLES: [&str; 24] = [
+const TABLES: [&str; 25] = [
     "accounts",
     "color_labels",
     "container_color_overrides",
@@ -35,6 +35,7 @@ const TABLES: [&str; 24] = [
     "event_group_tombstones",
     "event_group_suggestion_declines",
     "event_local_reminders",
+    "task_local_reminders",
     "user_prefs",
     "remote_plugins",
     "sync_assets_pushed",
@@ -743,6 +744,8 @@ mod tests {
         keep(&db.shared()).unwrap();
         run("DROP TABLE before_join_day_markers;
              DROP TABLE day_markers;
+             DROP TABLE before_join_task_local_reminders;
+             DROP TABLE task_local_reminders;
              UPDATE color_labels SET name = 'Foreign';
              CREATE TRIGGER too_late BEFORE DELETE ON color_labels
              WHEN EXISTS (SELECT 1 FROM pragma_table_info('tasks') WHERE name = 'moved_from')

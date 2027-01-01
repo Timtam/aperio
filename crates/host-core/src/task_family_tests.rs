@@ -219,7 +219,7 @@ pub(crate) fn target(list: &str) -> FamilyTarget {
     FamilyTarget {
         list_id: list.into(),
         section_id: Some("s-new".into()),
-        without_times: false,
+        held_by: None,
     }
 }
 
@@ -346,7 +346,10 @@ async fn a_family_that_stays_in_its_list_keeps_its_people() {
     let family = FamilyMove {
         task: trip,
         target: FamilyTarget {
-            without_times: true,
+            held_by: Some(TaskListTakes {
+                task_time_of_day: false,
+                ..TaskListTakes::default()
+            }),
             ..target("L1")
         },
         edited: None,

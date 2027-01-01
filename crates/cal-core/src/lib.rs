@@ -140,6 +140,7 @@ pub mod task_cascade;
 pub mod task_day;
 pub mod task_diff;
 pub mod task_grouping;
+pub mod task_local_reminders;
 // Anti-silence: `cargo test -p cal-core` without the feature compiles the
 // grouping out and would report green having run none of its pinned cases.
 // Say so instead. (The workspace run has the feature through cal-core-wasm
@@ -304,7 +305,7 @@ pub use recurrence_summary::{
     repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
 pub use reminder::{
-    KeepsReminders, PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource,
+    apart, PlacedReminder, Reminder, ReminderCapabilities, ReminderKind, SoundConfig, SoundSource,
 };
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
@@ -348,6 +349,7 @@ pub use task_grouping::group_tasks;
 pub use task_grouping::{
     is_task_deferred, GroupHead, GroupKind, GroupableTask, GroupingInput, GroupingRow, TaskGroupBy,
 };
+pub use task_local_reminders::TaskLocalReminders;
 pub use task_occurrences::{
     expand_task_occurrences, next_task_occurrence, OccurrenceRow, OccurrenceTask,
     DEFAULT_MAX_PER_TASK,

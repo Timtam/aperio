@@ -1,8 +1,11 @@
 //! How a task repeats, as an editor holds it (DESIGN.md §9.12).
 
-use chrono::NaiveDate;
+use std::borrow::Cow;
+
+use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::task_diff::same_rule;
 use crate::task_occurrences::next_task_occurrence;
 use crate::{
     MonthDay, RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement,
@@ -55,6 +58,8 @@ pub struct RepeatTakes {
     pub fifth_weekday: bool,
     pub count: bool,
     pub until: bool,
+    /// One Aperio goes on with by itself ([`recurrence_needs_extras`]).
+    pub on_demand: bool,
 }
 
 /// The fields of a repeat an editor shows.
@@ -67,6 +72,8 @@ pub struct RepeatShown {
     pub weekdays: Option<FieldShown>,
     pub day_of_month: Option<FieldShown>,
     pub ends: Vec<EndOffered>,
+    /// From its completion, to the backlog and on fixed dates.
+    pub on_demand: FieldShown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -144,11 +151,61 @@ impl Default for RepeatTakes {
             fifth_weekday: true,
             count: true,
             until: true,
+            on_demand: true,
         }
     }
 }
 
 impl RepeatTakes {
+    /// Of a list that stores no repeat itself. One `on_demand` it may keep all the same.
+    pub(crate) fn none(on_demand: bool) -> Self {
+        Self {
+            frequencies: Vec::new(),
+            interval_frequencies: Vec::new(),
+            weekly_byday: false,
+            monthly_day_of_month: false,
+            relative_monthly: false,
+            relative_yearly: false,
+            fifth_weekday: false,
+            count: false,
+            until: false,
+            on_demand,
+        }
+    }
+
+    /// What a list keeps of `rule`, which it stores itself, for a task that is due on `day`:
+    /// none of it, a plainer one, or all.
+    pub(crate) fn kept_of(
+        &self,
+        rule: &TaskRecurrence,
+        day: Option<NaiveDate>,
+    ) -> Option<TaskRecurrence> {
+        if !self.frequencies.contains(&rule.frequency) {
+            return None;
+        }
+        let keeps_interval = self.keeps_interval(Some(rule.frequency));
+        let keeps_end = |end: &RecurrenceEnd| match end {
+            RecurrenceEnd::After { .. } => self.count,
+            RecurrenceEnd::OnDate { .. } => self.until,
+            RecurrenceEnd::Never => true,
+        };
+        let kept = TaskRecurrence {
+            interval: match keeps_interval {
+                true => rule.interval.max(1),
+                false => 1,
+            },
+            day_of_week: rule.day_of_week.clone().filter(|_| self.weekly_byday),
+            day_of_month: rule.day_of_month.filter(|_| self.monthly_day_of_month),
+            end: rule.end.clone().filter(keeps_end),
+            ..rule.clone()
+        };
+        let is_all = same_rule(&beyond_its_day(&kept, day), &beyond_its_day(rule, day));
+        Some(match is_all {
+            true => rule.clone(),
+            false => kept,
+        })
+    }
+
     pub(crate) fn keeps_interval(&self, frequency: Option<RecurrenceFrequency>) -> bool {
         frequency.is_none_or(|it| self.interval_frequencies.contains(&it))
     }
@@ -212,10 +269,27 @@ impl TaskRepeat {
         })
     }
 
+    /// Whether Aperio goes on with it by itself, as no list stores it
+    /// ([`recurrence_needs_extras`]).
+    pub(crate) fn is_on_demand(&self) -> bool {
+        self.anchor != RecurrenceAnchor::FromDate
+            || self.placement != RecurrencePlacement::Schedule
+            || !self.fixed_dates.is_empty()
+    }
+
+    /// What of `takes` counts for it: one on demand is kept whole, whatever the list stores
+    /// of its own.
+    fn taken<'a>(&self, takes: &'a RepeatTakes) -> Cow<'a, RepeatTakes> {
+        match self.is_on_demand() && takes.on_demand {
+            true => Cow::Owned(RepeatTakes::default()),
+            false => Cow::Borrowed(takes),
+        }
+    }
+
     /// To another frequency. An interval the list does not keep there goes.
     pub(crate) fn turn(&mut self, to: Option<RecurrenceFrequency>, takes: &RepeatTakes) {
         self.frequency = to;
-        if !takes.keeps_interval(to) {
+        if !self.taken(takes).keeps_interval(to) {
             self.interval = 1;
         }
     }
@@ -248,6 +322,7 @@ impl TaskRepeat {
     /// for the frequencies.
     #[must_use]
     pub fn shown(&self, takes: &RepeatTakes) -> RepeatShown {
+        let takes = &*self.taken(takes);
         let goes_by_interval = self.frequency.is_some() && self.fixed_dates.is_empty();
         let is_planned = self.placement == RecurrencePlacement::Schedule;
         let falls = |on| goes_by_interval && is_planned && self.frequency == Some(on);
@@ -271,6 +346,9 @@ impl TaskRepeat {
                 kept: takes.monthly_day_of_month,
             }),
             ends: ends_offered(takes),
+            on_demand: FieldShown {
+                kept: takes.on_demand,
+            },
         }
     }
 }
@@ -296,6 +374,20 @@ pub(crate) fn ends_offered(takes: &RepeatTakes) -> Vec<EndOffered> {
 pub(crate) fn in_order(days: &mut Vec<Weekday>) {
     days.sort_by_key(|day| *day as u8);
     days.dedup();
+}
+
+/// `rule` without what the day its task is due on says as well.
+fn beyond_its_day(rule: &TaskRecurrence, day: Option<NaiveDate>) -> TaskRecurrence {
+    let Some(day) = day else {
+        return rule.clone();
+    };
+    let weekday = day.weekday().num_days_from_monday();
+    let falls_on = |days: &Vec<Weekday>| matches!(days[..], [on] if on as u32 == weekday);
+    TaskRecurrence {
+        day_of_week: rule.day_of_week.clone().filter(|days| !falls_on(days)),
+        day_of_month: rule.day_of_month.filter(|of| u32::from(*of) != day.day()),
+        ..rule.clone()
+    }
 }
 
 fn least_between(placement: RecurrencePlacement) -> u32 {

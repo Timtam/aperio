@@ -8,6 +8,8 @@
 //! An editor writes an event anew as well, with what you changed: into another calendar, or
 //! the rest of a series that is cut ([`Brought`]).
 
+use std::ops::Add;
+
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 
@@ -23,7 +25,10 @@ use crate::question::{Agree, Ahead, Question};
 use crate::series_split::{changed_occurrences, ChangedOccurrences};
 use crate::series_tail::new_series_recurrence;
 use crate::zone_list::zone_city;
-use crate::{override_id, split_override_id, Event, EventRecurrence, Reminder, ReminderKind, Zone};
+use crate::{
+    override_id, split_override_id, Event, EventRecurrence, Reminder, ReminderCapabilities,
+    ReminderKind, Zone,
+};
 
 /// What an event is written anew for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -41,15 +46,6 @@ pub enum Way {
     Duplicate,
 }
 
-/// What a calendar keeps of an event's reminders beyond one before the start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RemindersKept {
-    pub after_start: bool,
-    pub from_end: bool,
-    /// Of those before or at the start only one.
-    pub one_before_start: bool,
-}
-
 /// The calendar an event is written into.
 #[derive(Clone, Debug, Default)]
 pub struct Target {
@@ -60,7 +56,7 @@ pub struct Target {
     /// The deleted and changed occurrences of a new series are written one by one, after it.
     pub in_steps: bool,
     pub takes_no_series: bool,
-    pub reminders: RemindersKept,
+    pub reminders: ReminderCapabilities,
 }
 
 /// Whether the account moves an event between its calendars in one step that keeps
@@ -440,38 +436,107 @@ fn day_named(slot: DateTime<Utc>, device: Zone) -> DateTime<Utc> {
 /// The reminders a calendar leaves out of what is written into it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RemindersLost {
+    /// All of them: it keeps none.
+    pub all: u32,
+    /// Before or at the start.
+    pub before_start: u32,
     pub after_start: u32,
     pub from_end: u32,
-    /// Before the start, besides the first of its event.
+    pub fixed_time: u32,
+    pub app_start: u32,
+    pub email: u32,
+    /// Besides the first it keeps of an event.
     pub beyond_first: u32,
 }
 
 impl RemindersLost {
+    /// Each with the word its sentence goes by.
+    pub(crate) fn each(&self) -> [(&'static str, u32); 8] {
+        [
+            ("all", self.all),
+            ("beforeStart", self.before_start),
+            ("afterStart", self.after_start),
+            ("fromEnd", self.from_end),
+            ("fixedTime", self.fixed_time),
+            ("appStart", self.app_start),
+            ("email", self.email),
+            ("beyondFirst", self.beyond_first),
+        ]
+    }
+
+    /// What is lost besides `before`, which was asked about then.
+    #[must_use]
+    pub fn beyond(self, before: Self) -> Self {
+        Self {
+            all: self.all.saturating_sub(before.all),
+            before_start: self.before_start.saturating_sub(before.before_start),
+            after_start: self.after_start.saturating_sub(before.after_start),
+            from_end: self.from_end.saturating_sub(before.from_end),
+            fixed_time: self.fixed_time.saturating_sub(before.fixed_time),
+            app_start: self.app_start.saturating_sub(before.app_start),
+            email: self.email.saturating_sub(before.email),
+            beyond_first: self.beyond_first.saturating_sub(before.beyond_first),
+        }
+    }
+
     pub fn count(&self) -> u32 {
-        self.after_start + self.from_end + self.beyond_first
+        self.each().iter().map(|(_, count)| count).sum()
+    }
+
+    /// Whether Aperio could remind of all of them itself. It sends no mail, and as it starts
+    /// it reminds only of what lies in its own calendars.
+    pub(crate) fn can_stay_here(&self) -> bool {
+        self.app_start + self.email == 0
+    }
+}
+
+impl Add for RemindersLost {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            all: self.all + other.all,
+            before_start: self.before_start + other.before_start,
+            after_start: self.after_start + other.after_start,
+            from_end: self.from_end + other.from_end,
+            fixed_time: self.fixed_time + other.fixed_time,
+            app_start: self.app_start + other.app_start,
+            email: self.email + other.email,
+            beyond_first: self.beyond_first + other.beyond_first,
+        }
     }
 }
 
 /// What of the reminders of several events does not arrive in a calendar that keeps `kept`.
 pub fn reminders_lost<'a>(
     events: impl IntoIterator<Item = &'a [Reminder]>,
-    kept: RemindersKept,
+    kept: ReminderCapabilities,
 ) -> RemindersLost {
     let mut lost = RemindersLost::default();
     for reminders in events {
-        let mut before_start = 0_u32;
-        for reminder in reminders {
-            match reminder.kind {
-                ReminderKind::Relative { minutes_before } if minutes_before >= 0 => {
-                    before_start += 1;
-                }
-                ReminderKind::Relative { .. } if !kept.after_start => lost.after_start += 1,
-                ReminderKind::RelativeToEnd { .. } if !kept.from_end => lost.from_end += 1,
-                _ => {}
-            }
+        if kept.keeps_none() {
+            lost.all += u32::try_from(reminders.len()).unwrap_or(u32::MAX);
+            continue;
         }
-        if kept.one_before_start {
-            lost.beyond_first += before_start.saturating_sub(1);
+        let mut arrive = 0_u32;
+        for reminder in reminders {
+            if kept.keeps(&reminder.kind) {
+                arrive += 1;
+                continue;
+            }
+            *match reminder.kind {
+                ReminderKind::Relative { minutes_before } if minutes_before >= 0 => {
+                    &mut lost.before_start
+                }
+                ReminderKind::Relative { .. } => &mut lost.after_start,
+                ReminderKind::RelativeToEnd { .. } => &mut lost.from_end,
+                ReminderKind::Absolute { .. } => &mut lost.fixed_time,
+                ReminderKind::AppStart => &mut lost.app_start,
+                ReminderKind::Email { .. } => &mut lost.email,
+            } += 1;
+        }
+        if kept.only_one {
+            lost.beyond_first += arrive.saturating_sub(1);
         }
     }
     lost
@@ -595,12 +660,7 @@ pub fn reasons(
 }
 
 pub(crate) fn reminder_reasons(lost: RemindersLost, calendar: &str) -> Vec<Sentence> {
-    let counted = [
-        ("afterStart", lost.after_start),
-        ("fromEnd", lost.from_end),
-        ("beyondFirst", lost.beyond_first),
-    ];
-    let some = counted.into_iter().filter(|(_, count)| *count > 0);
+    let some = lost.each().into_iter().filter(|(_, count)| *count > 0);
     let words =
         some.map(|(word, count)| anyway(word).with("calendar", calendar).with("count", count));
     words.collect()

@@ -186,6 +186,11 @@ pub enum SyncEvent {
     #[serde(rename = "event_local_reminders.set")]
     EventLocalRemindersSet(EventPayload),
 
+    /// The reminders of one task that its list does not store, as
+    /// [`Self::EventLocalRemindersSet`] for an event. `fields` is a `TaskLocalReminders`.
+    #[serde(rename = "task_local_reminders.set")]
+    TaskLocalRemindersSet(EventPayload),
+
     /// A group was dissolved. The events themselves are untouched —
     /// this says only that Aperio no longer claims they are one.
     #[serde(rename = "event_group.dissolved")]
@@ -374,6 +379,7 @@ impl RowKey {
         "event",
         "event_group",
         "event_local_reminders",
+        "task_local_reminders",
         "task",
         "task_list",
         "section",
@@ -436,6 +442,7 @@ impl SyncEvent {
             SyncEvent::EventGroupUpdated(p) => row("event_group", &p.id),
             SyncEvent::EventGroupDissolved(p) => row("event_group", &p.id),
             SyncEvent::EventLocalRemindersSet(p) => row("event_local_reminders", &p.id),
+            SyncEvent::TaskLocalRemindersSet(p) => row("task_local_reminders", &p.id),
             SyncEvent::TaskCreated(p) | SyncEvent::TaskUpdated(p) => row("task", &p.id),
             SyncEvent::TaskDeleted(p) => row("task", &p.id),
             SyncEvent::TaskListCreated(p) | SyncEvent::TaskListUpdated(p) => {
@@ -742,6 +749,7 @@ mod tests {
     fn a_row_is_deleted_by_its_own_change() {
         let kept = [
             "event_local_reminders",
+            "task_local_reminders",
             "day_log",
             "plugin",
             "credential",
@@ -919,6 +927,15 @@ mod tests {
                     "title": "Zahnarzt",
                     "starts_at": "2026-06-15T09:00:00Z",
                     "updated_at": "2026-06-01T10:00:00Z",
+                }),
+            }),
+            SyncEvent::TaskLocalRemindersSet(EventPayload {
+                id: "list-1 t-1".into(),
+                fields: serde_json::json!({
+                    "list_id": "list-1",
+                    "task_id": "t-1",
+                    "reminders": [],
+                    "updated_at": "2027-01-01T10:00:00Z",
                 }),
             }),
         ];

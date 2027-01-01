@@ -131,7 +131,7 @@ pub(crate) fn target_of(calendar: &CalendarRow) -> Target {
         takes_changed: repeats.takes_changed_occurrences,
         in_steps: repeats.deletions_in_steps,
         takes_no_series: repeats.frequencies.is_empty(),
-        reminders: calendar.keeps_of_reminders(),
+        reminders: calendar.reminder_capabilities,
     }
 }
 

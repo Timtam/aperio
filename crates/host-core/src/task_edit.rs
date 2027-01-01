@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::spawn::choose_days;
 use cal_core::task_cascade::{auto_date_on_start, plan_status_cascade, StatusWrite};
+use cal_core::task_form::TaskListTakes;
 use cal_core::{NewTask, Task, TaskStatus, WriteError};
 use chrono::{NaiveDate, Utc};
 use serde::Serialize;
@@ -31,9 +32,9 @@ pub struct TaskEdit {
     /// Somebody chose its status. Otherwise it keeps the one it has by now, which a subtask
     /// may have changed under the open editor.
     pub status_chosen: bool,
-    /// Its subtasks go without their times, as the person agreed to for a list that keeps
-    /// whole days.
-    pub without_times: bool,
+    /// What its new list keeps of its subtasks, where the person agreed that they go without
+    /// the rest.
+    pub held_by: Option<TaskListTakes>,
     /// Its days were not chosen for this turn and those after it: it was only put elsewhere.
     pub days_only_moved: bool,
     /// The titles of the subtasks to create under it.
@@ -49,7 +50,7 @@ impl TaskEdit {
             task,
             edited,
             status_chosen: true,
-            without_times: false,
+            held_by: None,
             days_only_moved: true,
             subtasks: Vec::new(),
             today,
@@ -101,7 +102,7 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         mut task,
         mut edited,
         status_chosen,
-        without_times,
+        held_by,
         days_only_moved,
         subtasks,
         today,
@@ -165,25 +166,22 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
     let other_section = is_other.then(|| FamilyTarget {
         list_id: edited.list_id.clone(),
         section_id: edited.section_id.clone(),
-        without_times: false,
+        held_by: None,
     });
     let there = if moves {
         let target = FamilyTarget {
             list_id,
             section_id: edited.section_id.clone(),
-            without_times,
+            held_by,
         };
         let edited = Some(edited);
         family.lets_others();
-        move_family(
-            host,
-            FamilyMove {
-                task,
-                target,
-                edited,
-            },
-        )
-        .await
+        let family = FamilyMove {
+            task,
+            target,
+            edited,
+        };
+        Box::pin(move_family(host, family)).await
     } else {
         let save = TaskSave {
             task: edited,
@@ -298,7 +296,7 @@ impl TaskSaved {
         };
         for (at, title) in titles.iter().enumerate() {
             let mut new = subtask_of(parent.clone(), title.clone());
-            if matches!(parent.status, TaskStatus::Completed | TaskStatus::Cancelled) {
+            if parent.status.is_over() {
                 new.status = parent.status;
             }
             match create_task(host, &parent.list_id, new, Asked::default()).await {

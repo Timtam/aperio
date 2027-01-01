@@ -33,7 +33,6 @@
 //! flat object, and a field added to `cal_core::TaskList` rides along without
 //! anything here changing.
 
-use cal_core::written_anew::RemindersKept;
 use cal_core::{Calendar, ContactList, TaskList};
 use plugin_core::{RecurrenceCapabilities, ReminderCapabilities, TaskCapabilities};
 use serde::Serialize;
@@ -55,10 +54,9 @@ pub struct CalendarRow {
     pub inner: Calendar,
     pub account_id: String,
     pub recurrence_capabilities: RecurrenceCapabilities,
-    /// What the calendar keeps of an event's reminders beyond those before
-    /// the start, from its adapter's manifest
-    /// ([`crate::builtin_adapters::reminder_capabilities_for_account`]). A
-    /// birthday calendar keeps everything: its reminders never leave Aperio.
+    /// What the calendar keeps of an event's reminders, from its adapter's manifest
+    /// ([`crate::builtin_adapters::reminder_capabilities_for_account`]). Those of a birthday
+    /// calendar never leave Aperio.
     pub reminder_capabilities: ReminderCapabilities,
     /// One of the device's own: the device reminds of its events, and Aperio never does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -96,8 +94,8 @@ impl CalendarRow {
             // repeat "the day before" in other words.
             ReminderCapabilities {
                 after_start: true,
-                before_end: false,
-                one_before_start: false,
+                fixed_time: true,
+                ..ReminderCapabilities::default()
             }
         } else {
             reminder_capabilities
@@ -113,14 +111,10 @@ impl CalendarRow {
         }
     }
 
-    /// What the calendar keeps of the reminders of an event written into it.
-    pub fn keeps_of_reminders(&self) -> RemindersKept {
-        let reminders = &self.reminder_capabilities;
-        RemindersKept {
-            after_start: reminders.after_start,
-            from_end: reminders.before_end,
-            one_before_start: reminders.one_before_start,
-        }
+    /// Whether Aperio can remind of an event of it by itself ("Only in Aperio"): what lies in
+    /// its own store has one place for both, and the device reminds of its events itself.
+    pub fn can_stay_here(&self) -> bool {
+        self.account_id != crate::registry::LOCAL_ID && !self.is_on_device
     }
 }
 

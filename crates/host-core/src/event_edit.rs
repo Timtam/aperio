@@ -19,7 +19,9 @@ use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Ahead, Choices, Halt, Said, Step};
 use cal_core::save_question::{ask_save, import_reasons, OnUtc, SaveLoses};
 use cal_core::series_split::{plan_series_split, rule_from_cut, SeriesSplitPlan, SplitKind};
-use cal_core::written_anew::{moves_itself, reasons, reminders_lost, Brought, Here, Part, Way};
+use cal_core::written_anew::{
+    moves_itself, reasons, reminders_lost, Brought, Here, Part, RemindersLost, Way,
+};
 use cal_core::{
     device_zone, override_id, series_master_id, Error, Event, EventRecurrence, Landed, NewEvent,
     Reminder, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
@@ -38,7 +40,7 @@ use crate::event_save::{
 };
 use crate::event_write::event_at_target;
 use crate::invitation_send::{after_save, offered, InvitationOffered};
-use crate::registry::{calendar_not_routable, LOCAL_ID};
+use crate::registry::calendar_not_routable;
 use crate::series_read::{KeptSeries, WholeSeries};
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
@@ -324,14 +326,21 @@ impl EventMoves<'_> {
                 target.reminders,
             )
         };
+        // What its calendar holds of it already it keeps.
+        let stays = between.from.inner.id == between.into.inner.id;
+        let stood = ready.stood.as_slice();
+        let (had, of_changed) = match stays {
+            true => (lost(stood), RemindersLost::default()),
+            false => (RemindersLost::default(), lost(&ready.brought.changed)),
+        };
         SaveLoses {
             calendar,
             import: import.unwrap_or_default(),
             anew: reasons(loss, repeats, part, Some(&between.source())),
             on_utc: save.on_utc.as_ref(),
-            reminders: lost(std::slice::from_ref(&ready.sent)),
-            of_changed: lost(&ready.brought.changed),
-            can_keep_reminders: between.into.account_id != LOCAL_ID,
+            reminders: lost(std::slice::from_ref(&ready.sent)).beyond(had),
+            of_changed,
+            can_keep_reminders: between.into.can_stay_here(),
             takes_away: loss.guests || loss.changed + loss.outside > 0,
         }
     }
@@ -364,10 +373,11 @@ impl EventMoves<'_> {
         let mut saved = None;
         if !calendar.read_only {
             let target = &between.target;
+            let lost = |of: &[Reminder]| reminders_lost([of], target.reminders);
             let loses = SaveLoses {
                 calendar: &target.name,
-                reminders: reminders_lost([edited.reminders.as_slice()], target.reminders),
-                can_keep_reminders: between.into.account_id != LOCAL_ID,
+                reminders: lost(&edited.reminders).beyond(lost(&shown.reminders)),
+                can_keep_reminders: between.into.can_stay_here(),
                 ..SaveLoses::default()
             };
             self.agreed(loses, false, said)?;

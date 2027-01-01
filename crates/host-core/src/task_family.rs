@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, is_own_name, Asked, SavedBy};
+use cal_core::task_form::TaskListTakes;
 use cal_core::{Error, LeftOut, NewTask, Task, TaskPart, TaskStatus, TasksFeature, WriteError};
 use serde::{Deserialize, Serialize};
 
@@ -26,9 +27,9 @@ pub struct FamilyTarget {
     /// has now means something only in the list it leaves.
     #[serde(default)]
     pub section_id: Option<String>,
-    /// Written without times, as the person agreed to for a list that keeps whole days.
+    /// What the list keeps of a task, where the person agreed that they go without the rest.
     #[serde(skip)]
-    pub without_times: bool,
+    pub held_by: Option<TaskListTakes>,
 }
 
 impl FamilyTarget {
@@ -41,12 +42,10 @@ impl FamilyTarget {
         }
         there.list_id.clone_from(&self.list_id);
         there.section_id.clone_from(&self.section_id);
-        if self.without_times {
-            there.scheduled_time = None;
-            there.scheduled_end_time = None;
-            there.deadline_time = None;
+        match &self.held_by {
+            Some(takes) => takes.held(there),
+            None => there,
         }
-        there
     }
 }
 
@@ -251,7 +250,7 @@ pub(crate) async fn section_follows(
     };
     family.retain(|below| below.list_id == target.list_id && target.holds(below) != *below);
     // A provider may keep those that are done in no section: they hold up no other.
-    let is_over = |status| matches!(status, TaskStatus::Completed | TaskStatus::Cancelled);
+    let is_over = TaskStatus::is_over;
     family.sort_by_key(|below| is_over(below.status));
     for (at, subtask) in family.iter().enumerate() {
         let from = subtask.id.clone();

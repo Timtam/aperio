@@ -22,7 +22,7 @@ use cal_core::task_change::{ChangedIn, TaskChange};
 use cal_core::task_form::{task_form, TaskForm, TaskFormOn, TaskListTakes};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{
-    ask_deletion, ask_times, ask_turns, Comes, Times, TurnsGo, WithoutTimes,
+    ask_deletion, ask_lost, ask_turns, Comes, Loss, TurnsGo, WithoutLost,
 };
 use cal_core::{Error, Landed, Task, TaskStatus, WriteError};
 use chrono::NaiveDate;
@@ -265,16 +265,16 @@ impl TaskActions<'_> {
         }
         let title = task.title.clone();
         if target.list_id != task.list_id {
-            let without = self.without_times(Comes::Moved, &target.list_id, task, said);
+            let without = self.without(Comes::Moved, &target.list_id, task, said);
             match without.await {
-                Ok(without) => family.target.without_times = without,
+                Ok(without) => family.target.held_by = without,
                 Err(halt) => return halt.into(),
             }
         }
         if let Err(halt) = said.goes() {
             return halt.into();
         }
-        Step::Done(match move_family(&self.writes, family).await {
+        Step::Done(match Box::pin(move_family(&self.writes, family)).await {
             Ok(there) => {
                 let more = self.beyond_moved(&there, false).await;
                 let done = key("dialogs.moveCopy.moved").with("title", title);
@@ -294,9 +294,9 @@ impl TaskActions<'_> {
         }
         let title = copy.task.title.clone();
         if let Some(target) = &mut copy.target {
-            let without = self.without_times(Comes::Copied, &target.list_id, &copy.task, said);
+            let without = self.without(Comes::Copied, &target.list_id, &copy.task, said);
             match without.await {
-                Ok(without) => target.without_times = without,
+                Ok(without) => target.held_by = without,
                 Err(halt) => return halt.into(),
             }
         }
@@ -344,7 +344,7 @@ impl TaskActions<'_> {
             status_chosen: form.status_chosen,
             edited: form.over(&task, &takes),
             task,
-            without_times: false,
+            held_by: None,
             days_only_moved: false,
             subtasks,
             today,
@@ -387,23 +387,26 @@ impl TaskActions<'_> {
         if let Some(why) = self.only_to_read(task).await {
             return Step::Done(why);
         }
-        let along = match edited.list_id != task.list_id {
-            true => Some(task),
-            false => None,
+        let goes = edited.list_id != task.list_id;
+        let along = goes.then_some(task);
+        // What its list has of it already it keeps.
+        let is_new = goes || edited.recurrence != task.recurrence;
+        // And one that was over already repeats no more.
+        let is_new = is_new && !(task.status.is_over() && edited.status.is_over());
+        let own = |takes: &TaskListTakes| match is_new {
+            true => Loss::of(edited, takes),
+            false => Loss::of(edited, takes).of_times(),
         };
-        let times = Times::from(edited);
-        let without = self.loses_times(Comes::Saved, &edited.list_id, times, along, said);
+        let without = self.loses(Comes::Saved, &edited.list_id, own, along, said);
         match without.await {
-            Ok(without) => edit.without_times = without,
+            Ok(without) => edit.held_by = without,
             Err(halt) => return halt.into(),
         }
         if let Err(halt) = said.goes() {
             return halt.into();
         }
-        if edit.without_times {
-            edit.edited.scheduled_time = None;
-            edit.edited.scheduled_end_time = None;
-            edit.edited.deadline_time = None;
+        if let Some(takes) = &edit.held_by {
+            edit.edited = takes.held(edit.edited);
         }
         let done = key("actions.saved").with("title", edit.edited.title.as_str());
         let subtasks = edit.subtasks.clone();
@@ -414,15 +417,11 @@ impl TaskActions<'_> {
     }
 
     async fn create(&self, mut new: TaskToCreate, said: &Said) -> Step<TaskDone> {
-        let times = Times::from(&new.task);
-        let without = self.loses_times(Comes::Saved, &new.list_id, times, None, said);
+        let own = |takes: &TaskListTakes| Loss::of_new(&new.task, takes);
+        let without = self.loses(Comes::Saved, &new.list_id, own, None, said);
         match without.await {
-            Ok(false) => {}
-            Ok(true) => {
-                new.task.scheduled_time = None;
-                new.task.scheduled_end_time = None;
-                new.task.deadline_time = None;
-            }
+            Ok(None) => {}
+            Ok(Some(takes)) => new.task = takes.held_new(new.task),
             Err(halt) => return halt.into(),
         }
         if let Err(halt) = said.goes() {
@@ -468,38 +467,31 @@ impl TaskActions<'_> {
         })
     }
 
-    /// Whether `task` goes to `list_id` without its times and those of its subtasks, which
-    /// you are asked about.
-    async fn without_times(
+    /// What `list_id` keeps of a task, where `task` goes there without the rest of it and of
+    /// its subtasks: you are asked about that. `None` where nothing is lost.
+    async fn without(
         &self,
         comes: Comes,
         list_id: &str,
         task: &Task,
         said: &Said,
-    ) -> Result<bool, Halt> {
-        let times = Times::from(task);
-        self.loses_times(comes, list_id, times, Some(task), said)
-            .await
+    ) -> Result<Option<TaskListTakes>, Halt> {
+        let own = |takes: &TaskListTakes| Loss::of_standing(task, takes);
+        self.loses(comes, list_id, own, Some(task), said).await
     }
 
-    /// [`Self::without_times`] of a task with the times `own`, and of the subtasks of
-    /// `along`.
-    async fn loses_times(
+    /// [`Self::without`] of a task that loses `own`, and of the subtasks of `along`.
+    async fn loses(
         &self,
         comes: Comes,
         list_id: &str,
-        own: Times,
+        own: impl FnOnce(&TaskListTakes) -> Loss,
         along: Option<&Task>,
         said: &Said,
-    ) -> Result<bool, Halt> {
-        if WithoutTimes::answered(&said.answers).is_some() {
-            return Ok(true);
-        }
-        let Some(list) = self.list(list_id).await else {
-            return Ok(false);
-        };
-        if list.task_capabilities.task_time_of_day {
-            return Ok(false);
+    ) -> Result<Option<TaskListTakes>, Halt> {
+        let takes = self.takes(list_id);
+        if WithoutLost::answered(&said.answers).is_some() {
+            return Ok(Some(takes));
         }
         let below = match along {
             Some(task) => task_family(&self.writes, &task.list_id, &task.id)
@@ -507,10 +499,21 @@ impl TaskActions<'_> {
                 .map_err(|err| Halt::Refused(write_failed(&Failure::from(&err))))?,
             None => Vec::new(),
         };
-        let below: Vec<Times> = below.iter().map(Times::from).collect();
-        match ask_times(comes, &list.inner.name, own, &below) {
+        let below: Vec<Loss> = below
+            .iter()
+            .map(|task| Loss::of_standing(task, &takes))
+            .collect();
+        let own = own(&takes);
+        // Its name is read only where there is something to ask.
+        if ask_lost(comes, "", &own, &below).is_none() {
+            return Ok(None);
+        }
+        let Some(list) = self.list(list_id).await else {
+            return Ok(None);
+        };
+        match ask_lost(comes, &list.inner.name, &own, &below) {
             Some(question) => Err(Halt::Ask(question)),
-            None => Ok(false),
+            None => Ok(None),
         }
     }
 

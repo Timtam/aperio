@@ -240,8 +240,7 @@ pub async fn delete_task(
         .named_now::<Task>(&family.account, &task.list_id, &task.id);
     family.tasks.retain(|row| row.id != id);
     let plan = family.plan_above(&task);
-    let is_over =
-        |write: &StatusWrite| matches!(write.status, TaskStatus::Completed | TaskStatus::Cancelled);
+    let is_over = |write: &StatusWrite| write.status.is_over();
     let may_wait = !plan.iter().any(is_over);
     let waits = task_write::delete_task(host, id, task.list_id, may_wait).await?;
     let above = family.write(plan, None).await;

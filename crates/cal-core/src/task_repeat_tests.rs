@@ -65,7 +65,31 @@ fn vikunja() -> RepeatTakes {
         fifth_weekday: false,
         count: false,
         until: false,
+        on_demand: true,
     }
+}
+
+/// What Aperio goes on with by itself is kept whole, whatever the list stores of its own, but
+/// not where there is no place for it.
+#[test]
+fn one_on_demand_is_kept_whole() {
+    let rule = json!({
+        "frequency": "yearly", "interval": 3, "anchor": "from_completion",
+        "end": { "type": "after", "occurrences": 2 }
+    });
+    let it = repeat(rule);
+    for takes in [vikunja(), RepeatTakes::none(true)] {
+        let shown = it.shown(&takes);
+        assert!(shown.frequencies.iter().all(|it| it.kept));
+        assert!(shown.interval.unwrap().kept && shown.on_demand.kept);
+        assert!(shown.ends.iter().all(|it| it.kept));
+        let mut turned = it.clone();
+        turned.turn(Some(RecurrenceFrequency::Monthly), &takes);
+        assert_eq!(turned.interval, 3);
+    }
+    let shown = it.shown(&RepeatTakes::none(false));
+    assert!(!shown.on_demand.kept);
+    assert!(shown.frequencies.iter().all(|it| !it.kept));
 }
 
 #[test]
@@ -88,7 +112,11 @@ fn what_the_list_does_not_keep_is_named() {
 #[test]
 fn an_interval_that_is_not_kept_is_one() {
     let facts = json!({ "frequency": "monthly", "placement": "backlog", "interval": 0 });
-    let shown = repeat(facts).shown(&vikunja()).interval.unwrap();
+    let takes = RepeatTakes {
+        on_demand: false,
+        ..vikunja()
+    };
+    let shown = repeat(facts).shown(&takes).interval.unwrap();
     assert_eq!((shown.value, shown.least), (1, 0));
 }
 

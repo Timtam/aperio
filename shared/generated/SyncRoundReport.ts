@@ -57,7 +57,7 @@ day_markers_touched: boolean,
  * Whether this round brought reminders another device keeps of a provider's event
  * only in Aperio: what rings here is planned anew.
  */
-event_reminders_touched: boolean, 
+reminders_touched: boolean, 
 /**
  * Whether the round took the whole dataset over, as a device that was away too long
  * does. What came with it is not named: anything may be another.

@@ -29,7 +29,12 @@ unimportant: TaskPriority, effort: TaskEffort, planned: TypedDay, deadline: Type
 /**
  * None where all tasks are reminded of alike.
  */
-deadline_reminder_days: number | null, description: string, repeat: TaskRepeat, reminders: Array<Reminder>, color_label: ColorLabelId | null, assignees: Array<TaskUser>, 
+deadline_reminder_days: number | null, description: string, repeat: TaskRepeat, 
+/**
+ * It had a repeat at some time since it was opened. The field for it then stays where
+ * the list keeps none, so that it can be ended.
+ */
+had_repeat: boolean, reminders: Array<Reminder>, color_label: ColorLabelId | null, assignees: Array<TaskUser>, 
 /**
  * What it had in each list it left. Arrow keys on a closed picker go through every list
  * on the way, and back in one it has that again.

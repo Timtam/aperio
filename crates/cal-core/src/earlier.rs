@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::message::{key, words, Message};
-use crate::{Event, Task, TaskStatus};
+use crate::{Event, Task};
 
 /// One letter is in most of a calendar.
 const SHORTEST: usize = 2;
@@ -89,7 +89,7 @@ pub fn earlier_tasks<'a>(
         id: &task.id,
         title: &task.title,
         place: &task.list_id,
-        is_over: matches!(task.status, TaskStatus::Completed | TaskStatus::Cancelled),
+        is_over: task.status.is_over(),
         at: task.updated_at,
     })
 }

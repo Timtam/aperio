@@ -314,7 +314,7 @@ pub struct ApplyReport {
     pub day_markers_touched: bool,
     /// Whether this pass wrote reminders somebody keeps of a provider's event only in
     /// Aperio. They ring, and what is planned was read without them.
-    pub event_reminders_touched: bool,
+    pub reminders_touched: bool,
     /// Field-level conflicts the applier wrote into
     /// `sync_conflicts` during this pass (DESIGN.md §19.3).
     /// Surfaced through `SyncRoundReport` so the scheduler can
@@ -804,8 +804,11 @@ impl EventLogApplier {
                     ) {
                         report.day_markers_touched = true;
                     }
-                    if matches!(&env.event, SyncEvent::EventLocalRemindersSet(_)) {
-                        report.event_reminders_touched = true;
+                    if matches!(
+                        &env.event,
+                        SyncEvent::EventLocalRemindersSet(_) | SyncEvent::TaskLocalRemindersSet(_)
+                    ) {
+                        report.reminders_touched = true;
                     }
                 }
             }
@@ -905,6 +908,16 @@ impl EventLogApplier {
                     })?;
                 self.adapter
                     .upsert_event_local_reminders_from_sync(&row)
+                    .map_err(core_to_sync)?;
+                Ok(true)
+            }
+            SyncEvent::TaskLocalRemindersSet(payload) => {
+                let row: cal_core::TaskLocalReminders =
+                    serde_json::from_value(payload.fields.clone()).map_err(|err| {
+                        SyncError::protocol(format!("task reminders payload not valid: {err}"))
+                    })?;
+                self.adapter
+                    .upsert_task_local_reminders_from_sync(&row)
                     .map_err(core_to_sync)?;
                 Ok(true)
             }

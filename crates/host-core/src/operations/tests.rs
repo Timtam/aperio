@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cal_core::account_gate::GateEntry;
 use cal_core::operation::{is_own_name, Next, OperationState, PendingMark, SavedBy};
-use cal_core::{BusyDetail, BusyReach, Error, Section, Task, TaskList, TaskStatus, TasksFeature};
+use cal_core::{
+    BusyDetail, BusyReach, Error, LeftOut, Section, Task, TaskList, TaskPart, TaskStatus,
+    TasksFeature,
+};
 use tempfile::TempDir;
 
 use super::*;
@@ -69,6 +72,8 @@ struct Board {
     moves_on: AtomicBool,
     /// It keeps no section the next time a task is saved, and files a new one elsewhere.
     half: AtomicBool,
+    /// The next task it creates stands without this part, and why.
+    without: Mutex<Option<(TaskPart, Error)>>,
     /// It answers a creation with the id alone, and names a task by its address as well
     /// once it is read.
     addressed: AtomicBool,
@@ -90,6 +95,7 @@ impl Default for Board {
             when_read: Mutex::default(),
             moves_on: AtomicBool::default(),
             half: AtomicBool::default(),
+            without: Mutex::default(),
             addressed: AtomicBool::default(),
             keyed: AtomicBool::default(),
             keys: Mutex::default(),
@@ -179,7 +185,8 @@ impl TasksFeature for Board {
         let parent = new.parent_id.as_deref();
         assert!(!parent.is_some_and(is_own_name), "only Aperio knows it");
         self.keys.lock().unwrap().push((new.key.clone(), None));
-        self.write(|| {
+        let asks_back = new.keep_what_landed;
+        let created = self.write(|| {
             let mut rows = self.rows.lock().unwrap();
             let id = format!("new{}", rows.len());
             self.keys.lock().unwrap().last_mut().unwrap().1 = Some(id.clone());
@@ -199,7 +206,15 @@ impl TasksFeature for Board {
                 false => row.clone(),
             });
             Ok(row)
-        })
+        })?;
+        match self.without.lock().unwrap().take() {
+            None => Ok(created),
+            Some((part, why)) if asks_back => Ok(Task {
+                left_out: vec![LeftOut::new(part, &why)],
+                ..created
+            }),
+            Some((_, why)) => Err(why.after_landed("assignees")),
+        }
     }
     async fn created_task_id(&self, _: &str, key: &str) -> cal_core::Result<Option<String>> {
         if !self.keyed.load(Ordering::SeqCst) {

@@ -69,6 +69,12 @@ count: boolean,
  */
 until: boolean, 
 /**
+ * A task keeps a repeat Aperio goes on with by itself: counted from its completion, by
+ * way of the backlog, or on fixed dates. No source stores such a rule. It travels beside
+ * the task where there is a place for it, so this is `false` only where there is none.
+ */
+on_demand: boolean, 
+/**
  * The adapter creates a series with deleted occurrences without them, and
  * removes them again one by one after it, in steps that can take up to
  * half a minute (decisions 202, 227): the provider does not take them with

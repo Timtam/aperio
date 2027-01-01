@@ -17,9 +17,10 @@ use crate::message::{key, Message, Sentence};
 use crate::question::{Agree, Ahead, Question};
 use crate::reminder_words::{reminder_phrase, ItemKind};
 use crate::task_form::minutes;
-use crate::written_anew::{reminders_lost, RemindersKept};
+use crate::written_anew::reminders_lost;
 use crate::{
-    KeepsReminders, PlacedReminder, Reminder, ReminderKind, SoundConfig, WallPolicy, Zone,
+    apart, PlacedReminder, Reminder, ReminderCapabilities, ReminderKind, SoundConfig, WallPolicy,
+    Zone,
 };
 
 const HOUR: i64 = 60;
@@ -34,7 +35,12 @@ const OWN_TIME: i64 = 9 * HOUR;
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum RemindersOf {
-    Task,
+    Task {
+        /// What its list keeps. None where that is not known.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-export", ts(optional))]
+        keeps: Option<ReminderCapabilities>,
+    },
     Event {
         all_day: bool,
         /// None where it is not listed yet.
@@ -44,9 +50,7 @@ pub enum RemindersOf {
         is_to_read: bool,
     },
     /// What a calendar reminds you of by itself.
-    Calendar {
-        calendar: RemindingCalendar,
-    },
+    Calendar { calendar: RemindingCalendar },
 }
 
 /// The part of a calendar that is asked here.
@@ -64,8 +68,11 @@ pub struct RemindingCalendar {
     #[cfg_attr(feature = "ts-export", ts(type = "unknown", optional))]
     pub birthdays: Option<IgnoredAny>,
     #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<KeepsReminders>", optional))]
-    pub reminder_capabilities: KeepsReminders,
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(as = "Option<ReminderCapabilities>", optional)
+    )]
+    pub reminder_capabilities: ReminderCapabilities,
 }
 
 /// The kinds a row offers.
@@ -106,7 +113,8 @@ pub struct RemindersShown {
     /// What the calendar brought and keeps as it is.
     pub brought: Vec<Message>,
     pub rows: Vec<ReminderRow>,
-    /// What the choice of a place means, where it needs saying.
+    /// What the choice of a place means, or that Aperio keeps some itself, where that needs
+    /// saying.
     pub hint: Option<Message>,
 }
 
@@ -242,7 +250,7 @@ struct Rows<'a> {
 impl<'a> Rows<'a> {
     fn new(of: &'a RemindersOf) -> Self {
         let (calendar, all_day, is_to_read) = match of {
-            RemindersOf::Task => (None, false, false),
+            RemindersOf::Task { .. } => (None, false, false),
             RemindersOf::Event {
                 all_day,
                 calendar,
@@ -265,7 +273,7 @@ impl<'a> Rows<'a> {
 
     fn item(&self) -> ItemKind {
         match self.of {
-            RemindersOf::Task => ItemKind::Task,
+            RemindersOf::Task { .. } => ItemKind::Task,
             _ => ItemKind::Event,
         }
     }
@@ -283,27 +291,21 @@ impl<'a> Rows<'a> {
         is_shared && !self.is_to_read
     }
 
-    /// One that stays in Aperio always rings, whatever the calendar keeps.
-    fn arrives(&self, row: &PlacedReminder, keeps: impl Fn(&KeepsReminders) -> bool) -> bool {
-        // Nothing says what a list of tasks keeps.
+    /// Whether `row` would ring as one of `kind`. What stays in Aperio always does, whatever
+    /// the calendar or the list keeps, but for what only a store of its own can.
+    fn arrives(&self, row: &PlacedReminder, kind: &ReminderKind) -> bool {
         if self.item() == ItemKind::Task {
-            return false;
+            return !matches!(kind, ReminderKind::RelativeToEnd { .. });
         }
-        let kept = self
-            .calendar
-            .is_some_and(|calendar| keeps(&calendar.reminder_capabilities));
-        kept || self.is_to_read || (self.has_place() && !row.attach)
-    }
-
-    /// Only what is stored on this device rings as Aperio starts, and never by itself.
-    fn rings_at_app_start(&self) -> bool {
-        match self.of {
-            RemindersOf::Task => true,
-            RemindersOf::Event { .. } => self
-                .calendar
-                .is_none_or(|calendar| calendar.account_id == OWN),
-            RemindersOf::Calendar { .. } => false,
+        let keeps = self.calendar.map(|calendar| calendar.reminder_capabilities);
+        if matches!(kind, ReminderKind::AppStart) {
+            // Not by itself: it is one of an entry.
+            let is_default = matches!(self.of, RemindersOf::Calendar { .. });
+            return !is_default && keeps.is_some_and(|keeps| keeps.app_start);
         }
+        keeps.unwrap_or_default().keeps(kind)
+            || self.is_to_read
+            || (self.has_place() && !row.attach)
     }
 
     fn is_brought(&self, row: &PlacedReminder) -> bool {
@@ -341,27 +343,40 @@ impl<'a> Rows<'a> {
     fn kinds(&self, row: &PlacedReminder) -> Vec<ReminderRowKind> {
         use ReminderRowKind as Is;
         let own = self.kind(row);
-        let after_start = self.arrives(row, |keeps| keeps.after_start);
-        let from_end = !self.all_day && self.arrives(row, |keeps| keeps.before_end);
+        let relative = |minutes_before| ReminderKind::Relative { minutes_before };
+        let from_end = |minutes_before| ReminderKind::RelativeToEnd { minutes_before };
+        let moment = ReminderKind::Absolute {
+            at: DateTime::UNIX_EPOCH,
+        };
+        let (timed, all_day) = (Some(false), Some(true));
         let all = [
-            (Is::OnTheDay, self.all_day),
-            (Is::DaysBefore, self.all_day),
-            (Is::DaysAfter, self.all_day && after_start),
-            (Is::BeforeStart, !self.all_day),
-            (Is::AtStart, !self.all_day),
-            (Is::AfterStart, !self.all_day && after_start),
-            (Is::BeforeEnd, from_end),
-            (Is::AtEnd, from_end),
-            // Only a calendar brings one.
-            (Is::AfterEnd, false),
-            (Is::Moment, true),
-            (Is::AppStart, self.rings_at_app_start()),
-            (Is::Email, false),
+            (Is::OnTheDay, all_day, relative(0)),
+            (Is::DaysBefore, all_day, relative(DAY)),
+            (Is::DaysAfter, all_day, relative(-DAY)),
+            (Is::BeforeStart, timed, relative(AT_FIRST)),
+            (Is::AtStart, timed, relative(0)),
+            (Is::AfterStart, timed, relative(-AT_FIRST)),
+            (Is::BeforeEnd, timed, from_end(AT_FIRST)),
+            (Is::AtEnd, timed, from_end(0)),
+            (Is::Moment, None, moment),
+            (Is::AppStart, None, ReminderKind::AppStart),
         ];
-        all.into_iter()
-            .filter(|(kind, is_offered)| *is_offered || *kind == own)
-            .map(|(kind, _)| kind)
-            .collect()
+        let offered = |days: Option<bool>, kind: &ReminderKind| {
+            days.is_none_or(|all_day| all_day == self.all_day) && self.arrives(row, kind)
+        };
+        let all = all.iter();
+        let mut kinds: Vec<_> = all
+            .filter(|(kind, days, as_kind)| *kind == own || offered(*days, as_kind))
+            .map(|(kind, ..)| *kind)
+            .collect();
+        // Only a calendar brings one of the others.
+        if !kinds.contains(&own) {
+            let after = [Is::BeforeEnd, Is::AtEnd];
+            let at = kinds.iter().rposition(|kind| after.contains(kind));
+            let at = at.filter(|_| own == Is::AfterEnd).map(|at| at + 1);
+            kinds.insert(at.unwrap_or(kinds.len()), own);
+        }
+        kinds
     }
 
     fn label(&self, kind: ReminderRowKind, row: &PlacedReminder) -> Message {
@@ -413,15 +428,17 @@ impl<'a> Rows<'a> {
         };
         // A time on the day itself comes after its midnight.
         let has_time = |on: &OnDay| {
-            on.day != 0 || on.time.is_some() || self.arrives(row, |keeps| keeps.after_start)
+            on.day != 0
+                || on.time.is_some()
+                || self.arrives(row, &ReminderKind::Relative { minutes_before: -1 })
         };
         let kinds = self.kinds(row).into_iter().map(|kind| OfferedReminderKind {
             kind,
             label: self.label(kind, row),
         });
-        let hint = (kind == Is::AppStart).then(|| match self.rings_at_app_start() {
-            true => "reminders.appStartHint",
-            false => "reminders.appStartNotForDefaults",
+        let hint = (kind == Is::AppStart).then_some(match self.of {
+            RemindersOf::Calendar { .. } => "reminders.appStartNotForDefaults",
+            _ => "reminders.appStartHint",
         });
         let attached = match self.of {
             RemindersOf::Calendar { .. } => "reminders.placement.attach",
@@ -574,8 +591,23 @@ pub fn reminders_shown(
         never: None,
         brought: brought.map(|row| form.phrase(row)).collect(),
         rows: own.map(|(at, row)| form.row(at, row, &device)).collect(),
-        hint: (matches!(of, RemindersOf::Calendar { .. }) && form.has_place())
-            .then(|| key("dialogs.settings.calendars.hintPlacement").into()),
+        hint: hint(reminders, &form).map(|hint| key(hint).into()),
+    }
+}
+
+/// What is said of all the reminders: what the places of a calendar's are, and that Aperio
+/// keeps some of a task's itself.
+fn hint(reminders: &[PlacedReminder], form: &Rows) -> Option<&'static str> {
+    match *form.of {
+        RemindersOf::Calendar { .. } => form
+            .has_place()
+            .then_some("dialogs.settings.calendars.hintPlacement"),
+        RemindersOf::Task { keeps } => {
+            let reminders: Vec<_> = reminders.iter().map(|row| row.reminder.clone()).collect();
+            let (_, in_aperio) = apart(&reminders, &[], keeps?);
+            (!in_aperio.is_empty()).then_some("reminders.keptInAperio")
+        }
+        RemindersOf::Event { .. } => None,
     }
 }
 
@@ -704,7 +736,7 @@ pub fn defaults_attached(defaults: &[PlacedReminder], all_day: bool) -> Vec<Plac
 /// keep in its events. What it does not keep `now` was asked about before.
 pub fn ask_defaults(
     calendar: &str,
-    keeps: RemindersKept,
+    keeps: ReminderCapabilities,
     now: &[PlacedReminder],
     to: &[PlacedReminder],
 ) -> Option<Question> {
@@ -717,14 +749,10 @@ pub fn ask_defaults(
     let word = |word: &str| key(format!("dialogs.settings.calendars.defaultsAsk.{word}"));
     let told = |name: &str| word(name).with("calendar", calendar);
     let mut reasons: Vec<Sentence> = Vec::new();
-    if after.after_start > before.after_start {
-        reasons.push(told("afterStart").with("count", after.after_start));
-    }
-    if after.from_end > before.from_end {
-        reasons.push(told("fromEnd").with("count", after.from_end));
-    }
-    if after.beyond_first > before.beyond_first {
-        reasons.push(told("beyondFirst"));
+    for ((name, after), (_, before)) in after.each().into_iter().zip(before.each()) {
+        if after > before {
+            reasons.push(told(name).with("count", after));
+        }
     }
     if reasons.is_empty() {
         return None;

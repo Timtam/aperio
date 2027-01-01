@@ -14,6 +14,10 @@
     "frequencies": [],
     "interval_frequencies": []
   },
+  "reminders": {
+    "before_start": false,
+    "at_start": false
+  },
   "kind_names": {
     "device_calendar": {
       "name": "This device",
@@ -28,7 +32,10 @@
     "move_between_projects": false,
     "reschedule_single_occurrence": false,
     "create_lists": false,
-    "delete_lists": false
+    "delete_lists": false,
+    "recurrence": {
+      "on_demand": false
+    }
   },
   "strings": {
     "en": {

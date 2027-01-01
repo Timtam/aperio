@@ -272,7 +272,7 @@ pub fn plan_status_cascade(
         overrides.insert(task_id, status);
     }
 
-    if matches!(status, TaskStatus::Completed | TaskStatus::Cancelled) {
+    if status.is_over() {
         let target = status;
         let opposite = if target == TaskStatus::Completed {
             TaskStatus::Cancelled

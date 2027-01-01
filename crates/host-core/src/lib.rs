@@ -88,6 +88,7 @@ pub mod sync_target;
 pub mod task_actions;
 pub mod task_edit;
 pub mod task_family;
+pub(crate) mod task_reminders;
 pub mod task_status;
 pub mod task_write;
 pub mod user_prefs;

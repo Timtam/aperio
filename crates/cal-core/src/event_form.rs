@@ -28,7 +28,7 @@ use crate::task_repeat::RepeatTakes;
 use crate::typed_times::{TimePart, TypedTimes};
 use crate::{
     apply_signature, signature_in, CalendarZones, ColorLabelId, Event, ImportedEvent,
-    KeepsReminders, PlacedReminder, Zone,
+    PlacedReminder, ReminderCapabilities, Zone,
 };
 
 mod linked;
@@ -192,7 +192,7 @@ pub struct FormCalendar {
     pub ends_by_date: bool,
     /// Who organizes what is made here, where that is known.
     pub organizer: Option<String>,
-    pub reminder_capabilities: KeepsReminders,
+    pub reminder_capabilities: ReminderCapabilities,
     /// It stores the colour of an event itself.
     pub supports_event_color: bool,
     pub default_reminders: Vec<PlacedReminder>,

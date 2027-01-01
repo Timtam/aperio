@@ -834,31 +834,6 @@ Siehe DESIGN §4.2.
   nicht dazu (sie ändern weder Hinweise noch Inhalt). Bestehende Termine
   heilen erst beim nächsten Speichern, eine einmalige Reparatur im
   Hintergrund gibt es nicht.
-- [ ] **Editoren bieten an, was verloren geht.** Relative
-  Aufgaben-Erinnerungen überleben nur bei lokalen Listen: Exchange schreibt
-  nur die erste feste Erinnerung oder „Bei Fälligkeit“ (221, relativ 0; seit
-  2026-11-08 als Erinnerung ohne eigenen Zeitpunkt), CalDAV-Aufgaben,
-  Google Tasks, Vikunja, Todoist und die iPhone-Erinnerungen (Gerätekonto)
-  gar keine. „Nach Fälligkeit“ (222) zeigen beide Editoren, bieten es
-  aber nicht neu an, weil eine Aufgabenliste keine Fähigkeit dafür nennt; die
-  lokale Liste könnte es speichern. Beide
-  Aufgaben-Editoren bieten trotzdem jede Art an, auch „Beim nächsten
-  App-Start nach Fälligkeit“ (`allowAppStart` gilt dort, weil nicht gesetzt).
-  Der Termin-Editor folgt der Regel „nichts anbieten, was still bleibt“ bisher
-  nur für diese Art (`allowAppStart={targetIsLocal}`), und auch das nur am
-  Desktop: Das Handy bietet „Beim nächsten App-Start“ für jede Aufgabenliste
-  an (seit 2026-11-08 löst es sie beim Öffnen auch aus). In
-  einer externen Aufgabenliste klingelt sie nirgends: Kein Adapter schreibt
-  diese Art, und der Desktop sammelt sie nur aus Aperios lokalem Speicher. Bei Google kommt eine feste Uhrzeit „An diesem Termin“ nicht an:
-  Der Adapter verwirft sie, und bleibt keine Erinnerung übrig, hat der Termin
-  bei Google keine (seit TODO B7 222; vorher galten dann die
-  Standard-Erinnerungen des Google-Kalenders, eine Erinnerung, die niemand
-  gesetzt hatte). Bei Exchange und Microsoft 365
-  kommt ebenfalls keine feste Uhrzeit an und von mehreren Erinnerungen „Vor
-  Beginn“ und „Zu Beginn“ nur die erste. Bei Gerätekalendern bietet das Handy Erinnerungen
-  an, die der Adapter verwirft und der Planer überspringt. Beide Editoren
-  sollten nach der Fähigkeit des Kalenders oder der Liste nur anbieten, was
-  ankommt, oder es sagen.
 - [ ] **macOS: „Systemsound“ ist dort ebenfalls stumm.** Aus dem Code
   gelesen: `notify-rust` reicht den Ton-Namen an `mac-notification-sys`
   weiter, und ohne Namen geht ein leerer Ton hinaus. Den Standardton spielt
@@ -1471,13 +1446,6 @@ Vorschläge sind nicht aufgenommen.
       keine Serie. Beide Plattformen könnten es (EventKit `.futureEvents`,
       Android eine Ausnahme mit `RRULE`); nötig sind ein Kennzeichen an der
       Zeile und der Umfang im Auftrag.
-- [ ] **iPhone-Erinnerungen: nur anbieten, was Apple speichert.** „Ab dem
-      Abschluss“, „Im Backlog auftauchen“ und „Feste Termine“ lehnt Aperio dort
-      beim Speichern ab (`rule-not-storable`). Die Editoren sollten sie gar
-      nicht erst zeigen; dafür fehlt `RepeatTakes` (task_repeat.rs) und dem
-      Manifest eine Angabe. Und Google und Todoist verlieren eine einfache
-      Wiederholung beim Verschieben einer Aufgabe weiter still: Dort fehlt die
-      Frage, die es für Uhrzeiten gibt (`ask_times`).
 - [ ] **CalDAV-Ausnahmen beim Verschieben einer Serie mitziehen.** Verschiebt
       Aperio den Beginn, das Ende oder den Ganztags-Status eines
       CalDAV-Serienmasters, werden alle RECURRENCE-ID-Overrides mit ihrer
@@ -7245,7 +7213,7 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   Serie in UTC („Trotzdem speichern?“; Erinnerungen auch beim Verschieben,
   Kopieren, Ziehen und Listen-Import, Toni: „gleich mit ins Paket“),
   Standard-Erinnerungen, die der
-  Kalender nicht behält (neu: Fähigkeit `reminders.one_before_start` für
+  Kalender nicht behält (neu: Fähigkeit `reminders.only_one` für
   Exchange und Outlook), Import einer fremden Einladung ohne Teilnehmer,
   eines vorhandenen Termins als Kopie und in einen Kalender, der Doppelte
   nicht erkennt. Die Warnsätze dazu sind entfernt. Kopieren, Verschieben und
