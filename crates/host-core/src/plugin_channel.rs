@@ -32,6 +32,8 @@ use plugin_core::host_channel::{HostChannelHandler, ResolvedScope};
 use sync_engine::{SecretSlot, SecretStore};
 use tracing::{info, warn};
 
+use crate::event_log::before_join::OwnSecrets;
+
 /// The host's implementation of the plugin channel.
 pub struct HostChannel {
     secret_store: Arc<dyn SecretStore>,
@@ -90,7 +92,8 @@ impl HostChannelHandler for HostChannel {
         };
 
         // Durable before ACCEPTED goes back: that answer is a promise.
-        match self.secret_store.store(&scope.account_id, slot, value) {
+        let own = OwnSecrets(self.secret_store.as_ref());
+        match own.store(&scope.account_id, slot, value) {
             Ok(()) => {
                 // The VALUE is never logged, here or anywhere. Which slot on
                 // which account is exactly what a maintainer needs, and is

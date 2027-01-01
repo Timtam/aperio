@@ -15,6 +15,7 @@ use sync_core::{
     SyncResult,
 };
 use sync_engine::test_support::FakeSecrets;
+use sync_engine::SecretError;
 use tokio::sync::Notify;
 
 use super::*;
@@ -1079,6 +1080,97 @@ async fn an_account_opens_with_the_password_it_had() {
     let device = device.reopened();
     assert!(device.parts.registry.has_adapter("work"));
     assert_eq!(device.secrets.retrieve("work", password).unwrap(), "old");
+}
+
+/// A join that could not be taken back goes before another target is chosen, or what it left
+/// would be this device's.
+#[tokio::test]
+async fn what_a_join_left_goes_before_a_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    device.makes("Own");
+    device.round().await.unwrap();
+    let password = SecretSlot::Password;
+    device.secrets.store("work", password, "old").unwrap();
+
+    before_join::keep(&device.shared).unwrap();
+    let host = device.host();
+    host.kept().store("work", password, "theirs").unwrap();
+    device
+        .local()
+        .create_color_label("Foreign", "#112233")
+        .unwrap();
+    host.orchestrator.deconfigure();
+
+    assert_eq!(device.selects(None).await, Ok(false));
+    assert!(host.onboarding.stands());
+    assert_eq!(device.names(), ["Own"]);
+    assert_eq!(device.secrets.retrieve("work", password).unwrap(), "old");
+    device.round().await.unwrap();
+}
+
+/// While a join runs nobody stops the sync: its end says where the device syncs.
+#[tokio::test]
+async fn nobody_stops_the_sync_beside_a_join() {
+    let home = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(home.path(), None).await;
+    let host = device.host();
+    let hold = host.orchestrator.hold_rounds().await.unwrap();
+    before_join::keep(&device.shared).unwrap();
+    host.disconnect().unwrap_err();
+    assert_eq!(device.state(), (true, false));
+    host.onboarding.give_up().await.unwrap();
+    host.disconnect().unwrap();
+    assert_eq!(device.state(), (false, false));
+    drop(hold);
+}
+
+/// A provider may renew a token while a join runs, and the one before is worth nothing then.
+#[tokio::test]
+async fn a_token_renewed_during_a_join_stays() {
+    /// Renews the token as soon as somebody has read it.
+    #[derive(Default)]
+    struct Renews {
+        keychain: FakeSecrets,
+        now: AtomicBool,
+    }
+    impl SecretStore for Renews {
+        fn store(&self, id: &str, slot: SecretSlot, value: &str) -> Result<(), SecretError> {
+            self.keychain.store(id, slot, value)
+        }
+        fn retrieve(&self, id: &str, slot: SecretSlot) -> Result<String, SecretError> {
+            let held = self.keychain.retrieve(id, slot);
+            if slot == SecretSlot::RefreshToken && self.now.swap(false, Ordering::SeqCst) {
+                self.keychain.store(id, slot, "renewed")?;
+            }
+            held
+        }
+        fn delete(&self, id: &str, slot: SecretSlot) -> Result<(), SecretError> {
+            self.keychain.delete(id, slot)
+        }
+        fn delete_all(&self, id: &str) -> Result<(), SecretError> {
+            self.keychain.delete_all(id)
+        }
+    }
+    let elsewhere = tempfile::tempdir().unwrap();
+    Device::new().starts(elsewhere.path(), None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
+    let renews = Arc::new(Renews::default());
+    let device = Device::started(db, renews.clone(), dir);
+    let accounts = AccountsRepo::new(&device.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let (work, slot) = (work.unwrap().id, SecretSlot::RefreshToken);
+    device.secrets.store(&work, slot, "held").unwrap();
+    let (log, shared, plugins) = (&device.parts.sync.writer, &device.shared, &device.plugins);
+    crate::credential_sync::emit_credential_set(log, shared, plugins, &work, slot, "held");
+
+    renews.now.store(true, Ordering::SeqCst);
+    device.joins(elsewhere.path(), None).await.unwrap();
+    assert!(!renews.now.load(Ordering::SeqCst));
+    assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
 }
 
 /// The app ends with the key of another dataset in the keychain, before it is written down that

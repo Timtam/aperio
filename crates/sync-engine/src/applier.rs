@@ -536,15 +536,21 @@ impl EventLogApplier {
 
     /// Puts back every secret that changed here later than in the dataset this device took in
     /// since, with the time it changed. Answers their accounts, of which the others are to hear.
-    pub fn weigh_secrets(&self, held: &[HeldSecret]) -> SyncResult<Vec<String>> {
+    /// Only what the dataset has `written_over` is put back: an adapter may have renewed one of
+    /// the others meanwhile, and the old one may be worth nothing any more.
+    pub fn weigh_secrets(
+        &self,
+        held: &[HeldSecret],
+        written_over: &[(String, SecretSlot)],
+    ) -> SyncResult<Vec<String>> {
         let mut told = Vec::new();
         for held in held {
             let clock = self.store.row_clock(&held.key).map_err(store_to_sync)?;
             if clock.is_some_and(|clock| clock.changed >= held.at) {
                 continue;
             }
-            let here = self.secrets.retrieve(&held.account, held.slot);
-            if here.map_or(true, |here| here != held.secret) {
+            let mut over = written_over.iter();
+            if over.any(|(account, slot)| *account == held.account && *slot == held.slot) {
                 let stored = self.secrets.store(&held.account, held.slot, &held.secret);
                 if let Err(err) = stored {
                     warn!(?err, account_id = %held.account, "could not put a credential back");

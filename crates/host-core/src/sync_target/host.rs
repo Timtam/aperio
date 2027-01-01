@@ -34,7 +34,7 @@ use crate::credential_sync::{
     strip_credential_events, strip_credentials_from_snapshot, PREF_E2E_ENABLED,
 };
 use crate::db::SharedConn;
-use crate::event_log::before_join::KeptSecrets;
+use crate::event_log::before_join::{KeptSecrets, OwnSecrets};
 use crate::event_log::{DeviceSummary, OnboardingReport, OnboardingService, SyncPreview};
 use crate::sftp_host_keys::UserPrefsHostKeyVerifier;
 use crate::sound_assets;
@@ -216,6 +216,7 @@ impl SyncHost<'_> {
         passphrase: Option<&str>,
         joins: bool,
     ) -> Done<Option<OnboardingReport>> {
+        self.take_back().await?;
         let account = self.account(account_id)?;
         // Another target knows other sounds.
         sound_assets::reset_missing_cache();
@@ -344,11 +345,16 @@ impl SyncHost<'_> {
     /// Stop syncing here and let go of the target. A sync-only account goes with its
     /// credentials; the built-in store (with its folder) and an account that also holds
     /// calendars stay ([`disconnect`]). The dataset's key stays: it is not the target's.
+    /// Refused while a join runs, whose end says where this device syncs.
     pub fn disconnect(&self) -> Done<()> {
+        let joins = !self.onboarding.stands();
+        let hold = joins.then(|| self.orchestrator.hold_rounds_now());
+        let _hold = hold.transpose()?;
         sound_assets::reset_missing_cache();
         // The pointer first: what still runs looks at it ([`Self::go_on_with`]).
         let accounts = AccountsRepo::new(self.db);
-        let let_go = disconnect(&self.prefs(), &accounts, self.secrets, &self.loaded());
+        let secrets = OwnSecrets(self.secrets);
+        let let_go = disconnect(&self.prefs(), &accounts, &secrets, &self.loaded());
         self.orchestrator.deconfigure();
         Ok(let_go?)
     }
@@ -365,6 +371,7 @@ impl SyncHost<'_> {
         device_name: Option<&str>,
         passphrase: Option<&str>,
     ) -> Done<OnboardingReport> {
+        self.take_back().await?;
         let plain = self.described(target)?;
         plain.test_connection().await?;
         let _hold = self.orchestrator.hold_rounds().await?;
@@ -436,15 +443,32 @@ impl SyncHost<'_> {
         let done: Done<()> = done.await;
         if done.is_err() && report.is_some() {
             self.orchestrator.deconfigure();
-            self.onboarding.give_up().await?;
-            let accounts = AccountsRepo::new(self.db);
-            let (prefs, pins, loaded) = (self.prefs(), self.pins(), self.loaded());
-            let before = build_selected(&prefs, &accounts, self.secrets, &pins, &loaded);
-            if let Ok(before) = before {
-                self.orchestrator.configure(before);
-            }
+            self.as_before().await?;
         }
         done
+    }
+
+    /// Where a join failed earlier and could not be taken back, it is now, or nothing new
+    /// begins: its account and its secrets may still be here.
+    async fn take_back(&self) -> Done<()> {
+        if self.onboarding.stands() {
+            return Ok(());
+        }
+        let _hold = self.orchestrator.hold_rounds().await?;
+        self.as_before().await
+    }
+
+    /// Takes back what a join left. This device then syncs where it did before.
+    async fn as_before(&self) -> Done<()> {
+        if !self.onboarding.give_up().await? {
+            return Ok(());
+        }
+        let accounts = AccountsRepo::new(self.db);
+        let (prefs, pins, loaded) = (self.prefs(), self.pins(), self.loaded());
+        if let Ok(before) = build_selected(&prefs, &accounts, self.secrets, &pins, &loaded) {
+            self.orchestrator.configure(before);
+        }
+        Ok(())
     }
 
     /// Start a dataset on a target with what this device holds, encrypted where a passphrase
@@ -456,6 +480,7 @@ impl SyncHost<'_> {
         device_name: Option<&str>,
         passphrase: Option<&str>,
     ) -> Done<OnboardingReport> {
+        self.take_back().await?;
         let plain = self.described(target)?;
         let _hold = self.orchestrator.hold_rounds().await?;
         let (adapter, key, report) = self.begun(plain, device_name, passphrase).await?;
@@ -668,7 +693,7 @@ impl SyncHost<'_> {
 
     fn forget_key(&self) {
         let slot = SecretSlot::SyncEncryptionKey;
-        let _ = self.secrets.delete(SECRET_ACCOUNT_E2E, slot);
+        let _ = OwnSecrets(self.secrets).delete(SECRET_ACCOUNT_E2E, slot);
     }
 
     fn flag_encrypted(&self) -> Done<()> {

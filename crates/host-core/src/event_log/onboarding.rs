@@ -515,7 +515,8 @@ impl OnboardingService {
         known.extend(pass.rows);
         let told = self.applier.weigh_held(held, &known)?;
         report.accounts_told = accounts_in(&told);
-        let newer = self.applier.weigh_secrets(&secrets)?;
+        let over = before_join::written_over(&self.db, self.applier.secrets())?;
+        let newer = self.applier.weigh_secrets(&secrets, &over)?;
         report.told = told;
         if meta.e2e_enabled {
             report.accounts_told.extend(newer);
@@ -915,6 +916,7 @@ impl OnboardingService {
     /// join or sync.
     pub async fn give_up(&self) -> SyncResult<bool> {
         if !before_join::is_kept(&self.db)? {
+            before_join::sweep(&self.db, self.applier.secrets())?;
             return Ok(false);
         }
         info!("a join that was not finished is taken back");

@@ -29,6 +29,7 @@ use crate::accounts::{
 use crate::builtin_adapters::{holds_data, kind_name_for, owns_containers, takes_new_task_lists};
 use crate::credential_sync::emit_credential_set;
 use crate::db::SharedConn;
+use crate::event_log::before_join::OwnSecrets;
 use crate::operations::Operations;
 use crate::registry::{AdapterRegistry, RegistryError};
 use crate::sync_target::{selected_account_id, LoadedPlugins, SyncPlugins};
@@ -276,7 +277,8 @@ impl AccountHost<'_> {
         slot: SecretSlot,
         secret: &str,
     ) -> std::result::Result<(), AccountSetupError> {
-        self.secrets.store(account_id, slot, secret).map_err(|err| {
+        let own = OwnSecrets(self.secrets);
+        own.store(account_id, slot, secret).map_err(|err| {
             let slot = slot.wire_name();
             AccountSetupError::Secret(format!("failed to store {slot}: {err}"))
         })
@@ -515,7 +517,7 @@ impl AccountHost<'_> {
                 .map_err(AccountError::Adapter)
         };
         if let Err(err) = opened() {
-            let _ = self.secrets.delete_all(id);
+            let _ = OwnSecrets(self.secrets).delete_all(id);
             let _ = account_local::forget_all(&self.prefs(), id);
             let _ = repo.delete(id);
             return Err(err);
@@ -739,7 +741,7 @@ impl AccountHost<'_> {
         let _ = account_local::forget_all(&prefs, account_id);
         self.registry.unregister(account_id);
         operations.account_gone();
-        if let Err(err) = self.secrets.delete_all(account_id) {
+        if let Err(err) = OwnSecrets(self.secrets).delete_all(account_id) {
             tracing::warn!(?err, account_id, "secrets cleanup failed");
         }
         let id = account_id.to_string();
