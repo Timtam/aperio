@@ -133,85 +133,6 @@ impl LocalAdapter {
             .ok_or_else(|| cal_core::Error::NotFound(format!("task list '{id}' not found")))
     }
 
-    /// Read just the current status of a task by id. Used by
-    /// `update_task` to detect the open→completed transition that
-    /// triggers recurrence spawning.
-    fn read_task_status(&self, id: &str) -> cal_core::Result<Option<TaskStatus>> {
-        let conn = self.db().lock().expect("db mutex poisoned");
-        let raw: Option<String> = conn
-            .query_row(
-                "SELECT status FROM tasks WHERE id = ?",
-                params![id],
-                |row| row.get(0),
-            )
-            .ok();
-        match raw {
-            None => Ok(None),
-            Some(s) => Ok(Some(parse_task_status(&s)?)),
-        }
-    }
-
-    /// On completion of a recurring task, create the next instance
-    /// (DESIGN §9.12).
-    ///
-    /// The new row inherits everything from the template except the id and
-    /// completion state (reset to open). Where it lands depends on
-    /// `recurrence.placement`:
-    ///
-    /// - **`Schedule`** (default) — dated, advanced by `frequency × interval`
-    ///   (or the next `fixed_dates` entry); the historical behavior.
-    /// - **`Backlog`** — undated; its `resurface_date` gates when it
-    ///   reappears in the active backlog (`FromCompletion` + interval, or
-    ///   the next `fixed_dates` entry after completion; immediately when the
-    ///   interval is 0/empty).
-    ///
-    /// Idempotency (DESIGN §9.12): a managed series spawns at most one open
-    /// instance. If an open instance of this `series_id` already exists in
-    /// the synced set (a second client got there first, or a re-trigger),
-    /// this is a no-op — the other instance already covers the next turn.
-    ///
-    /// Returns `Ok(None)` when nothing should be spawned (rule ended, no
-    /// anchor to advance from, or the series is already covered).
-    fn spawn_next_recurring_task(&self, template: &Task) -> cal_core::Result<Option<Task>> {
-        // Idempotency gate: never spawn a second open instance of a series.
-        if let Some(sid) = template.series_id.as_deref() {
-            if self.has_open_series_instance(sid)? {
-                return Ok(None);
-            }
-        }
-
-        // The placement-aware computation lives in `cal_core::spawn` so the
-        // host can run the same logic for external lists (DESIGN §9.12). Anchor
-        // on the LOCAL completion day so a "+1 day backlog" task resurfaces
-        // tomorrow even when completed just after local midnight (the UTC date is
-        // still yesterday at that hour → resurface today → never deferred).
-        let completion_date = template
-            .completed_at
-            .map(|dt| dt.with_timezone(&chrono::Local).date_naive())
-            .unwrap_or_else(|| chrono::Local::now().date_naive());
-        let Some(new) = cal_core::next_recurrence_instance(template, completion_date) else {
-            return Ok(None);
-        };
-        let task = self.create_task_sync(&template.list_id, new)?;
-        Ok(Some(task))
-    }
-
-    /// True when an open (or in-progress) task already carries this
-    /// `series_id`. Backs the idempotent spawner and is list-agnostic — a
-    /// series lives in exactly one list, but we don't depend on that here.
-    fn has_open_series_instance(&self, series_id: &str) -> cal_core::Result<bool> {
-        let conn = self.db().lock().expect("db mutex poisoned");
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM tasks
-                  WHERE series_id = ? AND status IN ('open', 'in_progress')",
-                params![series_id],
-                |row| row.get(0),
-            )
-            .map_err(map_sql_err)?;
-        Ok(count > 0)
-    }
-
     /// Synchronous task creation — the one implementation behind both the
     /// async [`TasksFeature::create_task`] (which simply forwards here) and
     /// the on-device FFI store. `TasksFeature` is async to match the trait
@@ -219,100 +140,8 @@ impl LocalAdapter {
     /// no IO that benefits from async, so the real work lives here and no
     /// runtime handle is dragged through the call (the recurrence spawner
     /// relies on this too).
-    pub fn create_task_sync(&self, list_id: &str, mut task: NewTask) -> cal_core::Result<Task> {
-        ensure_series_id(&mut task);
-        let id = Uuid::new_v4().to_string();
-        let now = Utc::now();
-        let now_s = fmt_utc(&now);
-        let reminders_json = encode_json(&task.reminders)?;
-        let recurrence_json = task.recurrence.as_ref().map(encode_json).transpose()?;
-        let sound_json = write_sound(&task.sound)?;
-        let status = task_status_str(task.status);
-        let priority = task_priority_str(task.priority);
-        let effort = effort_str(task.effort);
-        // `NewTask` carries no completion instant, so a task CREATED as
-        // completed stamps "now" — a completed row with a NULL completed_at
-        // would sort to the wrong end of the Done group and give the
-        // recurrence spawner no anchor.
-        let completed_at = matches!(task.status, TaskStatus::Completed).then_some(now);
-
-        self.db()
-            .lock()
-            .expect("db mutex poisoned")
-            .execute(
-                "INSERT INTO tasks (
-                    id, list_id, parent_id, section_id, title, description, status, priority,
-                    effort, scheduled_date, scheduled_time, scheduled_end_time,
-                    deadline_date, deadline_time,
-                    deadline_reminder_days,
-                    recurrence, resurface_date, moved_from, series_id, color_label_id, reminders, sound,
-                    created_at, updated_at, completed_at, etag
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                params![
-                    id,
-                    list_id,
-                    task.parent_id,
-                    task.section_id,
-                    task.title,
-                    task.description,
-                    status,
-                    priority,
-                    effort,
-                    task.scheduled_date.as_ref().map(fmt_date),
-                    task.scheduled_time.as_ref().map(fmt_time),
-                    planned_end(task.scheduled_time, task.scheduled_end_time)
-                        .as_ref()
-                        .map(fmt_time),
-                    task.deadline_date.as_ref().map(fmt_date),
-                    task.deadline_time.as_ref().map(fmt_time),
-                    task.deadline_reminder_days,
-                    recurrence_json,
-                    task.resurface_date.as_ref().map(fmt_date),
-                    fmt_moved(task.moved_from)?,
-                    task.series_id,
-                    task.color_label.as_ref().map(|c| c.as_str()),
-                    reminders_json,
-                    sound_json,
-                    now_s,
-                    now_s,
-                    completed_at.as_ref().map(fmt_utc),
-                ],
-            )
-            .map_err(map_sql_err)?;
-
-        Ok(Task {
-            left_out: Vec::new(),
-            pending: None,
-            was: None,
-            original_left_in: None,
-            assignees: Vec::new(),
-            id,
-            list_id: list_id.to_string(),
-            title: task.title,
-            description: task.description,
-            status: task.status,
-            priority: task.priority,
-            effort: task.effort,
-            scheduled_date: task.scheduled_date,
-            scheduled_time: task.scheduled_time,
-            scheduled_end_time: planned_end(task.scheduled_time, task.scheduled_end_time),
-            deadline_date: task.deadline_date,
-            deadline_time: task.deadline_time,
-            deadline_reminder_days: task.deadline_reminder_days,
-            recurrence: task.recurrence,
-            resurface_date: task.resurface_date,
-            moved_from: task.moved_from,
-            series_id: task.series_id,
-            parent_id: task.parent_id,
-            section_id: task.section_id,
-            color_label: task.color_label,
-            reminders: task.reminders,
-            sound: task.sound,
-            created_at: now,
-            updated_at: now,
-            completed_at,
-            etag: None,
-        })
+    pub fn create_task_sync(&self, list_id: &str, task: NewTask) -> cal_core::Result<Task> {
+        insert_task(&self.db().lock().expect("db mutex poisoned"), list_id, task)
     }
 
     /// Synchronous task listing — the implementation behind the async
@@ -349,11 +178,6 @@ impl LocalAdapter {
     /// every other device until the next snapshot. Carries the
     /// completion → next-instance recurrence spawn (DESIGN §9.12).
     pub fn update_task_with_spawn(&self, task: Task) -> cal_core::Result<(Task, Option<Task>)> {
-        // If this update completes a recurring task, generate the next
-        // instance afterwards. We snapshot the previous status before
-        // the write so we can detect the transition reliably.
-        let prev_status = self.read_task_status(&task.id)?;
-
         let now = Utc::now();
         let mut task = task;
         task.updated_at = now;
@@ -364,10 +188,21 @@ impl LocalAdapter {
         let priority = task_priority_str(task.priority);
         let effort = effort_str(task.effort);
 
-        let changed = self
-            .db()
-            .lock()
-            .expect("db mutex poisoned")
+        // One step, the next turn included: an app that ended between the two would
+        // leave a completed task that never comes again.
+        let mut conn = self.db().lock().expect("db mutex poisoned");
+        let tx = conn.transaction().map_err(map_sql_err)?;
+        let before: Option<String> = tx
+            .query_row(
+                "SELECT status FROM tasks WHERE id = ?",
+                params![task.id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(map_sql_err)?;
+        let before = before.as_deref().map(parse_task_status).transpose()?;
+
+        let changed = tx
             .execute(
                 // `resurface_date` and `series_id` are written here too, in
                 // step with the INSERT: a task edited into an on-demand
@@ -428,13 +263,14 @@ impl LocalAdapter {
         // emits a `task.created` sync event for it; the new row is otherwise
         // invisible to other devices until the next snapshot.
         let spawned = if task.status == TaskStatus::Completed
-            && prev_status != Some(TaskStatus::Completed)
+            && before != Some(TaskStatus::Completed)
             && task.recurrence.is_some()
         {
-            self.spawn_next_recurring_task(&task)?
+            spawn_next_recurring_task(&tx, &task)?
         } else {
             None
         };
+        tx.commit().map_err(map_sql_err)?;
 
         Ok((task, spawned))
     }
@@ -833,6 +669,160 @@ const TASK_SELECT: &str = "SELECT id, list_id, parent_id, title, description, st
       WHERE list_id = ?
         AND id NOT IN (SELECT item_id FROM moved_away WHERE account_id = 'local')
       ORDER BY COALESCE(scheduled_date, deadline_date, ''), created_at";
+
+/// The new row of [`LocalAdapter::create_task_sync`], for whoever holds the store already.
+fn insert_task(conn: &Connection, list_id: &str, mut task: NewTask) -> cal_core::Result<Task> {
+    ensure_series_id(&mut task);
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now();
+    let now_s = fmt_utc(&now);
+    let reminders_json = encode_json(&task.reminders)?;
+    let recurrence_json = task.recurrence.as_ref().map(encode_json).transpose()?;
+    let sound_json = write_sound(&task.sound)?;
+    let status = task_status_str(task.status);
+    let priority = task_priority_str(task.priority);
+    let effort = effort_str(task.effort);
+    // `NewTask` carries no completion instant, so a task CREATED as
+    // completed stamps "now" — a completed row with a NULL completed_at
+    // would sort to the wrong end of the Done group and give the
+    // recurrence spawner no anchor.
+    let completed_at = matches!(task.status, TaskStatus::Completed).then_some(now);
+
+    conn
+        .execute(
+            "INSERT INTO tasks (
+                id, list_id, parent_id, section_id, title, description, status, priority,
+                effort, scheduled_date, scheduled_time, scheduled_end_time,
+                deadline_date, deadline_time,
+                deadline_reminder_days,
+                recurrence, resurface_date, moved_from, series_id, color_label_id, reminders, sound,
+                created_at, updated_at, completed_at, etag
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            params![
+                id,
+                list_id,
+                task.parent_id,
+                task.section_id,
+                task.title,
+                task.description,
+                status,
+                priority,
+                effort,
+                task.scheduled_date.as_ref().map(fmt_date),
+                task.scheduled_time.as_ref().map(fmt_time),
+                planned_end(task.scheduled_time, task.scheduled_end_time)
+                    .as_ref()
+                    .map(fmt_time),
+                task.deadline_date.as_ref().map(fmt_date),
+                task.deadline_time.as_ref().map(fmt_time),
+                task.deadline_reminder_days,
+                recurrence_json,
+                task.resurface_date.as_ref().map(fmt_date),
+                fmt_moved(task.moved_from)?,
+                task.series_id,
+                task.color_label.as_ref().map(|c| c.as_str()),
+                reminders_json,
+                sound_json,
+                now_s,
+                now_s,
+                completed_at.as_ref().map(fmt_utc),
+            ],
+        )
+        .map_err(map_sql_err)?;
+
+    Ok(Task {
+        left_out: Vec::new(),
+        pending: None,
+        was: None,
+        original_left_in: None,
+        assignees: Vec::new(),
+        id,
+        list_id: list_id.to_string(),
+        title: task.title,
+        description: task.description,
+        status: task.status,
+        priority: task.priority,
+        effort: task.effort,
+        scheduled_date: task.scheduled_date,
+        scheduled_time: task.scheduled_time,
+        scheduled_end_time: planned_end(task.scheduled_time, task.scheduled_end_time),
+        deadline_date: task.deadline_date,
+        deadline_time: task.deadline_time,
+        deadline_reminder_days: task.deadline_reminder_days,
+        recurrence: task.recurrence,
+        resurface_date: task.resurface_date,
+        moved_from: task.moved_from,
+        series_id: task.series_id,
+        parent_id: task.parent_id,
+        section_id: task.section_id,
+        color_label: task.color_label,
+        reminders: task.reminders,
+        sound: task.sound,
+        created_at: now,
+        updated_at: now,
+        completed_at,
+        etag: None,
+    })
+}
+
+/// On completion of a recurring task, create the next instance
+/// (DESIGN §9.12).
+///
+/// The new row inherits everything from the template except the id and
+/// completion state (reset to open). Where it lands depends on
+/// `recurrence.placement`:
+///
+/// - **`Schedule`** (default) — dated, advanced by `frequency × interval`
+///   (or the next `fixed_dates` entry); the historical behavior.
+/// - **`Backlog`** — undated; its `resurface_date` gates when it
+///   reappears in the active backlog (`FromCompletion` + interval, or
+///   the next `fixed_dates` entry after completion; immediately when the
+///   interval is 0/empty).
+///
+/// Idempotency (DESIGN §9.12): a managed series spawns at most one open
+/// instance. If an open instance of this `series_id` already exists in
+/// the synced set (a second client got there first, or a re-trigger),
+/// this is a no-op — the other instance already covers the next turn.
+///
+/// Returns `Ok(None)` when nothing should be spawned (rule ended, no
+/// anchor to advance from, or the series is already covered).
+fn spawn_next_recurring_task(conn: &Connection, template: &Task) -> cal_core::Result<Option<Task>> {
+    // Idempotency gate: never spawn a second open instance of a series.
+    if let Some(sid) = template.series_id.as_deref() {
+        if has_open_series_instance(conn, sid)? {
+            return Ok(None);
+        }
+    }
+
+    // The placement-aware computation lives in `cal_core::spawn` so the
+    // host can run the same logic for external lists (DESIGN §9.12). Anchor
+    // on the LOCAL completion day so a "+1 day backlog" task resurfaces
+    // tomorrow even when completed just after local midnight (the UTC date is
+    // still yesterday at that hour → resurface today → never deferred).
+    let completion_date = template
+        .completed_at
+        .map(|dt| dt.with_timezone(&chrono::Local).date_naive())
+        .unwrap_or_else(|| chrono::Local::now().date_naive());
+    let Some(new) = cal_core::next_recurrence_instance(template, completion_date) else {
+        return Ok(None);
+    };
+    insert_task(conn, &template.list_id, new).map(Some)
+}
+
+/// True when an open (or in-progress) task already carries this
+/// `series_id`. Backs the idempotent spawner and is list-agnostic — a
+/// series lives in exactly one list, but we don't depend on that here.
+fn has_open_series_instance(conn: &Connection, series_id: &str) -> cal_core::Result<bool> {
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM tasks
+              WHERE series_id = ? AND status IN ('open', 'in_progress')",
+            params![series_id],
+            |row| row.get(0),
+        )
+        .map_err(map_sql_err)?;
+    Ok(count > 0)
+}
 
 /// Assign a stable `series_id` to a recurring task that doesn't have one,
 /// so the idempotent spawner (DESIGN §9.12) has a key to dedup on across
@@ -1283,6 +1273,35 @@ mod tests {
             next.scheduled_date,
             Some(NaiveDate::from_ymd_opt(2026, 5, 22).unwrap()),
         );
+    }
+
+    /// An app that ended between the two left a completed task without its next turn.
+    #[tokio::test]
+    async fn a_turn_is_completed_only_together_with_its_next_one() {
+        let (a, list) = adapter_with_list();
+        let anchor = NaiveDate::from_ymd_opt(2026, 5, 19).unwrap();
+        let mut new = mk_task("Take pills");
+        new.scheduled_date = Some(anchor);
+        new.recurrence = Some(rec(
+            RecurrenceFrequency::Daily,
+            1,
+            Default::default(),
+            Default::default(),
+            None,
+        ));
+        let open = a.create_task(&list.id, new).await.unwrap();
+        let refuses = "CREATE TRIGGER no_more BEFORE INSERT ON tasks
+                       BEGIN SELECT RAISE(ABORT, 'no room'); END";
+        a.db().lock().unwrap().execute_batch(refuses).unwrap();
+
+        let done = Task {
+            status: TaskStatus::Completed,
+            completed_at: Some(anchor.and_hms_opt(9, 0, 0).unwrap().and_utc()),
+            ..open.clone()
+        };
+        a.update_task_with_spawn(done).unwrap_err();
+        let stands = a.get_task_by_id(&open.id).unwrap().unwrap();
+        assert_eq!(stands.status, TaskStatus::Open);
     }
 
     #[tokio::test]
@@ -1744,10 +1763,12 @@ mod tests {
 
         // Completing spawned one open follow-up. The gate detects it…
         let series = completed.series_id.clone().unwrap();
-        assert!(a.has_open_series_instance(&series).unwrap());
+        let open = a.read(|conn| has_open_series_instance(conn, &series));
+        assert!(open.unwrap());
         // …so a second spawn for the same template is a no-op (this is the
         // "other client already created it" path on a shared list).
-        assert!(a.spawn_next_recurring_task(&completed).unwrap().is_none());
+        let second = a.read(|conn| spawn_next_recurring_task(conn, &completed));
+        assert!(second.unwrap().is_none());
 
         let tasks = a.get_tasks(&list.id).await.unwrap();
         assert_eq!(tasks.len(), 2, "no third instance was created");
