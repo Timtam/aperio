@@ -1,129 +1,88 @@
 # Aperio — Offene Baustellen / Backlog
 
-> Abgeleitet aus einem systematischen Abgleich von [`DESIGN.md`](DESIGN.md)
-> (Spezifikation) gegen den tatsächlichen Code + Commit-Historie
-> (Stand: 2026-06-08). Jede Lücke wurde **adversarial gegengeprüft** — ein
-> zweiter Durchgang versuchte, sie durch Auffinden der Implementierung zu
-> widerlegen. Mehrere zunächst vermutete Lücken wurden dabei als *doch
-> umgesetzt* verworfen (siehe „Bestätigt umgesetzt" am Ende).
+> Die laufende Liste dessen, was an Aperio noch zu tun ist, abgeglichen mit dem
+> Code. Sie ergänzt DESIGN.md §25; Abschnittsnummern (§) verweisen auf
+> [`DESIGN.md`](DESIGN.md).
+> Status: `[ ]` offen · `[~]` teilweise · `[x]` erledigt · `[-]` hinfällig ·
+> 🚩 braucht eine Entscheidung oder eine Messung.
 >
-> Abschnittsnummern (§) verweisen auf `DESIGN.md`.
-> Status: `[ ]` offen · `[~]` teilweise · `[x]` erledigt · `[-]` hinfällig.
-> Diese Datei ist die laufende, code-abgeglichene Ergänzung zu DESIGN.md §25.
->
-> **Nachgeführt am 2026-09-07** — nach 1199 Commits war die Liste erheblich
-> veraltet. Derselbe Abgleich noch einmal, gegen den heutigen Code: von 49
-> offenen bzw. teilweisen Punkten sind **16 längst erledigt**, 7 weiter
-> teilweise (jetzt mit dem konkreten Rest), einer **hinfällig**, 25 wirklich
-> offen. Wo ein Punkt kippte, steht unter ihm eine `↳`-Zeile mit dem Befund —
-> vor allem, wie es gelöst wurde, damit der nächste Leser nicht dieselbe Suche
-> wiederholt. Punkte, die weiter offen sind, wurden bewusst nicht kommentiert:
-> ihre Beschreibung stimmt ja noch.
->
-> **Geordnet am 2026-10-16** (Toni): oben steht alles Offene — auch Teilweises
-> `[~]` und 🚩 —, unten unter „✔ Erledigt“ alles vollständig
-> Erledigte, in derselben Ordnung. Ein langer Punkt mit offenen und erledigten
-> Teilen steht oben mit seinen offenen Teilen; sein erledigter Verlauf steht
-> unten unter demselben Titel. Neue Punkte kommen oben in ihren Abschnitt, und
+> **Ordnung** (Toni, 2026-10-16): Oben steht alles Offene, unten unter
+> „✔ Erledigt“ alles vollständig Erledigte. Oben gilt: A große Teile, B kleinere
+> Lücken, B14 die vielen kleinen Aufgaben nach Gebiet, C bewusst zurückgestellt,
+> D geplant oder optional, E wartet auf eine Messung an einem Konto oder Gerät.
+> Ein Punkt mit offenen und erledigten Teilen steht oben mit dem, was offen ist;
+> sein erledigter Verlauf steht unten. Neue Punkte kommen oben in ihr Gebiet, und
 > wer einen Punkt erledigt, verschiebt ihn nach unten.
 >
-> **Nachgeführt am 2026-10-31** (Toni): Testaufgaben gibt es hier nicht mehr.
-> Was gebaut, geprüft und gemergt ist, gilt als erledigt und steht unten; läuft
-> etwas nicht, sagt Toni es. „↻ im Test“ ist darum aufgelöst, ebenso „am Handy
-> prüfen“, „ungeprüft“ und „Live prüfen“. Oben stehen nur noch echte Arbeit,
-> Entscheidungen und Recherche (🚩). PR 7 (#128), #130, #131 und #132 sind
-> gemergt.
+> **Keine Testaufgaben** (Toni, 2026-10-31): Was gebaut, geprüft und gemergt ist,
+> gilt als erledigt; läuft etwas nicht, sagt Toni es.
+>
+> **Pfade:** Seit 2026-12-31 liegen hier nur der Kern, die Texte und diese Liste.
+> Desktop, Handy, Tablet, Website und jeder Adapter haben eigene Repositories
+> unter `aperio-cal/`. Steht in einem älteren Punkt `desktop/…`, `mobile/…`,
+> `adapters/…` oder `web/…`, ist der Ordner dort gemeint.
+>
+> **Nachgeführt am 2027-01-02:** Jeder offene Punkt wurde gegen den heutigen Code
+> aller Repositories geprüft; was dabei als erledigt oder falsch auffiel, hat ein
+> zweiter Durchgang gegengelesen. Gebautes steht jetzt unten, doppelte Punkte sind
+> zusammengelegt, und was sich im großen Umbau angesammelt hatte, steht wieder in
+> seinem Gebiet.
 
 ---
 
-## 🔴 A. Große fehlende Subsysteme
+## 🔴 A. Große Teile, die fehlen oder noch einen Rest haben
 
-### A1 · Self-Update-System (§21, §22.1) — komplett nicht vorhanden
-- [ ] `tauri-plugin-updater` als Dependency + `updater`-Feature in `desktop/src-tauri/Cargo.toml`
+### A1 · Aperio aktualisiert sich selbst (§21, §22.1) `[ ]`
+
+- [ ] `tauri-plugin-updater` als Dependency + `updater`-Feature in `src-tauri/Cargo.toml`
 - [ ] Update-Check beim App-Start via GitHub Releases API (§21.1)
 - [ ] Bestätigungsdialog „Version X verfügbar" — Jetzt installieren / Später / Überspringen (§21.1)
 - [ ] Portable-Update-Flow: Binary + `plugins/bundled/` ersetzen, `data/` + `plugins/user/` erhalten, Neustart (§21.1)
 - [ ] Update-Manifest generieren + bereitstellen (version / notes / pub_date / platforms+signature) (§21.2)
-- [ ] Code-Signing in `release.yml`: macOS mit dem Auszug des Desktops (Stufe 6 des Bogens „Kern und Oberflächen“), Linux optional GPG (§21.3, §22.1)
-- Einstieg: `desktop/src-tauri/Cargo.toml`, `.github/workflows/release.yml`, neues `desktop/src-tauri/src/commands/update.rs`.
+- [ ] Linux, freiwillig: den Bau mit GPG signieren (§21.3, §22.1). Der Mac steht
+  unter A11.
+- Einstieg (`aperio-cal/desktop`): `src-tauri/Cargo.toml`,
+  `.github/workflows/release.yml`, neues `src-tauri/src/commands/update.rs`.
 
-### A2 · System-Integration: Datei-/URL-Verknüpfungen (§17) — nahezu vollständig offen
-- [~] `.ics`-Dateiverknüpfung + Import-Dialog (Vorschau Titel/Datum/Beschreibung, Kalenderwahl, Batch- oder Einzelauswahl) (§17.1)
-  ↳ Der Import selbst ist gebaut (`DESIGN-file-import.md`, #129). Offen ist
-  die Verknüpfung der Dateien mit Aperio an Mac und Windows.
-  ↳ Offen aus I4 (UID): Der Gerätekalender liest keine UID (iOS
-  `calendarItemExternalIdentifier`, Android `UID_2445`), dort erkennt der
-  Import keine Doppelten. Graph `uid` ist ungemessen (ohne sie hat eine
-  Serie bei Graph keine UID). Ein Verschieben in einen anderen Kalender
-  bekommt eine neue UID, weil ungemessen ist, ob iCloud oder Exchange
-  dieselbe UID kurz zweimal annehmen.
-  ↳ Prüfen (Toni, 2026-10-26): `calcard` (Stalwart, MIT/Apache) als
-  Grundschicht statt `icalendar` unter `crates/ical-mapping` — gegen unsere
-  Proben (Outlook-Einladung, Teams-Serie, Google, Apple-Export, iCloud),
-  Windows-Zonennamen, eigene VTIMEZONE, fremde Teile ganz oder gar nicht.
-  Die Abbildung auf Aperios Termine bleibt in jedem Fall unsere.
-  ↳ Offen aus I6f (Google, nach Doku gebaut, ungemessen): live messen,
-  sobald ein Google-Konto zum Testen da ist — bleibt der Organisator beim
-  `events.import`, geht keine Mail hinaus, was tut ein Import mit einer
-  schon vorhandenen UID, und klappt er wirklich nur im Hauptkalender?
-  Danach entscheiden, ob gewöhnliche Importe bei Google auch über
-  `events.import` gehen, damit ihre UID bleibt und Doppelte erkannt werden.
-  ↳ Ungemessen: Eine fremde Einladung, in einen zweiten Exchange-Ordner
-  importiert, verschiebt Aperio aus dem Standardkalender dorthin (ICS-6/7,
-  Läufe 170846 und 172507). Wohin legt Exchange eine spätere Aktualisierung
-  des Organisators — zum verschobenen Termin oder als neuen in den
-  Standardkalender? Braucht einen echten Organisator (z. B. iCloud-Konto im
-  iCloud-Testprogramm, das die Exchange-Adresse einlädt).
-  ↳ Offen (Toni, 2026-10-26): Nach einem Import mit Strg+O aus der
-  Kalenderansicht hing NVDA zwischen Fokus- und Lesemodus; im Code keine
-  Ursache gefunden (der Editor schließt wie beim gewöhnlichen Anlegen, wry
-  gibt WebView2 den Fokus beim Aktivieren zurück). Eine Fokus-Spur
-  (`src/a11y/focusTrace.ts`, drei Minuten ab dem Import, `[focus import …]`
-  im Protokoll) misst den nächsten Durchlauf. Danach beheben und die Spur
-  wieder entfernen.
+### A2 · System-Integration: Datei- und Link-Verknüpfungen (§17) `[~]`
+
+Die ersten beiden Punkte tragen die übrigen.
+
+- [ ] CLI-Argument-/Deep-Link-Handling für „mit Datei/URL geöffnet"
+- [ ] Aperio je Nutzer und ohne Admin-Rechte anmelden: Windows über die Registry
+  (HKCU), Linux über den MimeType der `.desktop`-Datei, macOS über
+  `CFBundleDocumentTypes` (§17.1, §17.2). Auf dem Mac ist Aperio heute eine
+  bloße Programmdatei; dort braucht es zuerst ein `.app`-Bündel.
+- [~] `.ics`-Dateien mit Aperio öffnen (§17.1). Der Import selbst ist gebaut
+  (`DESIGN-file-import.md`, #129), am Handy auch die Verknüpfung. Offen ist sie
+  unter Windows, macOS und Linux.
 - [~] `.aperio`-Verknüpfung → startet automatisch die Plugin-Installation (§17.1, §20.7)  
   ↳ Der Installer (inspect → bestätigen → entpacken) ist FERTIG und über Einstellungen ▸ Plugins erreichbar. Offen ist nur die OS-Verknüpfung plus das Start-Argument in diesen bestehenden Flow zu geben.
 - [ ] `webcal://` + `calendar://` URL-Handler (Feed-Abo vs. Einzeltermin unterscheiden) (§17.2)
-- [ ] Plattform-Registrierung per-User ohne Admin: Windows-Registry (HKCU), macOS `CFBundleDocumentTypes`, Linux `.desktop` MimeType (§17.1/§17.2)
 - [ ] Erst-Start-Assistent „Systemintegration einrichten" (Checkboxen .ics / webcal / .aperio; tastatur- + screenreader-bedienbar) (§17.3; eine Desktop-Verknüpfung gibt es nicht, nur den Startmenü-Eintrag für Benachrichtigungen, §17.5)
-- [ ] CLI-Argument-/Deep-Link-Handling für „mit Datei/URL geöffnet"
-- Einstieg: `desktop/src-tauri/tauri.conf.json` (fileAssociations / deep-link), `desktop/src-tauri/src/lib.rs` (argv + deep-link), neuer Import-Dialog im Frontend.
+- Einstieg (`aperio-cal/desktop`): `src-tauri/tauri.conf.json`
+  (fileAssociations / deep-link), `src-tauri/src/lib.rs` (argv + deep-link).
 
-### A3 · Tastaturkürzel-Anpassung + Overlay (§15.8, §15.9, §15.10)
+### A3 · Tastaturkürzel: Übersicht und eigene Belegung (§15.8, §15.9, §15.10) `[ ]`
+
+- [ ] Kürzel-Overlay (Ctrl+H / Ctrl+/): durchsuchbar, gruppiert, zeigt aktuelle Belegung, „Anpassen"-Button (§15.8)
+- [ ] Fehlende Einzelkürzel implementieren: **Ctrl+E** (Fokussiertes bearbeiten), **Ctrl+H**, **Ctrl+Q** (§15.7)
 - [ ] `ShortcutOverride` / `KeyCombo` DB-Schema + CRUD-Commands
 - [ ] Rebind-Dialog mit Capture, Konflikterkennung, „Alles zurücksetzen" (§15.10)
-- [ ] Kürzel-Overlay (Ctrl+H / Ctrl+/): durchsuchbar, gruppiert, zeigt aktuelle Belegung, „Anpassen"-Button (§15.8)
 - [ ] Plattform-Modifier-Substitution Ctrl ↔ Cmd bei Cross-Device-Sync (§15.9)
-- [ ] `shortcut.set` / `shortcut.reset` / `shortcut.cleared`-Events tatsächlich **emittieren** (Applier-Handler existieren bereits als Forward-Compat-No-op) (§19.2)
-- [ ] Fehlende Einzelkürzel implementieren: **Ctrl+E** (Fokussiertes bearbeiten), **Ctrl+H**, **Ctrl+Q** (§15.7)
-- Einstieg: `desktop/src/state/useDialogShortcuts.ts`, `desktop/src-tauri/src/event_log/applier.rs` (shortcut.*), neue Settings-Sektion „Tastaturkürzel".
+- [ ] `shortcut.set` / `shortcut.reset` / `shortcut.cleared` zwischen den Geräten
+  abgleichen (§19.2). Heute sendet sie niemand, und der Anwender im Kern gibt nur
+  „nicht angewendet“ zurück. Zuerst den Anwender bauen, dann senden: Sonst gelten
+  diese Ereignisse als nicht gehalten, halten jede Datei mit ihnen fest und
+  verhindern Kennungen im Schnappschuss (B3).
+- Einstieg: `src/hooks/useDialogShortcuts.ts` in `aperio-cal/desktop`,
+  `crates/sync-engine/src/applier.rs` im Kern, neue Seite „Tastaturkürzel“ in den
+  Einstellungen.
 
-### A4 · Videokonferenz-Adapter (§11) — WebEx steht, der Rest ist offen
-Die Rümpfe für Zoom / Teams / Meet wurden entfernt, statt sie als „geplant" zu
-führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
-(OAuth, Meetings anlegen/beitreten), die Join-Details stecken in
-`cal-core::conferencing` und beide Frontends haben ihre `MeetingControls`.
-- [ ] Zoom / Teams / Meet: je ein Adapter, wenn sie gebraucht werden (§11.1)
-- [ ] (optional) Raumverwaltung als zusätzliche Capability (§11.2)
-- [ ] Der Webex-Adapter liest zwei Einstellungen je Konto, die sein Formular
-  nie abfragt: `use_personal_room` und `send_webex_emails`. Beides
-  entscheidet sich heute je Termin; also entweder anbieten oder entfernen.
-- Einstieg: `adapters/webex/adapter-webex/src/lib.rs`, `crates/vc-core`, `EventDialog.tsx`.
+### A5 · Benachrichtigungs-Aktionen (§14.3) `[~]`
 
-### A5 · Benachrichtigungs-Aktionen (§14.3)
-- [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
-- [ ] Handler: snooze (neu planen), mark-done, open-from-notification. „Erledigt“ nennt dem Kern eine eigene Kennung je Druck (`Asked::request`), wie ein Haken im Widget: Endet Aperio dabei, zählt er sonst beim nächsten Start noch einmal
-- Einstieg: `desktop/src-tauri/src/toast.rs` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (unten), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
-- [ ] **macOS/Linux: Klick auf die Benachrichtigung öffnet nichts** (dort
-  bleibt das Plugin ohne Klick-Haken; `tauri-plugin-notification` ab 2.6 hat
-  `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
-  mit, deren 0.8.0 die Töne brach; Plan
-  `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
-- [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
-  Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
-  meldet, jede Minute). Eine Wartezeit, die der Anbieter nennt, gilt schon
-  über Durchläufe hinweg; ohne sie pausiert Aperio nur innerhalb eines
-  Durchlaufs. Erst angehen, wenn das wirklich auftritt.
+Ein Klick auf das Windows-Banner und ein Tipp am Handy öffnen den Termin schon.
+
 - [ ] **Stufe 2: Klicks aus dem Benachrichtigungscenter und nach dem Beenden**
   (Win+N, Eingabe auf einem Aperio-Eintrag; Stufe 1 erreicht nur das Banner,
   solange Aperio läuft). Ohne COM-Aktivator stellt Windows diese Klicks nicht
@@ -137,814 +96,99 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   `windows`-Kiste, Features `UI_Notifications` und `Data_Xml_Dom`, denn
   `tauri-winrt-notification` 0.7.2 hat kein `launch`); Start mit
   `-Embedding`, wenn Aperio nicht läuft; doppelte Zustellung neben
-  `Activated` abfangen. Danach die Knöpfe oben (Snooze, Erledigt),
+  `Activated` abfangen. Danach die Knöpfe unten (Snooze, Erledigt),
   `scenario="reminder"` optional. Erst nach Tonis Live-Test von Stufe 1
   (Schritte 5 und 6 im Plan) entscheiden.
+- [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
+- [ ] Schlummern (neu planen) und Erledigt ausführen, auch am Handy. „Erledigt“
+  nennt dem Kern eine eigene Kennung je Druck (`Asked::request`), wie ein Haken
+  im Widget: Endet Aperio dabei, zählt er sonst beim nächsten Start noch einmal.
+- Einstieg: `src-tauri/src/toast.rs` in `aperio-cal/desktop` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (oben), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
+- [ ] **macOS/Linux: Klick auf die Benachrichtigung öffnet nichts** (braucht
+  zum Erproben einen Mac; dort
+  bleibt das Plugin ohne Klick-Haken; `tauri-plugin-notification` ab 2.6 hat
+  `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
+  mit, deren 0.8.0 die Töne brach; Plan
+  `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
 
-### A7 · Mobile Widgets (iOS zuerst) `[~]`
-Termine und Aufgaben auf dem Home- und Sperrbildschirm, mit Abhaken. Drei
-Widgets statt eines mit Umschalter — ein Widget mit Modi ist per Screenreader
-schlechter zu erfassen als drei mit je einem Zweck:
+### A11 · Kern und Oberflächen trennen: was noch aussteht `[~]`
 
-1. **Als Nächstes** — kommende Termine und fällige Aufgaben gemischt, nur Anzeige.
-2. **Heute** — die heutigen Aufgaben, mit Abhak-Schalter.
-3. **Nächster Termin** — eine Zeile plus Countdown (Sperrbildschirm).
+- [ ] Der Mac-Bau des Desktops wird signiert (Developer ID Application) und
+  von Apple geprüft (notarisiert). Der Ablauf dafür steht
+  (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
+  sie später mit einer eigenen App neu an (2026-12-30), bis dahin bleiben
+  die Mac-Bauten unsigniert.
+- [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
+  Beides ist geschrieben. Die App läuft auf dem Tablet (2026-12-31), und
+  was Toni in den ersten Runden aufgefallen ist, ist gebaut
+  (`aperio-cal/remarkable` #10 bis #12, zuletzt die Einstellungen).
+  Veröffentlicht wird sie, wenn Toni es sagt.
+- [ ] Sobald alle Geräte einen Bau vom 2026-12-30 oder später haben,
+  entfällt die einmalige Übergabe der alten Auswahl
+  (`handOverVisibility.ts` in beiden Oberflächen).
 
-Ein Widget läuft in einem eigenen Prozess und kommt weder an die React-Native-
-Schicht noch an die App-Sandbox. URSPRÜNGLICH geplanter Weg: der Rust-Kern wird
-in die Extension mitgelinkt und liest die Datenbank direkt — dafür müsste sie aus
-`applicationSupportDirectory` in einen App-Group-Container umziehen. Beides ist
-in 2b/2c verworfen worden; was wirklich gebaut wurde, steht dort. (Das
-`CalFfi.xcframework` liegt nicht im Repo; der iOS-Workflow baut es bei jedem
-Lauf frisch.)
+### A12 · Live-Aktivitäten für Termine (Handy): Folgepunkte `[~]`
 
-Reihenfolge nach RISIKO, nicht nach Interesse: jeder Schritt kostet einen
-EAS-Durchlauf und ist blind, also kommen die Fragen zuerst, deren Antwort alles
-Übrige trägt.
-
-- [ ] **Widget-Galerie-Namen** („Als Nächstes“ / „Up Next“) können nicht aus dem
-  Snapshot kommen — sie werden gelesen, bevor Daten existieren — und hängen
-  deshalb an `Locale.preferredLanguages` statt an der App-Sprache.
-- [ ] **Widget-Abhaken:** der Intent-Titel („Check off task“) ist unübersetzt, er
-  taucht nur in der Kurzbefehle-App auf.
-
-### A12 · Live-Aktivitäten für Termine (Handy) `[ ]`
-Vom Auslösen der letzten Erinnerung bis zum Ende des Termins: Titel, Zeit, Ort
-und Anschlusstermin, auf iOS als Live-Aktivität, auf Android als laufende (ab
-Android 16 hervorgehobene) Benachrichtigung. Die letzte Erinnerung wird selbst
-zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
+Gebaut; Entscheidungen und Grenzen in
 [DESIGN-live-activities.md](DESIGN-live-activities.md) (Toni, 2026-11-06).
 
-- [ ] **Folgepunkt:** Ein Tipp auf die Tageswechsel-Benachrichtigung, während
-  ein Editor-Blatt offen ist: Die Übersicht ist ein Wurzel-Modal und kommt auf
-  iOS vermutlich nicht über das Blatt (wie bei der Tagesprüfung selbst, siehe
-  Gedächtnis „Wurzel-Modal nicht über Blatt“). Erst nach Tonis Gerätetest
-  entscheiden.
-- [ ] **Nach Tonis iOS-Test:** Überleben eingeplante Aktivitäten keinen
-  Neustart, auf iOS nicht mehr weglassen (zwei Signale)? Tonis Entscheidung.
 - [ ] **Folgepunkt:** Termine aus dem Gerätekalender (ihre Erinnerungen stellt
   das Betriebssystem, Aperio zählt sie nicht auf).
-- [ ] 🚩 **Mitlaufende Zeiten in der Sprache des Geräts.** Seit #154 sprechen
-  sie die Sprache des iPhones; läuft Aperio in einer anderen, stehen
-  deutsche Wörter neben englischen Zeiten oder umgekehrt.
-  `SystemFormatStyle.DateReference` nimmt keine Sprache, und die Sprache der
-  Ansicht erreicht sie nicht. Ein Ausweg bräuchte eigene Zeittexte, die iOS
-  ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
-
-### A11 · Kern und Oberflächen trennen `[~]`
-
-Vorbereitung dafür, dass die UIs (Desktop, Mobile, später reMarkable) in
-eigenen Repositories liegen und ein Adapter **nur den Kern** anfordern kann.
-Siehe DESIGN §4.2.
-
-- [~] **Alle Logik in den Kern, dann eigene Repositories** (Toni, 2026-12-28):
-  Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
-  - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
-  - [~] Stufe 1, Fundament:
-    - [x] 1-1 bis 1-7: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
-      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort, eigene
-      Version des Kerns.
-  - [~] Stufe 2, Lesen:
-    - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
-    - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
-      die Zahl am App-Symbol.
-    - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
-    - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
-    - [x] 2-5: was als Nächstes kommt (Widget) und was heute noch ansteht
-      (Zahl am App-Symbol).
-    - [x] 2-6: Worte einer Erinnerung.
-    - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
-    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
-      Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
-      Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
-    - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
-    - [x] 2-10: Seitenleiste.
-    - [x] 2-11: Einstellungen, ein Datensatz für beide Oberflächen.
-    - [x] 2-12: was je Kalender eingestellt ist, Töne, Signaturen, Adressen
-      für Antworten.
-    - [x] 2-13: was dieses Gerät zeigt, im Host gemerkt.
-      - [ ] Sobald alle Geräte einen Bau vom 2026-12-30 oder später haben,
-        entfällt die einmalige Übergabe der alten Auswahl
-        (`handOverVisibility.ts` in beiden Oberflächen).
-      - [ ] Kalender, Listen und Adressbücher eines Kontos, das sich nicht
-        öffnen ließ (etwa ohne Anmeldung), stehen in keiner Liste und ihre
-        Termine in keiner Ansicht. Der Zwischenspeicher hat sie: Sie könnten
-        nur zum Lesen dastehen, mit dem Grund dabei.
-    - [x] 2-14: die Uhr der Erinnerungen im Host.
-    - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
-    - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
-      alles, was du mit einer Aufgabe ohne ihren Editor tust.
-    - [x] 2-17: Vorschläge unter einem Titel.
-    - [x] 2-18: wann das Handy abgleicht, und wie die Synchronisation steht.
-    - [x] 2-19: was zwei Geräte zugleich geändert haben, in Worten.
-    - [x] 2-20: was sich bei den Konten nicht lesen lässt, und wann davor
-      gewarnt wird.
-    - [x] 2-21: die Aufgaben der Tage kommen mit dem Kalenderfenster.
-  - [~] Stufe 3, Schreiben:
-    - [x] 3-1: Kalender, Listen, Adressbücher, Abschnitte, Farb-Labels,
-      Check-in-Punkte, Signaturen und Kontonamen.
-    - [x] 3-2: wohin etwas Neues kommt, und das schnelle Hinzufügen eines
-      Termins.
-    - [x] 3-3: eine Serie teilen, und wo ein gezogener Termin landet.
-    - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
-    - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
-      ziehen.
-    - [x] 3-6: einen Termin im Editor speichern.
-    - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
-    - [x] 3-8: Termine aus einer Datei importieren.
-    - [x] 3-9: der Beginn eines Tages und seine Übersicht.
-  - [x] Stufe 4: Formulare.
-    - [x] 4-1: das Formular einer Aufgabe.
-    - [x] 4-2: das Formular eines Kontakts.
-    - [x] 4-3: die Erinnerungen in den Formularen.
-    - [x] 4-4: das Formular eines Kontos, und was man mit Konten macht.
-    - [x] 4-5: die Seite der Synchronisation.
-    - [x] 4-6: das Formular eines Termins.
-      - [x] 4-6a: die Felder der Wiederholung.
-      - [x] 4-6b: die Gäste.
-      - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
-      - [x] 4-6d: die Einladung als Datei.
-      - [x] 4-6e: Einladungen beantworten.
-      - [x] 4-6f: Meetings.
-    - [x] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
-      zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
-      bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
-      ein unverändertes schließt sofort. Und wer sich selbst oder den
-      Organisator als Gast einträgt, erfährt, dass der ohnehin dabei ist,
-      statt dass die Adresse beim Speichern still entfällt.
-    - [x] 4-8: Reste der Ansichten: wer man in einer Liste ist, die
-      Reihenfolge eines Tages, die Überschriften der Aufgabenliste, wann
-      etwas Neues beginnt, ob ein Abschnitt noch da ist.
-  - [x] Stufe 5: Grenzen im Repository.
-    - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
-      diese Tests bei jeder Änderung am Handy laufen.
-    - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
-      braucht, liegt in `mobile/`.
-    - [x] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
-      eigenen Paketen und eigenem Ablauf auf GitHub.
-    - [x] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
-      Ablauf auf GitHub.
-    - [x] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
-    - [x] 5-6: Jede App zählt ihre Versionen selbst.
-    - [x] 5-8: Npm-Pakete, die kein Teil mehr braucht, sind heraus (Tonis Auftrag vom
-      2026-12-30): `linkify-it`, `date-fns`, die JavaScript-Seite des
-      Benachrichtigungs-Plugins, `jest-dom` am Handy.
-    - [x] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
-  - [ ] Stufe 6: Handy, Desktop, Adapter und Website ziehen aus.
-    - [x] `aperio-cal/mobile` und `aperio-cal/desktop` bestehen und bauen sich
-      selbst; hier liegt keine App mehr (2026-12-31).
-    - [x] Jeder Adapter hat sein eigenes Repository (`aperio-cal/ews` und so
-      weiter) und prüft selbst, was Aperio von jedem verlangt
-      (`crates/adapter-checks`). Jede App holt sich ihre; der Kern kennt keinen
-      und testet mit Muster-Plugins (`DESIGN-core-frontends.md` §4.3). Punkte
-      dieser Liste, die einen Adapter nennen, meinen den Ordner in seinem
-      Repository.
-    - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
-      Repository braucht, was hineingehört und woher der Wert kommt
-      (übergeben am 2026-12-30).
-    - [x] Die Website mit der Hilfe ist `aperio-cal/website` (Toni,
-      2026-12-30), weiter eine Seite unter `aperiocal.app` mit denselben
-      Adressen; Entwürfe, diese Liste und die Fehlerberichte bleiben hier. Ein
-      Pull Request mit einer sichtbaren Änderung nennt seinen für die Hilfe
-      (§24.6). Punkte dieser Liste, die einen Pfad unter `web/` nennen, meinen
-      dort denselben ohne diesen Ordner.
-    - [x] Dieses Repository ist `aperio-cal/aperio` (2026-12-31).
-    - [ ] Der Mac-Bau des Desktops wird signiert (Developer ID Application) und
-      von Apple geprüft (notarisiert). Der Ablauf dafür steht
-      (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
-      sie später mit einer eigenen App neu an (2026-12-30), bis dahin bleiben
-      die Mac-Bauten unsigniert.
-  - [ ] Stufe 7: Das reMarkable (`aperio-cal/remarkable`,
-    `DESIGN-core-frontends.md` §4.4).
-    - [x] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
-      Datenbank, Neustart, Netz.
-    - [x] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
-      miteinander, ein erster Bildschirm steht.
-    - [x] 7-3: Dem Abgleich beitreten, danach Tag und Woche ansehen.
-    - [x] 7-4: Aufgaben ansehen und abhaken.
-    - [x] 7-5: Termine und Aufgaben anlegen, bearbeiten und löschen, mit dem
-      vollen Wiederholungs-Editor.
-    - [ ] 7-6: Ein Paket zum Installieren und die Anleitung auf der Website.
-      Beides ist geschrieben. Die App läuft auf dem Tablet (2026-12-31), und
-      was Toni in den ersten Runden aufgefallen ist, ist gebaut
-      (`aperio-cal/remarkable` #10 bis #12, zuletzt die Einstellungen).
-      Veröffentlicht wird sie, wenn Toni es sagt.
-    - [x] Konten und Abgleichsziel auch auf dem Tablet ändern (2027-01-01).
-    - [x] Auch für die anderen reMarkable-Tablets bauen (Toni, 2027-01-01):
-      zwei Programme (64 und 32 Bit), gleiche Größe in der Hand, Farbnamen
-      (`DESIGN-core-frontends.md` §4.4). Erprobt ist nur das Move.
-- [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
-  2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
-  `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
-  Widget, Erinnerungen, Einladungen und Formulare; rrule.js ist aus beiden
-  Oberflächen heraus. Offen: die Rechnungen der Formulare mit `Intl` in
-  `shared/recurrence.ts` (Stufe 4).
-  - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
-    fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
-    gelesen und geschrieben. Siehe B14.
-
-  ↳ **Aktualität der Zeitzonendaten** (32a): erledigt am 2026-11-21, jiff 1.0
-  mit jiff-tzdb (tzdata 2026f), siehe B14 unter „✔ Erledigt“.
-  - 🚩 Die Gästelisten-Regel (71a, `keep_attendees`) hat dieselbe Falle wie
-    oben: Gast entfernt, gespeichert, vor der Aktualisierung wieder
-    hinzugefügt — das Hinzufügen wird nicht geschrieben. Gegen den Grund von
-    71a abzuwägen (die eigene Zeile des Organisators). Entscheidung offen.
-  Eine Liste, die du selbst leerst, behält ihre Kennung: Sie muss dem Termin
-  auf dem anderen Gerät folgen.
-
-  🚩 **Folgen aus den Reviews von #92:**
-  - 🚩 **Folge-PR „Ausnahmen beim Teilen“** (zweite Prüfung von #94, 132; alle
-    älter als #94):
-    - **Eine neue Google-Serie behält ihre gelöschten Termine** (PR 7) — gebaut,
-      siehe „Erledigt“; offen daran:
-      - [ ] **Verschieben innerhalb eines Google-Kontos per `events.move`**:
-        nähme die Löschungen ohne Schritte mit; heute legt Aperio am Ziel an
-        und löscht am Ursprung.
-      - [x] **CardDAV: Kontakt löschen trifft nur das erste Adressbuch**
-        (gefunden in PR 7; Stufe 6-2a der ausstehenden Änderungen,
-        2026-12-23): Das Löschen nennt das Adressbuch, in dem du den Kontakt
-        gesehen hast, und nur dort wird gesucht.
-      - [x] **Automatische Schreibvorgänge sagen ihr Scheitern**
-        (gefunden in PR 7, Entscheidung 273; Stufe 5-3 der ausstehenden
-        Änderungen, 2026-12-23): Der Übertrag am Morgen, das Anheften einer
-        Frist und der Haken im Widget stehen nach einer Ablehnung als
-        fehlgeschlagen in der Liste der ausstehenden Änderungen. Eine Anfrage
-        an Siri wartet, oder Aperio sagt, warum sie scheiterte
-        (DESIGN-write-operations.md §9.5).
-    - [~] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
-      2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
-      Schreiben hängen bleibt (Drosselung, Internetausfall, halb
-      gespeichert), melden Adapter Vorgänge beim Kern an: Schritte mit
-      Erfolg oder Misserfolg, eine Rücknahme, ein speicherbarer Zustand,
-      damit der Kern später von selbst weitermacht. Jeder Vorgang trägt das
-      Element im Zielzustand; die Oberfläche warnt, und weitere Änderungen
-      hängen sich dahinter. Recherchiert 2026-10-19: machbar, etwa 25 bis 30
-      PRs (Stufen in §9.5), Grenzen und 28 Korrekturen aus der Kritik in
-      `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
-      PR 7, 9 und 10; 2026-12-19 begonnen, die Fragen sind beantwortet
-      (§10). Die Stufen stehen im Eintrag darunter.
-    - [~] **Ausstehende Änderungen: takten, anhalten, weitermachen** (Toni,
-      2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
-      nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
-      verzögern und staffeln, an der Fehlerstelle anhalten und später von
-      selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
-      Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
-      10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
-      melden können (seit Stufe 2-2c als Feld von `WriteError`). Die Liste ist auf Desktop und Handy sichtbar
-      („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
-      Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
-      Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
-      reist über den Abgleich auf ein zweites Gerät (ein kopierter
-      Datenordner kann ihn noch einmal senden, F8), kein später Schritt
-      überschreibt still eine Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
-      Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
-      0-10: `DESIGN-write-operations.md` §9 (Kartierung
-      `wf_b492ad03-37b`). Ersetzt A6. Toni beantwortete am 2026-12-19 alle
-      Fragen (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
-      Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
-      - [x] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
-        des Anbieters reist bis in den Kern und wird beim Lesen und in den
-        Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
-        Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
-        und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
-        die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
-        ausgelastet) sind es auch, ebenso 1b-1b (Sperre je Konto im Host,
-        in neun PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
-        2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
-        Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
-        2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
-        Gerät, noch ohne Leser; 1b-1b-3 gebaut 2026-12-20: jeder Aufruf
-        eines Adapters setzt das Tor oder hebt es auf; 1b-1b-3b gebaut
-        2026-12-20: ein Schrittlauf bringt die Antwort mit, deren Zeit er
-        trägt, damit Exchange das ganze Postfach hält, G7; 1b-1b-4 gebaut
-        2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
-        ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
-        zurückgehaltene Runde zählt als ausgelastet; 1b-1b-5b gebaut
-        2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
-        aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
-        erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
-        Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
-        die eigene Person und die Adresse eines Kontos auf dem Gerät
-        gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
-        Aufgaben-Editor und eine Statusänderung bei eingeschalteter
-        Selbstzuweisung fragen, die Vorschläge für
-        Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
-        und fragen es nur ohne eine; 1b-1b-5a-2 gebaut 2026-12-21: die
-        Erinnerungen eines wartenden Kontos kommen aus dem Zwischenspeicher,
-        auch nach einem Lesefehler ohne genannte Zeit (alles Toni
-        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
-        startet der Nutzer, G14).
-      - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
-        Schreibweg in `host-core`, für `update_task`. Zwölf PRs
-        (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
-        (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
-        und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
-        die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
-        2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; 2-2c
-        gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
-        Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
-        gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
-        lesen ihn, in sieben Teilen (2-3a bis 2-3g gebaut 2026-12-20: das
-        Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
-        kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
-        Helfer, der Fehler reist als sein Objekt, eine Antwort aus einer
-        Antwortdatei sagt einen Fehler des Anbieters in Worten, verlorene
-        Vorkommen, eine Zone und eine zu große Datei sind Felder, ein
-        gespeicherter Abruffehler behält keine Wartezeit).
-      - [x] Stufen 3 bis 5: Geänderte und gelöschte Aufgaben warten, mit
-        Liste, Zeilen, Ansagen, Senden im Hintergrund am Handy und den
-        Schritten nach dem Abhaken (#358 bis #369, gemergt 2026-12-24).
-      - [x] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
-        ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
-        Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
-        Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
-        (6-5b), Antworten auf Einladungen (6-5c).
-      - [x] Stufe 7: Neue Aufgaben, Termine und Kontakte warten (gemergt
-        2026-12-24).
-      - [x] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
-        Gebaut bis 8-23 (auch das Verschieben und „diesen und alle folgenden
-        ändern“ warten; einzeln geänderte Termine gehen beim Teilen mit;
-        Kontakte ziehen um).
-      - [x] Stufe 9: Schrittläufe der Plugins (9-1 bis 9-5).
-      - [~] Stufe 10: Meetings (S5 bis S8) und Markierungen. Gebaut: Erzeugen,
-        Entfernen, Übernehmen und Nachsehen liegen im Kern (10-1); getippte
-        Texte bleiben, eine verlorene Antwort wird gesagt, und der Link eines
-        entfernten Meetings wartet (10-2); beim Löschen eines Termins geht
-        sein Meeting auf Wunsch mit (10-3, S5); Titel und Zeit eines
-        geänderten Termins übernimmt sein Meeting (10-4, S6); eine Serie ist
-        auch bei Webex eine, und nach „diesen und alle folgenden“ geht ihr
-        Meeting an den neuen Teil über (10-5, S7); ein einzelner Termin einer
-        Serie kann ein eigenes Meeting haben (10-6, S8); neue Aufgaben und
-        Kontakte findet Aperio bei CalDAV und Exchange an einem Schlüssel
-        wieder (10-7). Zu messen: ob Exchange danach in Aufgaben- und
-        Kontaktordnern sucht; ob Google-Kontakte (`clientData`) und Graph
-        (erweiterte Eigenschaften) einen behalten; wie Webex Serien wirklich
-        ändert, und ob es `integrationTags` annimmt und danach suchen lässt;
-        dann fände Aperio ein verlorenes Meeting selbst wieder.
-      - [~] Stufe 11: Nachträge aus dem Abgleich von Plan und Code
-        (2026-12-27). Gebaut: 11-1 (Knopf „Externe Daten“, Benachrichtigung
-        am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
-        zurückgebliebene Personen), 11-3 und 11-4 (das Teilen einer Serie
-        und das Verschieben einer Aufgabe mit Unteraufgaben überstehen ein
-        Ende von Aperio), 11-5 (ein aufgebrauchtes Kontingent mit genannter
-        Zeit wartet bis dahin, E5), 11-6 (ein abgelöster Serientermin bei
-        ausgelastetem Exchange), 11-7 (ein langsames Schreiben hält am Handy
-        kein anderes mehr auf; Status einer Familie nacheinander).
-      - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
-        gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
-        dazwischen, erfahren sie es nicht (§4.13).
-      - [ ] Zieht eine Kontaktgruppe um, während das neue Konto nicht
-        erreichbar ist, und nimmt dieses später nicht alle Mitglieder an,
-        bleibt das Original stehen, ohne dass Aperio sagt, warum. Beim
-        Verschieben mit Verbindung sagt es das (`OriginalDeletion::Kept`);
-        `Contact::left_out` kennt nur das Foto.
-      - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
-        das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
-        Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
-        `/cancel`, die Kontaktsuche von Google und Graph mit einer
-        antwortenden Quelle, das Kontaktfoto nach dem Anlegen (Google,
-        Graph, Exchange), die Eingeladenen einer Besprechung bei Webex
-        (`invitees_for`), bei Google das Aufräumen geänderter Vorkommen nach
-        dem Ändern einer Serie, ein Teil, den die Kopie beim Verschieben ohne
-        sich anlegt (`LeftOut`), bei
-        CalDAV die Suche in den Adressbüchern, die eigene Adresse (auch bei
-        Google und Graph), die Probe auf Einladungen
-        (`Discovery::apply_scheduling`) und beim Umstellen eines per Datei
-        eingeladenen Termins ETag und Gäste, bei Exchange die Kontaktsuche
-        (Ordner und globale Adressliste), die Zonen des Servers, das Lesen vor
-        dem Ändern eines einzelnen Termins, das Wegräumen der Anfrage beim
-        Übernehmen einer Einladung und nach dem Wiederherstellen von
-        Löschungen beim Ändern das Nachlesen der Serie,
-        die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
-        Namen der Zugewiesenen. Dafür fehlt ein Weg, auf dem ein Plugin eine
-        Wartezeit neben einer gelungenen Antwort meldet
-        (DESIGN-write-operations.md §9.4.5a, 1b-1b).
-    - [ ] **Geänderte Vorkommen in die neue Serie mitnehmen** (D8 der
-      PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
-      neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
-      der alten (oder geht mit ihr beim Verschieben). Seit PR 10a fragt
-      Aperio vor dem Verschieben, Kopieren und Duplizieren; seit PR 10b
-      nehmen iCloud und andere CalDAV-Kalender sie dabei mit, seit PR 10c
-      Exchange und Google (einzeln nach dem Anlegen, ab heute). Offen:
-      Microsoft 365 (`Provider::change_occurrence` für Graph, erst mit einem
-      Konto zum Messen). Beim Teilen gehen sie seit 8-16 mit, oder Aperio
-      fragt.
-      Live ungemessen: `UpdateItem` auf einen Termin einer eben angelegten
-      Serie bei Exchange (auch einer, der auf einen Nachbarn fiele) und das
-      `null` bei Google für eine Beschreibung oder einen Ort, den nur die
-      Serie hat.
-    - [ ] **Ein Vorkommen, das der CalDAV-Leser nicht versteht**, steht nur im
-      Protokoll: Die Rückfrage zählt es nicht, und die neue Serie hat dort
-      den üblichen Termin.
-    - [ ] **„Abgesagt“ ist im Editor und im Verschiebe-Dialog nicht zu
-      sehen**: Nur die Ansichten nennen es.
-    - [ ] **Verlorene Antwort auf die Einladung selbst**: Geht beim Teilen
-      einer Serie die Antwort auf die Einladungs-Anfrage des neuen Teils
-      verloren, nimmt Aperio ihn zurück, obwohl die Einladung meist draußen
-      ist. Ebenso bei einer Kopie mit einzeln geänderten Terminen. Seit PR 10a
-      bleibt eine solche Serie nur stehen, wenn erst der Blick danach fehlt.
-    - [ ] **Abgebrochene App mitten in den Löschungen**: Wird die App beim
-      Teilen einer Serie beendet oder von iOS angehalten, bevor die Löschungen
-      fertig sind, steht der halb fertige neue Teil neben der ungekürzten alten
-      Serie, und keine Oberfläche weiß davon. Braucht das Teilen im
-      Schreib-Journal. Andere neue Serien bringt Aperio seit Stufe 9-3 selbst
-      zu Ende, seit 9-4 auch solche mit einzeln geänderten Terminen.
-    - 🚩 Wechsel ganztägig/Uhrzeit bei einer Serie, deren Zone einen anderen Tag
-      zeigt als das Gerät (New York 20 Uhr = Berlin 2 Uhr): Die Regel wird auf
-      der alten Uhr gelesen, der ganztägige Beginn auf den Tagen des Geräts; die
-      neue Serie kann neben ihrer Regel beginnen. Selten, nicht behandelt.
-  - 🚩 **Weckerberechnung bei einem Ende vor dem Beginn** (124: jetzt nicht).
-    `expand_on` nimmt bei einer Regel, die vor ihrem Beginn endet, weiter den
-    Serienbeginn. Aperio schreibt solche Regeln nicht mehr, aber ein Enddatum,
-    das als 23:59:59 UTC gespeichert ist (Aperio, Exchange, Graph), endet bei
-    einem Abendtermin westlich von UTC vor seinem Beginn: in den Ansichten
-    unsichtbar, und der Ersatz-Wecker ist seine einzige Spur. Erst diese
-    Verankerung reparieren, dann die Weckerberechnung (nur für Termine:
-    Aufgaben mit Enddatum brauchen den Ersatz).
-  - 🚩 **Nebenfunde aus dem Entwurf zu 118** (unbearbeitet):
-    - Exchange: `EndDate` ist inklusive (Live-Test 8a, 2026-10-10). Ein
-      Kürzen mit Uhrzeit ließ den Schnitttag deshalb doppelt stehen; die
-      Korrektur ist gebaut (254, unten „Schnitttag doppelt“). Graph:
-      ungemessen.
-    - Mitziehen „nur dieses Vorkommen“ an Kopien: erst der Platz in der
-      Serie, dann die Kopie (dieselbe Reihenfolge, die #92 in den Editoren
-      umgedreht hat).
-    - Das Handy überspringt beim Mitziehen keine Kopie einer fremden
-      Einladung (`invitationLocked`, am Desktop schon).
-    - Die Ansichten sagen Fehler roh an (`code: message`), der Editor in
-      Worten. Beim Löschen von Terminen sagen Tag, Woche, Monat und Agenda
-      sie seit #125 in Worten; offen sind Aufgaben (MonthView beim Ziehen
-      auf einen Tag, BacklogRail beim Ziehen in den Rückstand, TaskView) und
-      Kontakte (ContactsView).
-    - Das Löschen im Desktop-Editor fragt `event.recurrence` ab, das eine
-      Einzeländerung des Anbieters nicht hat.
-  - 🚩 **Exchange-Ids ohne Änderungsmarke?** (119: als Recherche
-    vorgemerkt, Reviews von #92/#93). Die Id eines Exchange-Termins enthält
-    den ChangeKey (`encode_event_id`, `S:{id}|{ck}`), wechselt also mit
-    jeder Änderung, auch in Outlook. Daraus folgen die Neuvergaben hinter
-    #92, dem 58a-Bogen und den veralteten Schlüsseln auf anderen Geräten.
-    Zu prüfen: nur per ItemId schlüsseln und den ChangeKey beim Schreiben
-    frisch holen (wie schon bei Kalender-Ids und Ausnahmen), mit Migration
-    der gespeicherten Schlüssel (private Erinnerungen, Gruppen, Farben,
-    Besprechungen, Cache). Erst messen und entwerfen, dann entscheiden.
-  - **Liegengebliebene leere Zeilen aufräumen**: jedes Exchange-Speichern
-    eines Termins mit privaten Erinnerungen hinterlässt eine leere Zeile
-    ohne Kennung. Wirkungslos, aber sie wächst. Kandidat: der Compactor
-    entfernt sie jenseits von `gc_horizon`, wenn jedes Gerät sie gesehen hat.
-  - **Reparatur bei Zwillingen** (`cal_core::plan_repairs`): benennt ein
-    anderes Gerät einen Termin um und die Id wechselt, bevor dieses Gerät
-    den Sync gelesen hat, passt die alte Kennung nur noch auf den Zwilling,
-    und die Erinnerungen wandern dorthin. Vorschlag der Review: solange zwei
-    Termine dieselbe Kennung tragen, keine speichern. Trifft auch Gruppen,
-    Farben und Besprechungen.
-
-  🚩 **Klang eines geänderten Vorkommens: Desktop und Handy uneins.** Die
-  Erinnerungen einer Ausnahme suchen ihren Klang unter der Id der Ausnahme
-  (`host-core/src/reminders.rs`). Das Handy speichert ihn dort, der Desktop
-  unter der Serie (`EventDialog.tsx`, `seriesIdOf`). Ein am Desktop gewählter
-  Klang erreicht die Ausnahme also nicht. Eine Regel festlegen, am besten im
-  Kern (`sound.rs`: erst die Ausnahme, dann die Serie).
-  🚩 **Offen aus PR 2:**
-  - `EXDATE` einer Zeit-Serie wird weiter als UTC geschrieben, nicht mit
-    `TZID`; nur die Ganztagsform ist jetzt richtig.
-  - `respond_to_event` kennt nur die eine Adresse aus der Discovery, keine
-    Aliase, und gibt das neue ETag nicht zurück. Deshalb braucht ein Speichern
-    direkt nach dem Antworten einen frischen Stand: sonst meldet der Adapter
-    einen Konflikt, weil die Antwort das ETag schon weitergedreht hat.
-  - Ein CalDAV-Server ohne Terminplanung bleibt wie in #84: Der Editor sperrt
-    nicht, und `plan_block` lehnt eine geänderte Gästeliste ab.
-  - Auf einem farbfähigen Server versteckt der Editor die Farbe einer fremden
-    Einladung, statt sie geräte-lokal zu halten.
-  - `WKST` zählt nur in der einen Form, in der es die Wochen verschiebt.
-  - Die Wiederholungs-Zusammenfassung erscheint auch im normalen Editor, wenn
-    die gespeicherte Regel nicht die ist, die der Picker zurückbauen würde
-    (87b, gebaut: `event_repeat_is_whole`). Die Bedienelemente selbst halten
-    solche Regeln weiter nicht; wer eines anfasst, speichert die Regel des
-    Pickers.
-  - iOS-Volltastatur erreicht die schreibgeschützten Zeilen des Handys nicht;
-    VoiceOver und TalkBack erreichen sie.
-  ✓ **89a erledigt (2026-11-08):** Die Kotlin-Bindings
-  (`mobile/modules/cal-ffi/android/src/main/java/uniffi/`) liegen nicht mehr im
-  Repo und sind ignoriert, wie die Swift-Bindings. `mobile/scripts/kotlin-bindings.mjs`
-  erzeugt sie aus `mobile/rust` (`npm run bindings:android`);
-  `check-ffi-bridges.mjs` erzeugt sie vor jeder Prüfung selbst (Entscheidung
-  Toni; der CI-Job „FFI bridges“ baut dafür cal-ffi mit eigenem Cache),
-  `--use-existing` liest die schon erzeugten. Der Android-Lauf erzeugt sie
-  neben der Release-`.so`, nimmt sie am Ignore-Filter vorbei ins EAS-Archiv
-  und prüft dort, dass sie drin sind.
-  🚩 **Offen nach 79b** („nur dieser Termin" bleibt in seiner Serie):
-  - **Exchange kann es, darf aber noch nicht.** `UpdateItem` gegen eine
-    `OccurrenceItemId` macht aus jedem Vorkommen eine Ausnahme, aber
-    `resolve_override_target` sucht eine `::rid::`-Kennung NUR unter den
-    `ModifiedOccurrences` — ein noch nie geändertes Vorkommen gilt dort als
-    „keine Ausnahme mehr" und wird abgelehnt. Deshalb meldet der EWS-Adapter
-    `stores_occurrence_exceptions: false`, und Exchange löst weiter heraus. Die
-    Index-Maschinerie steht nebenan in `delete_series_occurrence` (Kandidat aus
-    der Regel, dann pro Index am Server geprüft, 6 Stunden Toleranz); sie muss
-    für den Schreibweg eine `OccurrenceItemId` statt einer `ItemId` erzeugen.
-    Eigener PR — und dort fällt auch 94 an: der stille Rückfall
-    `detach_exception` darf nur bei einer ECHTEN Server-Ausnahme bleiben.
-  - Microsoft 365 hat für eine Ausnahme gar keine Kennung im Adapter
-    (`::rid::` kommt dort nicht vor) und meldet die Fähigkeit deshalb nicht.
-  - Lokale Serien lösen weiter heraus (91): der lokale Speicher hat keine
-    Ausnahme-Zeile.
-  - Der Kalenderwechsel eines einzelnen Vorkommens bleibt ein Herauslösen, auch
-    wo der Anbieter eine Ausnahme hielte — die Serie zieht ja nicht mit.
-  - Die Mitnahme in eine Gruppe (`group_carry`) legt weiterhin für jede Kopie
-    einen eigenständigen Termin an; eine Ausnahme im Takt einer ANDEREN Serie
-    wäre geraten, nicht gelesen.
-  🚩 **Offen nach #84:**
-  - Verschieben einer iCloud-Besprechung in einen anderen Kalender bleibt
-    Anlegen und Löschen: Die Gäste bekommen eine Absage, die Kopie hat keine
-    Gäste (81b). Richtiges Verschieben (WebDAV MOVE) erst nach einer Messung.
-  - Ein CalDAV-Server ohne Terminplanung speichert neue Gäste nicht als Daten.
-  - Der VTODO-Neubau in `tasks.rs` verwirft `ORGANIZER` und `ATTENDEE` ebenso.
-  - Microsoft 365: dass Graph bei jeder Änderung und beim Löschen mailt, steht
-    in Microsofts Doku; gemessen ist es nicht.
-  - `SCHEDULE-AGENT` an der Zeile EINES Gastes (statt am Organisator oder an
-    der eigenen) wird nicht gelesen: dann mailt der Server den anderen Gästen
-    weiterhin, und der Satz gilt für sie. Ungemessen, bisher nie gesehen.
-  - Eigenschaften, die Aperio nicht kennt, gehen beim Neubau eines Termins
-    verloren; das gehört zu 58a. Live-Runde 6 nennt sie beim Namen: Ein
-    Speichern der eigenen iCloud-Besprechung ersetzte
-    `DTSTART;TZID=Europe/Berlin:20261109T160000` durch
-    `DTSTART:20261109T150000Z` (derselbe Zeitpunkt, aber die `VTIMEZONE` ist
-    weg — das ist 18a) und verwarf `TRANSP`, `X-APPLE-CREATOR-IDENTITY` und
-    `X-APPLE-CREATOR-TEAM-IDENTITY`. Die Zone bleibt seit Schritt 3b von
-    `DESIGN-event-time-zone.md` (2026-12-05): CalDAV schreibt `DTSTART;TZID`
-    und `DTEND;TZID` mit ihrer `VTIMEZONE` auch bei Einzelterminen. Die drei
-    Eigenschaften gehen weiter verloren.
-  🚩 **Den Organisator zeigen** (73a), eigene Aufgabe: eine Zeile
-  „Organisiert von …“ im Editor, die Suche über `$.organizer` und der
-  Organisator in der Verfügbarkeitsprüfung. Seit PR #83 fragt die Prüfung ihn
-  nicht mehr ab, weil er kein Gast mehr ist.
-  🚩 Offen: Exchange-Aufgaben lesen ihre Wiederholung mit demselben Leser, aber
-  ihre zwischengespeicherten Zeilen gibt READ_RULE nicht neu aus. Eine vor dem
-  Fix gelesene Aufgabe kann deshalb „endlos“ bleiben, bis sich in ihrer Liste
-  etwas ändert, und das nächste Speichern aus Aperio schriebe sie endlos
-  zurück. Das gilt nur, falls Exchange `task:Recurrence` beim Auflisten
-  überhaupt liefert, und das ist ungeprüft (`tasks.rs`). Abhilfe wäre, jede
-  Aufgabenliste einmal neu zu lesen, etwa über eine Version im Aufgaben-Token.
-  🚩 **Serien mit falschem Starttag** (231): Was Aperio vor 8a geschrieben hat,
-  bleibt so. Einmal verschieben und Wochentag oder Tag in der Wiederholung
-  neu wählen; eine wöchentliche Serie ohne gewählten Wochentag trägt in der
-  Regel den Wochentag davor (für Montag: Sonntag), eine zweiwöchentliche kann
-  eine Woche verrutscht sein.
-  🚩 **Microsoft 365: wie Graph das Enddatum zählt** (Toni, 2026-11-21:
-  messen, sobald ein Microsoft-Konto zum Testen da ist). Aperio nimmt an, dass
-  Graph es wie Exchange als ganzen Tag auf der Uhr der Serie zählt. 107b geht
-  ungemessen hinein (Stufe 12, Teil 3): Graph schreibt das Ende mit
-  `written_end_day` und liest es mit `until_through` zurück. Zu messen: ob
-  Graph `endDate` ganz auf der Uhr der Serie zählt, und ob POST und PATCH in
-  `start.timeZone` und `recurrenceTimeZone` den IANA-Namen oder einen
-  Windows-Namen zurückgeben. Seit 3c-2 (DESIGN-event-time-zone.md) liest
-  `map_event` einen Windows-Namen als seine Zone, auch in `start.timeZone`,
-  und das Ende auf ihrer Uhr. Wichtig wird es erst ganz, wenn der Adapter
-  Serienköpfe liest; bis dahin schneidet Aperio keine Microsoft-365-Serie.
-  🚩 **Microsoft 365: Wiederholungen am Wochentag messen** (gebaut
-  2026-12-22 nach der Dokumentation, `crates/microsoft-patterns`): „jeden 2.
-  Sonntag“ geht als `relativeMonthly` hinaus, eine Regel ohne Muster wird
-  abgelehnt. Zu messen, sobald ein Microsoft-Konto zum Testen da ist: ob
-  Graph `daysOfWeek` mit mehreren Tagen und `index` so zählt wie
-  dokumentiert (der letzte Werktag, der letzte Tag des Monats), und was
-  `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut.
-  🚩 **Microsoft 365: eine neue Serie mit gelöschten Terminen messen** (PR 9,
-  gebaut 2026-12-22 nach der Dokumentation, `series_create.rs` in
-  adapters/microsoft-graph/adapter-microsoft-graph). Zu messen, sobald ein Microsoft-Konto zum
-  Testen da ist, privat und geschäftlich:
-  - Behält die Einladung am Ende (PATCH nur mit `attendees`) die Löschungen,
-    und was bekommen die Eingeladenen: eine Mail, und fehlen darin die
-    gelöschten Tage? Das ist der einzige Schritt, den andere Menschen sehen.
-  - Findet `/instances` eine eben angelegte Serie sofort, und wie lang darf
-    das Fenster sein?
-  - Was antwortet Graph auf dasselbe Anlegen mit derselben `transactionId`,
-    auch bei einem privaten Konto?
-  - Was antwortet ein zweites DELETE desselben Vorkommens, und ein GET der
-    gelöschten Serie?
-  - Eine Serie mit 60 Löschungen: reichen 15 s?
-  🚩 **Exchange: „monatlich am 31.“ trifft auch die kurzen Monate.** Exchange
-  nimmt dort den letzten Tag, eine RRULE lässt den Monat aus. Aperio schreibt
-  das Muster trotzdem und zeigt danach andere Tage als Outlook; mit einer
-  Anzahl endet die Serie auch früher. Zu entscheiden: solche Serien aus
-  Exchange als „am letzten Tag“ lesen, beim Speichern fragen, oder so lassen.
-  🚩 **Wiederholungsfeld nennt den Wochentag des Datums, nicht den der
-  Regel.** Wer „am fünften Sonntag“ wählt und danach das Datum auf den
-  zweiten Sonntag stellt, liest „am zweiten Sonntag“, gespeichert wird der
-  fünfte. Das gilt für jeden Kalender und beide Editoren (`monthlyOptionKey`
-  kennt nur „n-ter“ und „letzter“). Die gewählte Option sollte ihren Namen
-  aus der Regel bekommen und die zum Datum passende daneben stehen.
-  🚩 **Exchange-Aufgaben: „alle zwei Jahre“ wird „jedes Jahr“.** Das
-  Jahresmuster von Exchange hat kein Intervall, und der Aufgaben-Editor
-  bietet es dort nicht an. Eine Aufgabe, die mit so einer Wiederholung aus
-  einer anderen Liste kommt, wiederholt sich danach still jedes Jahr
-  (`ews_recurrence_xml` in adapters/ews/adapter-ews/src/tasks.rs). Entweder
-  ablehnen wie bei Terminen (`rule-not-storable`, eigener Satz für
-  Aufgaben) oder die Regel in den Aperio-Extras mitnehmen; dann muss auch
-  Aperio die nächste Aufgabe anlegen.
-  🚩 **Zonen-Picker und dieselbe Uhrzeit** (Stufen 11 und 12): Paris statt
-  Berlin heißt bei Exchange „Romance Standard Time“ statt „W. Europe Standard
-  Time“ und zählt deshalb als andere Uhr: Aperio schreibt Beginn und Ende
-  neu und fragt an einer Serie mit einzeln geänderten Vorkommen vorher (247).
-  Vor dem Picker messen, ob eine andere Windows-Zone allein die Ausnahmen
-  behält; dann Uhren nach ihrem Versatz vergleichen statt nach ihrer Kennung.
-  🚩 **Exchange: behaltene Einladung aus einer Datei** (Stufe 2g-2a): Der
-  Kern prüft ihre Zone beim Anlegen gegen die Zonen, die der Kalender nennt
-  (bei Exchange die mit einer Windows-Zone). Exchange legt sie aber als
-  iCalendar mit eigener `VTIMEZONE` an (`kept_invitation::create`) und könnte
-  jede Zone behalten. Prüfen, ob der Kalender für diesen Weg alle Zonen
-  nennen soll, statt eine solche Einladung in einen anderen Kalender zu
-  schicken.
-  🚩 **Open-Source-Hinweise** in der Desktop- und der Handy-App (40a): CLDR und
-  die eingebauten ICU4X-Bibliotheken nennen.
-  🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
-  erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
-  Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`eventKey` und andere) bleibt pro Oberfläche und darf
-  auseinanderlaufen.
-
-
----
 
 ## 🟠 B. Teilweise umgesetzt / kleinere Lücken
 
-### B3 · Sync-Restpunkte (§19) `[~]` (Toggle-UI bewusst zurückgestellt)
-- [ ] Per-Einstellung-Sync-Umschalter-UI im `SyncPanel` (§19.2.1; Backend hat eine feste `SYNC_WHITELIST`) — **bewusst zurückgestellt** (auf Wunsch).
-- [~] Schnappschuss nennt seine Ereignisse, jedes Gerät holt einmal nach (DESIGN-sync-snapshot-coverage.md, Toni 2026-10-27/30, Laptop übersprang eine gewachsene Desktop-Sitzung). PR #130 gemergt (3e2db8cc, 2026-10-31, Version 0.2.0, Sync-Format 2), ohne Live-Test auf Tonis Wunsch. Offen:
-  ↳ Sobald ein Gerät Tastenkürzel-Ereignisse schreibt (`shortcut.*`, noch ohne Anwender): Sie gelten als nicht gehalten, halten jede Datei mit ihnen fest und verhindern Kennungen im Schnappschuss. Dann Anwender bauen oder sie als gehalten zählen.
-  ↳ Grenzen: Eine Löschung, deren Datei schon aufgeräumt ist, lässt sich nicht nachholen. Eine Zeile ohne bekannte Zeit (Uhr erst ab diesem Update, kein `updated_at`) nimmt eine nie angewendete ältere Änderung noch an — auch aus einer Datei, die ein 0.1.0-Build nach dem Aufräumen erneut hochgeladen hat (Prüfrunde 4: die Regel „älter als `gc_horizon` gilt als gehalten“ verwarf gewöhnliche Änderungen und entfiel).
-  ↳ Mehr als 256 Dateien im Sync-Ordner: Die ältesten fallen aus den gemerkten Längen und werden jede Runde neu geholt (richtig, aber Bandbreite). Bei Bedarf Längen nach Auflistung statt nach Anzahl kappen.
-  ↳ Eine einzige unlesbare Datei (Lesefehler, oder unter E2E eine nicht entschlüsselbare) lässt den ganzen Abruf scheitern: Beitritt und Wiederaufnahme schlagen fehl, das Nachholen versucht es stündlich. Adapter sollten so eine Datei mit Warnung überspringen und benennen (Prüfrunde 2, U5).
-  ↳ Termine und Aufgaben schicken in `*.updated` die ganze Zeile. Ein Gerät mit veraltetem Stand, das eine Zeile bearbeitet, schreibt deren alte Felder als neuer zurück, überall (der Laptop seit dem 27.10. womöglich). Abhilfe: nur geänderte Felder senden (Prüfrunde 2, U9). Auf dem Laptop prüfen.
-  ↳ Ein Ereignis, das nie angewendet werden kann (z. B. Aufgabe in einer inzwischen gelöschten Liste), wird nie als angewendet vermerkt: Seine Datei bleibt für immer, und das Gerät nennt keine Kennungen mehr (Prüfrunde 2, K4). Dauerhafte Fehler nach einigen Versuchen als gehalten führen?
-  ↳ Version 0.2.0, Sync-Format 2: Schon der erste Eintrag eines 0.2.0-Geräts in meta.json sperrt 0.1.0 aus („Update nötig“). Ein ausgesperrter 0.1.0-Build kann aber noch von Hand kompaktieren und löscht dabei nach Namen; dort nicht mehr kompaktieren, alle Geräte aktualisieren.
-  ↳ Prüfrunde 5, Grenzen: Fehlt die Datei der letzten Verschiebung einer fehlenden Aufgabe oder eines Termins, entscheidet beim Nachholen der Behälter einer älteren Änderung. Eine Aufgabe, selbst gelöscht, deren Liste danach gelöscht wurde, gilt als mitgenommen; eine nie angewendete Verschiebung legt sie wieder an.
-  ↳ Verschlüsselung, Gegenrichtung (vor diesem PR schon so): Ein Gerät mit E2E in einem Datensatz, den ein anderes wieder unverschlüsselt gemacht hat, lädt Verschlüsseltes hinein, und während des Einschaltens kann ein unverschlüsseltes Gerät noch einen lesbaren Schnappschuss schreiben. Braucht eine eigene Meldung in beiden Oberflächen (neu beitreten oder E2E ausschalten).
-  ↳ „Neu beginnen“ auf einem Gerät: Ein anderes, das weiterläuft, steht nicht im neuen Datensatz und lädt seine laufende Datei mit den alten Ereignissen hinein. Abhilfe: eine Datensatz-Kennung in meta.json, bei Abweichung nichts hochladen bis zum Neubeitritt.
-  ↳ 0.1.0-Builds laden nach der Aussperrung über ihren schnellen Push weiter hoch (der prüft dort nichts), bis sie aktualisiert sind.
-  ↳ Prüfrunde 6, Grenzen: Ein vergessenes Gerät (aus der Geräteliste entfernt), das zurückkommt, nennt seine ausstehenden Dateien erst wieder, wenn es sich meldet; was ein Compactor dazwischen löschte, lädt es ganz hoch. Ein Gerät, das als erste 0.2.0-Tat neu beitritt, ordnet seine 0.1.0-Reste nicht und lädt sie ganz hoch. 0.1.0 schrieb `sync.lastSuccessfulRound` auch nach einem einzelnen gescheiterten Push: Was dort nie hochging, gilt als oben. Das Umschalten der Verschlüsselung schreibt die Dateien neu, die es zu Beginn auflistete, auch eine, die ein Compactor inzwischen löschte.
-  ↳ Prüfrunde 7, Grenzen: Ein 0.1.0-Verdichten, das beim Aussperren schon läuft, kann noch nach Namen löschen, was dieser Build danach ganz hochlädt. Die Reste-Prüfung listet den Sync-Speicher einmal; bei den meisten Speichern holt das jede Datei (die erste Runde nach dem Update dauert darum länger). Ein als veraltet markiertes Gerät pusht weiter wie bisher; nur seine Markierung bleibt, bis die Wiederaufnahme den Schnappschuss geholt hat (es verdichtet aber nicht).
-  ↳ Prüfrunde 8, Grenze: Scheitert beim Ordnen eines 0.1.0-Rests das Löschen und auch das Leeren, kann jeder spätere App-Start seinen Rest noch einmal hochladen (dieselben Ereignisse doppelt, harmlos).
-  ↳ Prüfrunde 14, Grenzen: Eine Datei, die ein früherer Build beschädigt hochlud (E2E an), liest ein Gerät, das ihre Länge schon kennt, nicht neu: Die ganzen Zeilen sind kürzer als sie. Eine fertige ausstehende Datei ohne eine ganze Zeile bleibt in `pending/`. „Fortfahren“ wartet bis zu zehn Minuten auf eine laufende Runde, sonst meldet es, dass schon synchronisiert wird.
-  ↳ Prüfrunde 13: keine neuen Grenzen.
-  ↳ Prüfrunde 12: keine neuen Grenzen; Zugänge werden beim Beitritt nach dem E2E des Datensatzes gewogen (von mir entschieden).
-  ↳ Prüfrunde 11, Grenzen: Ist die eingefrorene Grenze der Reste beschädigt, gilt keine Runde von 0.1.0 als bekannt: Seine Reste gehen ganz hoch, auch Zeilen, die ein Aufräumen schon gelöscht hatte. Bei einer lesbaren, aber gekürzten eigenen Fernkopie gilt eine fehlende Zeile aus den letzten zehn Minuten vor der letzten 0.1.0-Runde als nie hochgeladen.
-  ↳ Prüfrunde 10, Grenzen: Eine Änderung, die 0.1.0 in seiner letzten Runde nach deren Push schrieb, gilt beim Beitritt und bei der Wiederaufnahme als oben, wenn der Sync-Speicher die Datei nicht mehr hat (die anderen Geräte übernehmen sie mit dem Rest, dieses Gerät nicht). Eine ausstehende Datei, die sich dauerhaft nicht lesen lässt (Zugriffsrechte), hält Beitritt und Wiederaufnahme auf, bis sie lesbar ist oder entfernt wird; das Protokoll nennt sie.
-  ↳ Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
+### B3 · Abgleich zwischen den Geräten (§19) `[~]`
+
+- [ ] **Eine einzige unlesbare Datei hält den ganzen Abgleich auf.** Lässt sich
+  eine Datei im Sync-Ordner nicht lesen oder (mit Verschlüsselung) nicht
+  entschlüsseln, scheitern Beitritt und Wiederaufnahme, das Nachholen versucht es
+  stündlich. Adapter sollten so eine Datei mit Warnung überspringen und
+  benennen (Prüfrunde 2, U5; `encrypting_adapter.rs`, `fetch_new_logs`).
+- [ ] **Ein Gerät mit altem Stand schreibt alte Felder als neu zurück.** Termine
+  und Aufgaben schicken in `*.updated` die ganze Zeile. Abhilfe: nur geänderte
+  Felder senden (Prüfrunde 2, U9).
+- [ ] **Ein Ereignis, das nie angewendet werden kann** (etwa eine Aufgabe in einer
+  inzwischen gelöschten Liste), wird nie als angewendet vermerkt: Seine Datei
+  bleibt für immer, und das Gerät nennt keine Kennungen mehr (Prüfrunde 2, K4).
+  Dauerhafte Fehler nach einigen Versuchen als gehalten führen?
+- [ ] **Der Datensatz braucht eine Kennung.** Fängt ein Gerät neu an, lädt ein
+  anderes, das weiterläuft, seine alten Ereignisse in den neuen Datensatz.
+  Abhilfe: eine Kennung in `meta.json`, bei Abweichung nichts hochladen bis zum
+  Neubeitritt. Dazu die Gegenrichtung der Verschlüsselung: Ein Gerät mit E2E in
+  einem Datensatz, den ein anderes wieder unverschlüsselt gemacht hat, lädt
+  Verschlüsseltes hinein, und während des Einschaltens kann ein unverschlüsseltes
+  Gerät noch einen lesbaren Schnappschuss schreiben. Braucht eine eigene Meldung
+  in beiden Oberflächen (neu beitreten oder E2E ausschalten).
 - [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Gerät, das die August-Übernahme auf eine eigene Ordner-Zeile zeigen ließ, verliert diesen Ordner aber beim Trennen mit der Zeile (wie vorher) und kann danach ebenfalls keinen setzen. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
-- [ ] Ein Beitritt, der scheitert, wird zurückgenommen (seit 2027-01-01). Eine Änderung, die in denselben Millisekunden ins Protokoll geht, kann dabei übersehen werden: Auf dem Gerät bleibt sie, die anderen erfahren aber erst mit der nächsten Änderung derselben Zeile davon.
-### B4 · Mini-Kalender-Sidebar-Widget (§5.3) `[ ]`
-- [ ] Optionales, ein-/ausblendbares Datums-Widget für schnelle Navigation in der Sidebar.
+- [~] **Am Konto, über das ein Gerät abgleicht, einen anderen Ordner oder Server
+  eintragen:** Es gilt ab dem nächsten Start, ohne Frage (Prüfrunde 2026-12-31).
+  Liegt dort kein Datensatz, sagt es die nächste Runde, und es entsteht keiner.
+  Liegt dort ein anderer, gilt das alte Lesezeichen weiter, und sein
+  Schnappschuss wird nicht geholt. Es müsste sein, als wähle man den Ort auf der
+  Seite des Abgleichs neu, mit derselben Frage, ob zusammengeführt werden soll:
+  beim Start mit dem gemerkten Ort (`sync.place`) vergleichen und dann wie
+  `SyncHost::select` vorgehen. Zwei Fälle ziehen sogar in der laufenden Sitzung
+  um: Wer sich am Konto als eine andere Person anmeldet (Google, Dropbox), und wer
+  nach dem Eintragen die Verschlüsselung ausschaltet.
+- [~] **Passwörter beim Mitgehen mit der Verschlüsselung eines anderen Geräts.**
+  `adopt_encryption` meldet sie mit der Uhrzeit von jetzt: Ein neueres Passwort im
+  Datensatz wird überschrieben (Prüfrunde 2026-12-30). Denselben Weg nehmen wie
+  das Wählen eines Datensatzes (`repeat_credentials_of`), das es seit 2027-01-01
+  richtig macht.
+- [~] **Der Abgleich liest „verboten“ als Anmeldung.** `sync_error`
+  (`crates/plugin-core/src/shim/sync.rs`) macht aus `FORBIDDEN` einen
+  Anmeldefehler, und der WebDAV-Adapter tut es mit 403 selbst. `SyncError` kennt
+  auch keine Auslastung: Sie kommt als Netzfehler an (Planung von PR 7,
+  2026-10-23).
+- [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
+  gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
+  dazwischen, erfahren sie es nicht (§4.13).
 
-### B6 · Anhang-Suche (§13.1) `[ ]` — nur falls Anhänge überhaupt Feature werden
-- [ ] `attachments`-Feld am Event-Model + `attachments`-Spalte in `events_fts` + Trigger.
+### B7 · Erinnerungen (§14) `[~]`
 
-### B7 · Erinnerungs-Feinheiten (§14) `[~]`
-- [~] E-Mail-Reminder: UI-Option + (Adapter-)Versand — lokaler Scheduler überspringt sie derzeit bewusst.  
-  ↳ Adapter-Hälfte für Google + CalDAV FERTIG (round-trippt als providereigener E-Mail-Alarm — Aperio verschickt selbst nie Mail, genau wie §14 es verlangt). Die UI-Option fehlt auf beiden Oberflächen.
-- [ ] **Aus Dateien eingelesene iPhone-Termine tragen eine Erinnerung von
-  1976.** Aus dem Code gelesen (2026-11-08), nicht ausprobiert. Bis zum Fix
-  für Apples stummen Hinweis las der Datei-Import (I4)
-  Apples `ACTION:NONE`-Hinweis als feste Erinnerung am 1. April 1976 und
-  legte sie im Zielkalender an: in einem lokalen Kalender als Erinnerung
-  der Zeile (kein Zwischenspeicher, Migration 0050 erreicht sie nicht), bei
-  iCloud als echten Hinweis, den das iPhone „Zum Ereigniszeitpunkt“ zeigt
-  (Letzteres heilt beim nächsten Speichern). Klingeln kann die Erinnerung in
-  Aperio nicht, der Editor zeigt sie aber. Zu tun, falls es solche Termine
-  gibt: lokale Erinnerungen genau zu diesem Zeitpunkt einmal entfernen.
-- [ ] **Apples stummer Hinweis: was offen blieb** (Live-Test 2026-11-08,
-  Entscheidungen Toni). Aperio schreibt ihn nur bei iCloud; ein iPhone an
-  einem anderen CalDAV-Server legt seinen Standard weiter dazu. Ein
-  gelöschter Einzeltermin und die Antwort auf eine Einladung schreiben ihn
-  nicht dazu (sie ändern weder Hinweise noch Inhalt). Bestehende Termine
-  heilen erst beim nächsten Speichern, eine einmalige Reparatur im
-  Hintergrund gibt es nicht.
-- [ ] **macOS: „Systemsound“ ist dort ebenfalls stumm.** Aus dem Code
-  gelesen: `notify-rust` reicht den Ton-Namen an `mac-notification-sys`
-  weiter, und ohne Namen geht ein leerer Ton hinaus. Den Standardton spielt
-  macOS nur für den exakten Namen `"NSUserNotificationDefaultSoundName"`.
-  Aperio setzt einen Namen nur unter Windows (`SYSTEM_SOUND` in
-  `src-tauri/src/os_notification.rs`); betroffen sind Erinnerungen,
-  Tagesstart und Sync-Konflikte. Zu tun: `SYSTEM_SOUND` unter macOS auf diesen
-  Namen setzen. Ohne Mac noch nicht geändert.
-
----
-
-### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) `[ ]`
-
-🚩 **Offen:** Auf dem iPad ab iPadOS 18 sitzt die Leiste in normaler Breite
-oben. Das untere Polster kostet dort jetzt auf jeder Tab-Seite einen festen
-leeren Streifen von 56 bis 76 pt; das alte war nur Leerraum am Listenende.
-Braucht die Lage der Leiste (oben oder unten), die die Bibliothek nicht meldet.
-
-### B11 · Titel-Vorschlag: der Kalender, den er nennt (160, 161) `[ ]`
-
-🚩 **Offen:** Fehlt der Behälter des Vorschlags nur in einer noch
-unvollständigen Auswahl, bleibt die erste Ablehnung stehen (der Riegel
-`prefillApplied`). Bei Toni nicht der Fall.
-
-### B13 · Abhaken am Handy wartet auf den Erinnerungs-Durchlauf (218-220) `[ ]`
-
-Gemeldet am 2026-10-06: Eine Vikunja-Aufgabe per Rotor-Aktion als erledigt zu
-markieren, dauerte am iPhone über eine Sekunde bis zur Ansage, laut Toni beim
-zweiten von zwei Abhaken, einer wiederkehrenden Aufgabe. Laut Protokoll dauert
-das Schreiben selbst etwa 0,2 s bei einer einmaligen Aufgabe (PATCH,
-`PUT assignees/bulk`, dann `GET /tasks/{id}`, mit dem `reconcile_parent` die
-Eltern-Beziehung liest) und etwa 0,4 s bei einer wiederkehrenden (dazu die
-nächste Runde anlegen und in ihre Kanban-Spalte legen). Auf dieses Schreiben
-wartet die Ansage bewusst, sie ist nicht optimistisch.
-
-Der Rest war Warten in der Schlange; das ist behoben (218, siehe Erledigt).
-
-- [ ] **220 · Nur Geändertes senden.** `TasksFeature::update_task`
-  (`cal-core`) bekommt die vorige Zeile als optionalen, allgemeinen Parameter;
-  beide Hosts lesen sie vor jedem Schreiben aus dem Cache und geben sie mit.
-  Der Host-Kern liest die Zeile vor jeder Änderung einer externen Aufgabe schon
-  einzeln aus dem Cache (`Operations::brought_up`) und übernimmt von dort alles,
-  was das Speichern nicht geändert hat, samt Id und Fassung. Den Weg für die
-  mitgegebene Zeile gibt es dort schon (`TaskSave::before`), und die Oberflächen
-  geben sie mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
-  Liste (`Operations::still_missing`).
-  Jeder Adapter darf damit nur senden, was sich geändert hat.
-  Vikunja spart so `PUT assignees/bulk` und den `GET /tasks/{id}` für
-  `reconcile_parent`, wenn Zuweisungen und Eltern gleich bleiben: zwei
-  Anfragen weniger je Änderung, auf Desktop und Handy, am iPhone gemessen
-  etwa 90 ms. Gewollte Verhaltensänderung: Hat ein anderes Gerät Zuweisungen
-  oder Eltern seit dem letzten Laden geändert, überschreibt Aperio das nicht
-  mehr mit seinem alten Stand. Berührt `cal-core`, die Plugin-Schnittstelle,
-  alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
-
-  Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
-  beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
-  (`adapter-local`) und den Geräte-Adapter. Jeder andere Aufgaben-Adapter,
-  Vikunja eingeschlossen, wird nur über die Plugin-Schnittstelle erreicht, und
-  heute geht dort ein nacktes `Task` hinüber (Shim in `plugin-core`,
-  `ffi_update_task` der fünf Aufgaben-Plugins: CalDAV, EWS, Google, Todoist,
-  Vikunja). Ohne neue Argumentform oder eigenen Eintrag in der
-  Vtable käme die vorige Zeile dort nie an; dazu gehört die Frage nach der
-  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 7).
-
-🚩 **Offen:** Ein späterer Durchlauf, nach dem zweiten Abhaken, stand 17 s
-still („error decoding response body“, 09:34:25 UTC). In dieser Zeit schwieg
-das Protokoll ganz; danach waren alle Verbindungen tot, auch die zu Servern,
-die der Durchlauf gerade nicht nutzte, genau wie nach den Rückkehren aus dem
-Hintergrund um 08:36:45, 09:05:04 und 09:33:22 UTC. Vermutlich war die App im
-Hintergrund und iOS hat die Verbindungen geschlossen. Der Vikunja-Server hatte
-nach 51 ms die Kopfzeilen geschickt; der Rumpf kam nicht mehr an, daher
-„error decoding response body“. Offen ist nur, ob so ein Abbruch auch im
-Vordergrund vorkommt. Nach einer Rückkehr läuft zuerst der unterbrochene
-Durchlauf zu Ende (um 09:33:22 noch 4,2 s); bis 218 wartet ein Schreiben in
-dieser Zeit darauf, danach nur noch der Durchlauf.
-
-### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden `[ ]`
-
-Folgeaufgaben aus Prüfungen und Nebenbefunden. Bis 2026-10-15 lagen sie als
-Vorschläge in Claude Code, die mit dem Screenreader kaum erreichbar sind und
-von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
-2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
-Vorschläge sind nicht aufgenommen.
-
-- [ ] **Eine Aufgabe, deren Wiederholung Aperio nicht lesen kann, gilt als
-      einmalig** (gefunden 2027-01-01 beim Umzug von Todoist): Todoists Sätze
-      („every other monday“), manche RRULE bei CalDAV und Apples eigene
-      Regeln kennt das Modell nicht. Der Adapter behält sie beim Schreiben,
-      der Kern erfährt aber nicht, dass die Aufgabe wiederkehrt: Die
-      Oberflächen zeigen es nicht, und ein Abhaken, das wartet oder dessen
-      Antwort verloren ging, kann nach dem nächsten Durchgang auch diesen
-      abhaken. Lösung: ein Feld an `cal_core::Task`, das `completes_a_turn`
-      und `Change::turn` lesen und das jeder Adapter setzt.
-
-- [ ] **Nebenbefunde der Runde „Stille Fehler“** (2027-01-01, gelesen, nicht
-      gemessen, wo es nicht dabeisteht):
-  - CalDAV-Aufgaben: Jedes Speichern, auch ein Abhaken, baut das `VTODO` nur
-    aus Aperios Feldern. Erinnerungen (`VALARM`) aus Nextcloud Tasks oder
-    Thunderbird sind danach weg. Termine behalten ihre (`PriorAlarms`).
-  - iPhone-Erinnerungen: Frist und Aufwand bietet der Editor an, geschrieben
-    werden sie nie.
-  - Google-Termine: Nimmst du die letzte Erinnerung weg, schickt der Adapter
-    `useDefault: true`. Dann klingeln die Vorgaben des Google-Kalenders, und
-    Aperio zeigt sie nicht. Eine Erinnerung, die früher als vier Wochen vorher
-    kommt, oder mehr als fünf lassen vermutlich das ganze Speichern scheitern.
-  - Google Tasks speichert keine Priorität; der Editor bietet sie an.
-  - Verfügbarkeit bei Microsoft 365: Länger als 62 Tage fragt Aperio in einer
-    Anfrage, die der Dienst ablehnt.
-  - „Diesen und alle folgenden“ ab dem ersten gezeigten Termin: Ein Beginn, den
-    die Regel nicht trifft, zählt als „davor war nichts“. Dann wird die ganze
-    Serie geändert, auch der Beginn, den der Anbieter vielleicht zeigt. Zuerst
-    messen, wer ihn zeigt (Google, iCloud).
-  - Eine ganze Serie ziehen versetzt nur ihre Ausnahmen. Googles abgesagte
-    Zeilen liest das Ziehen nicht; gelöschte Termine könnten wiederkommen.
-  - Kopieren und Duplizieren in iCloud und Microsoft 365 verliert die Gäste,
-    ohne dass die Frage davor es sagt. Eine Änderung, die auf Kopien einer
-    Gruppe übergeht, sagt deren Gästen bei Google und Exchange nichts.
-  - Dateiimport: `first_read_of_events` liest am `RefreshCoordinator` vorbei,
-    derselbe Kalender kann zweimal zugleich gelesen werden.
-  - Adapter ohne Änderungsabfrage: Die Generation wird nur vor dem Schreiben
-    geprüft (`swr.rs`), nicht darin. Ältere Zeilen können ein Speichern
-    dazwischen überschreiben.
-  - Abgleichordner auf voller Platte: `push_log` kürzt die Datei, bevor es
-    schreibt, und `atomic_write` lässt bei einem Fehler seine `.tmp` liegen.
-  - Eigene wiederkehrende Aufgabe: Abhaken und die nächste anlegen sind zwei
-    Schritte. Endet Aperio dazwischen, hört die Serie auf.
+- [~] **Eine neue E-Mail-Erinnerung anlegen.** Vorhandene (Google, CalDAV) zeigt
+  Aperio mit ihrer Zeit, und du kannst sie behalten, entfernen oder umwandeln. Es
+  fehlt nur, eine neue zu wählen. Verschicken tut sie der Anbieter, nie Aperio.
 - [ ] **Erinnerungen nur in Aperio, Reste** (2027-01-01, Aufgaben und Termine):
   - Sie überleben das Entfernen ihres Kontos. Ein neuer Server mit denselben
     kleinen Nummern (Vikunja) bekäme sie.
@@ -953,117 +197,91 @@ Vorschläge sind nicht aufgenommen.
   - Öffnest du eine erledigte Aufgabe wieder, fehlt ihre Erinnerung.
   - Ein eigener Termin mit „Beim nächsten App-Start“, der nach Google zieht und
     dort „Nur in Aperio“ steht, klingelt nie, und niemand sagt es.
-- [ ] **Was Handy und Tablet noch fehlt** (2027-01-01, aufgefallen beim
-      Schreiben der Hilfe):
-  - Tablet: keine Liste der ausstehenden Änderungen, kein Tagesstart mit
-    Übernehmen; die Startseite sagt nicht, wenn der letzte Abgleich scheiterte.
-  - Handy: In der Jahresansicht plant „Neue Aufgabe“ für den 1. Januar
-    (`YearScreen.tsx`).
-  - Handy: Die Farbe des Check-ins lässt sich nur am Desktop einstellen.
-  - Handy: Ein Tipp im Widget sagt nicht, welchen Durchgang einer
-    wiederkehrenden Aufgabe es zeigte. Ist der woanders schon erledigt, hakt er
-    den nächsten ab. Scheitert er vor dem Speichern, verschwindet er stumm.
+- [ ] **Google: die letzte Erinnerung eines Termins wegnehmen.** Der Adapter
+  schickt dann `useDefault: true`: Es klingeln die Vorgaben des Google-Kalenders,
+  und Aperio zeigt sie nicht. Eine Erinnerung, die früher als vier Wochen vorher
+  kommt, oder mehr als fünf lassen vermutlich das ganze Speichern scheitern
+  (gelesen 2027-01-01, nicht gemessen).
+- [ ] **CalDAV-Aufgaben verlieren die Erinnerungen anderer Programme.** Jedes
+  Speichern, auch ein Abhaken, baut das `VTODO` nur aus Aperios Feldern; `VALARM`
+  aus Nextcloud Tasks oder Thunderbird ist danach weg. Termine behalten ihre
+  (`PriorAlarms`).
 
-- [ ] **Google-Kontaktgruppen, zwei Reste** (2027-01-01): Eine getippte
-      Adresse, zu der es keinen Kontakt gibt, fehlt in der gespeicherten
-      Gruppe, ohne dass Aperio es sagt. Und wen Google nicht aus seiner
-      letzten Gruppe entlässt (`canNotRemoveLastContactGroupResourceNames`),
-      der bleibt darin, ebenfalls ohne Hinweis.
+### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden, nach Gebiet `[ ]`
 
-- [ ] **CalDAV und Exchange lesen Kontakte und Aufgaben, bevor sie sich die
-      Marke für Änderungen holen** (2027-01-01): Was sich dazwischen beim
-      Anbieter ändert, sieht Aperio erst mit der nächsten Änderung derselben
-      Zeile. Die Marke zuerst holen.
+Alle Folgeaufgaben stehen hier, nicht als Vorschläge in Claude Code (Toni,
+2026-10-15). Jeder Punkt ist am 2027-01-02 gegen den
+Code geprüft.
 
-- [ ] **Exchange: Ein Fehler in der Antwort verdeckt die übrigen**
-      (2027-01-01): `check_for_fault` hört beim ersten auf. Bei einem Aufruf
-      über mehrere Elemente erfährt Aperio von den anderen nichts.
+#### Termine und Serien
 
-- [ ] **Gerätekalender: ein Vorkommen löschen, das schon gelöscht ist**
-      (2027-01-01): Aperio sagt dann, der Termin sei woanders geändert
-      worden, und zeigt ihn danach nicht mehr. Richtiger wäre, das Löschen
-      gelten zu lassen. Auf Android verrät es die abgesagte Ausnahme der
-      Serie, auf dem iPhone ist ein gelöschtes Vorkommen von einem
-      verschobenen nicht zu unterscheiden.
-
-- [ ] **Gerätekalender, Serien: den Bericht der Selbstprobe von Android
-      auswerten** (Toni, 2027-01-01): Auf dem Handy führt „Protokolle“ →
-      „Gerätekalender prüfen“ fünfzehn Abläufe mit Wegwerf-Serien vor, auf
-      Android noch einmal mit Serien, die das Konto schon kennt
-      (`rust/src/self_test.rs` in `aperio-cal/mobile`). Offen ist, ob Android
-      den alten Platz eines gelöschten Termins weiter ausblendet. Danach kommt
-      die Selbstprobe mit ihrem Bildschirm wieder heraus.
-  - [x] iPhone (Build 81, iOS 27.3): 20 von 21 Schritten wie erwartet. Der eine
-    war eine falsche Meldung: Nach dem Verschieben einer Serie, deren erster
-    Termin gelöscht ist, hieß es, ein gelöschter stehe wieder da. Behoben; was
-    das iPhone mit dem Anfang einer Serie macht, steht in DESIGN.md.
-- [ ] **Gerätekalender, Serien: sechs kleine Reste** (Prüfrunde 1 von „Serien im
-      Gerätekalender“, 2027-01-01):
-  - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
-    geänderter; die Wiederholung steht nicht dabei (`RowToOpen::is_changed`).
-  - Nimmst du einem einzelnen Termin die Farbe, geschieht nichts: Sie gehört
-    der Serie.
-  - Ein Termin, der aus dem gelesenen Zeitraum hinaus verschoben wurde, lässt
-    jede Aktualisierung seines Monats eine Änderung melden.
-  - Geht eine Änderung an eine gruppierte Kopie im Gerätekalender, deren Termin
-    gelöscht ist, liest sich das als Fehler (`event_carry.rs`).
-  - Android, in einem Kalender ohne Konto: Endet eine Serie vor ihrem ersten
-    unveränderten Termin, bleibt sie als Serie ohne Termine zurück, die keine
-    Ansicht zeigt (gefunden mit dem Nachbau der Selbstprobe).
-  - iPhone: Ist der erste Termin einer Serie einzeln geändert und die ganze
-    Serie wird gespeichert, trennt das iPhone ihn als eigenen Termin ab. Was nur
-    Aperio zur Serie weiß (Farbe, Gruppe, eigene Erinnerungen), gilt für ihn
-    dann nicht mehr (gemessen mit der Selbstprobe).
-- [ ] **Gerätekalender auf Android: eine Serie um genau einen Abstand
-      verschieben, von der ein Termin gelöscht ist** (2027-01-01): Eine
-      tägliche Serie rückt auf den nächsten Tag. Der alte Platz des
-      gelöschten Termins gehört jetzt einem anderen, bleibt aber leer: In
-      abgeglichenen Kalendern behält Android die Zeile der Absage, auch wenn
-      Aperio sie löscht, und blendet den Termin weiter aus. Möglicher Weg: die
-      Zeile statt dessen mit den Werten der Serie überschreiben und bestätigen.
-      Ob Android den Termin dann zeigt, ist am Gerät zu messen.
-
-- [ ] **Todoist: eine Aufgabe zwischen zwei Listen desselben Kontos
-      verschieben, ohne sie neu anzulegen** (2027-01-01): `item_move` kann
-      das, Kommentare und Verlauf blieben erhalten. Heute legt Aperio sie am
-      Ziel neu an und löscht das Original, wie überall.
-
-- [ ] **Wiederkehrende Aufgabe bei Vikunja und Exchange: vom eigentlichen Tag
-      aus weiterzählen** (S12, 2026-12-27): Lokal und bei CalDAV zählt Aperio
-      den nächsten Durchgang ab dem Tag, für den dieser gedacht war
-      (`Task::moved_from`). Vikunja und Exchange rechnen selbst, ab dem Tag, der
-      dort steht. Zu messen: ob sie ab dem ursprünglichen Tag rechnen, wenn
-      Aperio ihn beim Abhaken wieder mitschickt.
-
-- [ ] **Zweimal ohne Verbindung abgehakt und wieder geöffnet: Das letzte Öffnen
-      geht verloren** (Prüfrunde 5 der Stufe 5, gelesen 2026-12-23): Kam ein
-      Abhaken an, aber die Antwort ging verloren, und du öffnest die Aufgabe
-      wieder, verwirfst in der Liste das unklare Abhaken, hakst noch einmal ab
-      und öffnest noch einmal, bevor Aperio nachsehen konnte, bleibt die
-      Aufgabe beim Anbieter erledigt und der nächste Durchgang entsteht
-      (`keep` in crates/host-core/src/operations.rs verrechnet das zweite
-      Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
-      verworfene Abhaken noch nachgesehen wird.
-
-- [ ] **Im Widget abgehakt, gezählt wird der Durchgang, der beim Auftrag dran
-      ist, nicht der gezeigte** (gelesen 2027-01-01): Der Tipp nennt nur die
-      Aufgabe. Hat ein anderes Gerät den gezeigten Durchgang einer sich
-      wiederholenden Aufgabe schon erledigt und steht das Widget noch auf dem
-      alten Stand, erledigt der Tipp den nächsten. Trüge er den Tag der Zeile,
-      könnte der Kern ihn ablehnen wie einen zweiten Druck in der App
-      (`change_status`); das braucht Swift und Kotlin.
-
-- [ ] **Eine eigene, sich wiederholende Aufgabe abzuhaken und ihren nächsten
-      Durchgang anzulegen sind zwei Schritte** (gelesen 2027-01-01): Endet
-      Aperio genau dazwischen, hört die Aufgabe auf, sich zu wiederholen
-      (`update_task_with_spawn` in crates/adapter-local/src/tasks.rs). Beides
-      gehört in eine Transaktion.
-
-- [x] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
-      Editor in einen anderen Kalender** (Prüfrunde 3 von #356): Rückfrage und
-      Speichern rechnen seit 3-6 aus derselben gelesenen Serie
-      (`host_core::event_edit`).
-
+- [ ] **Den Organisator zeigen** (73a): eine Zeile „Organisiert von …“ im Editor,
+  die Suche über `$.organizer` und der Organisator in der
+  Verfügbarkeitsprüfung. Seit PR #83 fragt die Prüfung ihn nicht mehr ab, weil er
+  kein Gast mehr ist.
+- [~] **„Abgesagt“ ist im Editor nicht zu sehen.** Die Ansichten nennen es, und
+  die Rückfrage vor dem Verschieben und Kopieren auch.
+- [ ] **Speichern prüft nicht, ob das Ende einer Wiederholung vor ihrem Beginn
+      liegt** (Prüfung von Stufe 8, Schritt 4, 2026-11-22): Wer bei einer neuen
+      Serie „bis Datum“ wählt und danach den Beginn hinter dieses Datum legt,
+      speichert eine Serie ohne einen einzigen Termin; das vorgelegte Datum
+      (110b) und ein getipptes wandern bei einer neuen Serie nicht mit dem
+      Beginn. Ablehnen mit Grund, oder das Ende mitnehmen wie bei einer
+      gespeicherten Serie (`times_to_save` in
+      crates/cal-core/src/event_form/saved.rs).
+- [ ] **Wiederholung bei „Ganztägig“ geändert, dann ausgeschaltet: rückt
+      einen Tag** (älter als 2g-2d, Prüfrunde 8 von PR #271, 2026-12-12).
+      Eine Serie auf einer Zone westlich des Geräts (Gerät Berlin, Serie
+      New York, monatlich am 2.): „Ganztägig“ an, Intervall 2, „Ganztägig“
+      aus. Der gemerkte Beginn ist die Mitternacht des Geräts, die
+      `series_tail::moved_rule` auf der Uhr der Serie als Vortag liest; das
+      Feld und das Speichern schieben die Regel auf den 3., obwohl das Datum
+      blieb. Ebenso „Diesen und alle folgenden“ mit „Ganztägig“ an, Regel
+      setzen, „Ganztägig“ aus, auf „Alle Termine“ wechseln (Serie Los
+      Angeles montags 09:00, Gerät Berlin): aus MO,TH wird TU,FR (Prüfrunde
+      3 von #275). Die Stelle ist `rule_set_in` in `cal_core::event_edit`, für
+      alle Geräte. Weg für einen ganztägig gemerkten Beginn gegen ein Formular
+      mit Uhrzeit: den Tag des Formulars vergleichen, also den Beginn um die
+      Tage zurückschieben, um die sich das Datum seither bewegt hat
+      (`SeriesClock::moved`), und ihn dann in der Art des Formulars lesen, nicht
+      in der gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen
+      mit Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als Mitternacht
+      des Geräts zu nehmen, ist genau der Fehler, den 2g-3d behob (der Test in
+      Honolulu fängt ihn). Dort kann der Beginn östlich der Serie der Folgetag
+      sein (Gerät Auckland, Serie New York 09:00); der Weg dafür ist offen.
+- [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
+      Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
+      PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie
+      auf einen anderen Tag gelegt (MO_TH: Montag 2. November auf Dienstag
+      den 3.). Wer ihn öffnet, „Diesen und alle folgenden“ wählt und
+      „Monatlich“ einstellt, sieht „am 3.“ (`first_day` = Datum des
+      Formulars). Das Speichern hat nichts davor (`from_its_first`) und
+      schreibt die ganze Serie ab ihrem Beginn am 2. neu, mit
+      `FREQ=MONTHLY` ohne Tag: Sie läuft am 2. Ob es so kommt, entscheidet
+      erst das Speichern (`plan_series_split` mit den Zeilen des Anbieters).
+      Weg: denselben Plan schon beim Laden der Serie machen und dann wie
+      bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
+      schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
+      Regel schreiben.
+- [ ] **Zwischenspeicher: ein Vorkommen, verschoben über den Rand des
+      Zeitraums.** `CacheStore::read_events` nimmt jede Zeile nach ihrer
+      eigenen Zeit. Wurde ein Vorkommen einer Serie über den Rand des
+      gelesenen Zeitraums verschoben (etwa fünf Monate nach vorn), fehlt seine
+      Ausnahme-Zeile, und die Serie zeigt es an der alten Stelle und klingelt
+      dort. Live liest CalDAV jede Ausnahme einer Serie mit. Betrifft die
+      Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
+      nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
+      Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
+- [~] **Gruppe öffnen, wenn ihr Termin auf einen anderen Tag gerückt ist**
+  (A9, Prüfrunde 3, 2026-11-28): Aperio findet die Gruppe auch unter einer neuen
+  Kennung, liest aber noch den alten Tag, nennt den Termin mit dem alten Titel,
+  und öffnen lässt er sich dort nicht. Weg: den Tag aus dem Stand nehmen, den
+  `id_now` ohnehin liest (`Host::grouping`, `cal_core::grouping`).
+- [~] **Eine Serie teilen, deren Gäste du per Datei einlädst, und Aperio endet
+  mitten darin** (Google, Exchange): Der halb fertige neue Teil steht dann neben
+  der ungekürzten alten Serie, und keine Oberfläche weiß davon (`keep_both` in
+  operations/split.rs nimmt solche Serien aus). Jedes andere Teilen übersteht seit
+  Stufe 11-3 ein Ende der App.
 - [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
       (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
       überspringt die Uhr an einem Tag im Jahr die Mitternacht; so ein Tag
@@ -1074,181 +292,151 @@ Vorschläge sind nicht aufgenommen.
       Ganztägige Serien von der Mitternacht der Uhr aus ausrollen, in den
       Ansichten und bei den Erinnerungen. Bei Google und Microsoft 365 steht
       ein ganztägiger Termin an so einem Tag außerdem am Tag davor:
-      `local_midnight` (adapters/google/adapter-google/src/mapping.rs) und
-      `to_all_day_boundary` (adapters/microsoft-graph/adapter-microsoft-graph/src/mapping.rs)
+      `local_midnight` (aperio-cal/google) und
+      `to_all_day_boundary` (aperio-cal/microsoft-graph)
       nehmen dort die Mitternacht von UTC, statt wie die anderen
       `WallPolicy::EarlierElseHourLater`.
+- [~] **Serien, die in der Frühjahrslücke enden: ein kleiner Rest** (zweite
+      Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; selten): Das Verschieben
+      einer ganzen Serie erreicht eine Regel nicht, deren Beginn nicht die
+      Uhrzeit in der Lücke hat (`BYHOUR=2,10` ab 10:30). Beim Umzug in den Kern
+      nicht noch einmal geprüft.
+- [~] **Serien ohne Zeitzone von sich aus zeigen?** (Toni, 2026-11-19): Eine
+      Serie, die ohne Zone (in UTC) gespeichert ist, steht nach der
+      Zeitumstellung eine Stunde daneben, auch im Kalender des iPhones. Aperio
+      lässt sie absichtlich so, sie könnte in UTC gemeint sein. Von Hand geht es:
+      Serie öffnen, Zone wählen, speichern. Offen ist nur, ob Aperio solche
+      Serien von sich aus zeigen soll. Am 2026-11-21 waren es bei Toni drei von
+      89, alle CalDAV mit Kennungen im Apple-Stil; Aperios eigene tragen alle
+      eine Zone.
+- [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
+      in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
+      streichen. Fund der Kartierung zu Stufe 3.
 
-- [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
-      (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
-      Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
-      Uhrzeit (198), bleiben ihre einzeln geänderten Termine in iCloud und
-      CalDAV auf ihren alten RECURRENCE-IDs; ebenso der Datums-Teil von
-      „Zone, dann Datum“, dessen Zonen-Teil seit 95a mitwandert. Für eine
-      Regel mit einer Uhrzeit am Tag ist das eine gleichmäßige Verschiebung,
-      die `occurrence_shift_minutes` mittragen könnte; Regeln mit mehreren
-      Uhrzeiten am Tag brauchen eine eigene Zuordnung.
-      ↳ 95a gegen iCloud gemessen (2026-11-28, `icloud-zones` 55/55 und
-      Tonis iPhone-Blick): umgeschriebene RECURRENCE-IDs ohne doppelten Tag,
-      auch in UTC neben einem DTSTART mit TZID (DESIGN, „Gemessen“).
-      ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
-      Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
-      Google-Adapter übergeht `occurrence_shift_minutes`. Das trifft auch
-      den Rest ab dem ersten Termin mit eigener Zone (K8, 3.7): Eine
-      gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz und kann auf
-      den gerückten ersten Termin fallen und ihn verdecken.
-      ↳ Rückt eine Antwort „wie die Regel sagt“ einen geänderten Termin vor
-      den Beginn, der bleibt (werktags 18 Uhr New York nach Berlin), rückt
-      CalDAV seine RECURRENCE-ID mit `occurrence_shift_minutes` vor
-      DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
-      (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
-      Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
-      wird oder für den Beginn stehen bleibt.
-- [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
-      Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
-      `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
-      zählen und einer hinter dem Ende liegt (nur `keepingLength` fragt so,
-      dessen Rückweg stimmt); bei stündlichen oder minütlichen Regeln und bei
-      mehr als drei Uhrzeiten in der Lücke liegen Termine hinter dem Ende nicht
-      nur am Schluss, `occurrenceCount` und `nthOccurrence` zählen sie dann wie
-      früher mit; das Verschieben einer ganzen Serie erreicht eine Regel nicht,
-      deren Beginn nicht die Uhrzeit in der Lücke hat (`BYHOUR=2,10` ab 10:30).
-- [ ] **Speichern prüft nicht, ob das Ende einer Wiederholung vor ihrem Beginn
-      liegt** (Prüfung von Stufe 8, Schritt 4, 2026-11-22): Wer bei einer neuen
-      Serie „bis Datum“ wählt und danach den Beginn hinter dieses Datum legt,
-      speichert eine Serie ohne einen einzigen Termin; das vorgelegte Datum
-      (110b) und ein getipptes wandern bei einer neuen Serie nicht mit dem
-      Beginn. Gehört zur Speicherfunktion des Formular-Modells (Stufe 10):
-      ablehnen mit Grund, oder das Ende mitnehmen wie bei einer gespeicherten
-      Serie (`movedTailRule`).
-- [ ] **Nach SDK 58 aufräumen, sobald es geht:** den React-Native-Patch und
-      `buildReactNativeFromSource` mit SDK 59 (React Native 0.89) streichen;
-      `modules/background-launch` streichen, sobald expo/expo#52878 behoben
-      ist; @bacons/apple-targets heben, sobald es eine Fassung für SDK 58
-      gibt.
-- [ ] **Barrierefreiheit nach SDK 58, je einzeln mit Gerätetest** (Recherche
-      2026-11-20): (1) `aria-hidden` statt des Paars
-      `accessibilityElementsHidden` + `importantForAccessibility` auf View,
-      Text, Pressable, Image und TextInput (setzt beide schon seit 0.85; nicht
-      auf Switch und ActivityIndicator); (2) auf iOS echte
-      Kopfzeilen-Knöpfe (`unstable_headerLeftItems`/`RightItems`) für
-      Abbrechen und Sync statt Pressables, die VoiceOver per Mittelpunkt-Tipp
-      auslöst; (3) `onAccessibilityTap` an Stellen, wo dieser Tipp danebengeht;
-      (4) ein Versuch mit dem nativen Picker und Switch von @expo/ui (beide
-      jetzt mit Namen), nur übernehmen, wenn VoiceOver sie per Wischen
-      erreicht.
-      ↳ Teil gebaut (Toni, 2026-11-21, nach Build 74): doppelte Stopps weg
-      (sichtbare Beschriftung `aria-hidden`, wo das Feld denselben Namen
-      trägt; fünf Stellen waren nur für Android versteckt), Segment-Umschalter
-      auf iOS als benannter Container (`NamedSegmentedControl`), Blocktitel
-      „Geplant für“/„Fällig“/„Teilnehmer“ als Überschriften, Speichern/Senden
-      als Kopfzeilen-Knopf (noch Pressable, siehe (2)).
-- [ ] **Magic Tap und waagerechtes Drei-Finger-Wischen nur, wo ein Bildschirm
-      sie nutzt** (Recherche 2026-11-21, bestätigt): `A11yGesturesModule.swift`
-      meldet beide am Fenster immer als erledigt, auch wo kein Bildschirm eine
-      Aktion angemeldet hat. Das schluckt außerhalb des Kalenders das
-      System-Magic-Tap (Musik Play/Pause) und die Rückmeldung am Rand. Braucht
-      eine native Markierung „aktive Route hat eine Aktion, Sperre aus“, neu
-      gesetzt bei Navigation, Sperre und An-/Abmelden.
-- [ ] **SDK-58-Risiken beobachten:** die Farbe der Statusleiste bei fest
-      hellem oder dunklem Design (react-native-screens #5137, offen); die
-      Polsterung der Tab-Wurzeln auf größenveränderbaren iPhones (iPhone Duo,
-      Leiste als Seitenschiene); Pressables in der Kopfzeile unter
-      react-native-screens 4.30. (`BGTaskScheduler.submit` meldet Xcode 27.1
-      nicht als veraltet: Build 73, 2026-11-20.)
-- [ ] **Serien ohne Zeitzone reparierbar machen** (Toni, 2026-11-19): Eine
-      iCloud-Serie steht seit der Zeitumstellung eine Stunde zu früh, auch im
-      Kalender des iPhones. Sie ist also ohne Zone (in UTC) gespeichert.
-      Woher, ist unbekannt; ein Weg war Aperios alter Fehler, der beim
-      Bearbeiten einer ganzen Serie die Zone verlor (seit dem Wächter in
-      `src/components/EventDialog.seriesZone.test.tsx` behoben). Eine Serie
-      ohne Zone lässt Aperio absichtlich so (sie könnte in UTC gemeint sein).
-      Abhilfe von Hand gibt es seit der Zeitzonen-Auswahl im Editor
-      (DESIGN-series-time-zone.md): Serie öffnen, Zone wählen, speichern.
-      Offen ist, ob Aperio solche Serien von sich aus zeigen soll. Vorher
-      prüfen: wie viele Serien ohne Zone in Tonis Daten liegen.
-      ↳ Geprüft 2026-11-21: drei von 89 Serien mit Uhrzeit, alle CalDAV, alle
-      mit Kennungen im Apple-Stil; Aperios eigene Serien tragen alle eine Zone.
-      Der Bogen läuft wieder, streng nach Stufenliste (93b bis 96a im Entwurf).
+#### Gäste, Einladungen und Import
 
-- [ ] **Google: was ein nicht gewährter Scope trägt, zeigen oder verbergen.**
-      Seit Entscheidung 281 fragt eine Anmeldung mit Aperios eigener
-      Registrierung nicht nach `directory.readonly`. Die Liste
-      „Google-Verzeichnis“ steht trotzdem in der Seitenleiste und bleibt leer.
-      Auch kann der
-      Nutzer auf Googles Zustimmungsseite einzelne Scopes abwählen; dann
-      scheitern etwa Umbenennen oder Zusagen als Anmeldefehler (seit Stufe 4-1
-      des Warteschlangen-Bogens von anderen 403 getrennt: `api::lacks_scope`),
-      ohne dass ein Satz sagt, welches Häkchen fehlt. Die Token-Antwort nennt
-      die gewährten Scopes (`TokenSet.scope`), gelesen werden sie nie. Zu
-      entscheiden: Listen und Aktionen nach dem gewährten Scope zeigen, und
-      den fehlenden Scope im Satz nennen. Aus Schritt 1 der
-      Vorbereitung auf Googles OAuth-Prüfung (2026-11-16).
-- [ ] **Google: eine importierte Einladungsserie schickt ihre Löschungen als
-      `EXDATE`.** Die Einladung eines anderen geht über `events.import` in
-      einem Aufruf hinein, ihre gelöschten Termine als Löschzeilen. Ob Google
-      die bei einem Import beachtet, ist so wenig gemessen wie bei einer neuen
-      Serie, die darum ohne sie angelegt und Termin für Termin abgesagt wird
-      (Entscheidungen 202-213, 263-269). Messen; beachtet Google sie nicht, die
-      Löschungen der importierten Serie danach absagen wie `series_create`.
-      Aus dem Merge von main in PR 7 (#128, Prüfrunde 15, 2026-10-31).
-- [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
-      erscheint auf iOS über dem Bildschirm, in dem es steht
-      (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
-      Mitziehen sind Blätter (`presentation: 'modal'`), die die Wurzel
-      bereits zeigt. Ein Modal an der Wurzel erscheint darüber vermutlich
-      gar nicht: UIKit lehnt ein zweites Zeigen ab. Das Deckblatt der
-      App-Sperre (`AppLockGate`) erscheint dann nicht über einem offenen
-      Editor, sodass dessen Inhalt sichtbar bliebe. Zuerst am Gerät prüfen;
-      wenn es fehlt, das Deckblatt vom obersten gezeigten Controller aus
-      zeigen. Gefunden in der sechsten Prüfrunde von #127 (2026-10-18),
-      älter als #127.
-      ↳ Die andere betroffene Stelle, `EventScopeDialogHost` an der Wurzel,
-      ist seit 2026-11-30 gelöst: Das Löschen im Editor eines Vorkommens
-      übernimmt dessen Umfang und fragt ihn nicht mehr; seine Bestätigung
-      oder die Benachrichtigen-Frage und die Verlust-Frage beim Teilen und
-      Mitziehen sind Pop-ups des Systems (`Alert.alert`, `askNative`), die in
-      einem eigenen Fenster über jedem Blatt stehen. Wo noch nach dem Umfang
-      gefragt wird, ist das auf dem iPhone ebenfalls ein Pop-up
-      (`showEventScopeDialog`). Der Host fragt nur noch auf Android, wo ein
-      Modal ein eigenes Fenster ist.
-      ↳ Seit 2026-12-01 ist auch der Wartedialog ein Pop-up des Systems
-      über allem, auch über dem Deckblatt. Sperrt die App während des
-      Wartens und wird Face ID abgebrochen, verdeckt er „Entsperren“, bis
-      die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
-      kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
-      mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
-- [ ] **Microsoft Graph: Eine große Verteilerliste lässt die Prüfung der
-      Verfügbarkeit scheitern.** Der Adapter fragt nach je 20 Adressen, mehr
-      nimmt `getSchedule` nicht; die Mitglieder einer Liste zählen aber mit.
-      Zu tun: eine abgelehnte Gruppe in kleineren noch einmal fragen, bis nur
-      die Liste selbst „Unbekannt“ bleibt.
-- [ ] **Google: eine Unteraufgabe lösen erreicht Google nicht.**
-      `tasks::update_task` schickt `/move` nur mit einer neuen übergeordneten
-      Aufgabe. Ist `parent_id` leer, die Aufgabe bei Google aber noch
-      eingehängt, geht kein `/move` (ohne `parent`, also nach oben) hinaus;
-      die Antwort des PATCH zeigt sie weiter eingehängt, und die Änderung
-      verfällt stumm. Zuerst prüfen, ob eine Oberfläche das Lösen anbietet.
-      Dazu: Das `/move` beim Einhängen schickt kein `previous`; laut Google
-      steht die Aufgabe dann an erster Stelle ihrer Geschwister, der
-      Kommentar in `update_task` sagt „ans Ende“. Gefunden beim Umbau der
-      mehrstufigen Speicherungen in PR 7 (2026-10-19), älter.
-- [ ] **Abgelehnte Aufgabe neben einer, die zum Teil steht.** Lehnt der
-      Anbieter das Abhaken der Aufgabe selbst ab (oder beim Tagesstart eine
-      der Aufgaben) und steht daneben eine andere nur zum Teil (ein früherer
-      Teil ihres Speicherns kam an), sagt der Satz „nur zum Teil gespeichert“
-      unter `cascade`, `batch` oder `undo` und nennt die Ablehnung nicht; war
-      die andere ausgelastet, kommt „versuche den Rest später“ dazu, was der
-      abgelehnten nicht hilft. Ehrlich ist es, weil sicher etwas steht; ein
-      Satz, der beides nennt, fehlt. Aus der Kartierung der Folgeaufgaben von
-      #307 bis #310 (2026-12-17).
-- [ ] **Rat nach abgebrochenem Verschieben in eine Liste ohne
-      Unteraufgaben.** Bricht das Verschieben in eine Liste ab, die keine
-      Unteraufgaben kennt (Exchange, `task_capabilities.subtasks: false`),
-      rät der Satz, die fehlenden „unter „Unteraufgaben““ neu anzulegen — den
-      Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
-      mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
-      `moveStoppedSentence` (2026-12-17).
+- [ ] **Kopien einer Verabredung ändern sich still.** Geht eine Änderung an
+      die Kopien in anderen Kalendern mit, erfahren die Gäste einer Kopie bei
+      Google und Exchange nichts davon, und niemand sagt das
+      (`crates/host-core/src/event_carry.rs`, `tells`). Zu tun: dieselbe Frage
+      wie beim Ziehen (`attendee_notice::tells_of_move`) in die Frage nach den
+      Kopien aufnehmen, oder es dort sagen. Fund vom 2027-01-01.
+- [ ] **Eine Kopie bei iCloud und Microsoft 365 verliert ihre Gäste, ohne dass
+      es jemand sagt.** Kopieren und Duplizieren laden niemanden ein; wo Gäste
+      im Datensatz immer Post bekommen, stehen sie danach nicht im neuen
+      Termin. Zu tun: als Grund in die Frage vor dem Kopieren
+      (`cal_core::written_anew`). Fund vom 2027-01-01.
+- [~] **Warum die Antwortknöpfe fehlen, sagt niemand.** Kennt Aperio die eigene
+  Adresse eines Kontos noch gar nicht und lässt sie sich gerade nicht lesen, fehlen
+  die Knöpfe zum Zu- und Absagen ohne Wort (`host_core::event_answers`). Besser:
+  ein Satz, und später neu fragen.
+- [~] **Einladung per Datei und „diesen und alle folgenden ändern“**: Das teilt die
+  Serie, und der neue Teil ist ein neuer Termin mit neuer UID. Er braucht eine
+  Einladung, der alte Teil eine Aktualisierung; Aperio bietet dort nichts an
+  (`invitation_send/offers.rs`, `Rest`). Beim Herauslösen eines Vorkommens und
+  beim Ziehen bietet es die Mail inzwischen an. Die Hilfe (03-events.mdx, „in
+  zwei Fällen“) und DESIGN-invitation-file.md sagen das noch anders und müssen
+  mit.
+- [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
+  und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
+  Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
+  eine Suche per UID beim Anbieter (CalDAV `calendar-query` auf UID, Google
+  `iCalUID`, EWS über die UID-Eigenschaft) als neue Adapter-Methode.
+- [ ] **Antwortdatei: zwei Lücken im Fehlersatz** (Prüfrunde 1 von 2-3e,
+      2026-12-20): Scheitert das Eintragen einer Antwort in Aperio selbst
+      (`ReplyResult::Failed`, etwa „sqlite error: database is locked“ beim
+      Schreiben der Einstellungen), liest der Satz den englischen Text des
+      Speichers roh vor. Weg: ihn wie jeden Fehler in Aperio sagen („in
+      Aperio ist ein Fehler aufgetreten (…)“), etwa als Fehler des Kerns der
+      Art `internal`. Und der Fehlersatz nennt das Vorkommen nicht, wie es
+      „eingetragen“ und „ältere Antwort“ tun (`{{when}}`): scheitern die
+      Antwort einer Person für die ganze Serie und ihre für ein Vorkommen
+      beide, klingen die zwei Sätze gleich. Beides selten, beide Geräte
+      gleich.
+- [ ] Datei-Import: Ein geänderter Termin einer Serie kommt als eigener
+  Termin ohne Kennung (`uid` leer, adapter-ical import.rs) und wird darum bei
+  einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
+  fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
+  der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
+- [ ] **Datei-Import am Cache vorbei:** `first_read_of_events` liest am
+  `RefreshCoordinator` vorbei, derselbe Kalender kann zweimal zugleich gelesen
+  werden (gelesen 2027-01-01).
+- [ ] **Der Kalender des Handys liest keine UID** (I4; iOS
+  `calendarItemExternalIdentifier`, Android `UID_2445`): Dort erkennt der
+  Datei-Import keine Doppelten. Ein Verschieben in einen anderen Kalender bekommt
+  eine neue UID, weil ungemessen ist, ob iCloud oder Exchange dieselbe UID kurz
+  zweimal annehmen.
+- [ ] **`calcard` prüfen** (Toni, 2026-10-26; Stalwart, MIT/Apache) als
+  Grundschicht statt `icalendar` unter `crates/ical-mapping`: gegen unsere Proben
+  (Outlook-Einladung, Teams-Serie, Google, Apple-Export, iCloud),
+  Windows-Zonennamen, eigene VTIMEZONE, fremde Teile ganz oder gar nicht. Die
+  Abbildung auf Aperios Termine bleibt in jedem Fall unsere.
+
+#### Aufgaben
+
+- [ ] **Eine Aufgabe, deren Wiederholung Aperio nicht lesen kann, gilt als
+      einmalig** (gefunden 2027-01-01 beim Umzug von Todoist): Todoists Sätze
+      („every other monday“), manche RRULE bei CalDAV und Apples eigene
+      Regeln kennt das Modell nicht. Der Kern erfährt nicht, dass die Aufgabe
+      wiederkehrt: Die Oberflächen zeigen es nicht, und ein Abhaken, das wartet
+      oder dessen Antwort verloren ging, kann nach dem nächsten Durchgang auch
+      diesen abhaken. Bei CalDAV geht die Regel sogar verloren: Kann Aperio sie
+      gar nicht lesen (etwa `FREQ=HOURLY`), schreibt das nächste Speichern die
+      Aufgabe ohne sie. Lösung: ein Feld an `cal_core::Task`, das
+      `completes_a_turn` und `Change::turn` lesen und das jeder Adapter setzt.
+- [ ] **Eine eigene, sich wiederholende Aufgabe abzuhaken und ihren nächsten
+      Durchgang anzulegen sind zwei Schritte** (gelesen 2027-01-01): Endet
+      Aperio genau dazwischen, hört die Aufgabe auf, sich zu wiederholen
+      (`update_task_with_spawn` in crates/adapter-local/src/tasks.rs). Beides
+      gehört in eine Transaktion.
+- [ ] **Im Widget abgehakt, gezählt wird der Durchgang, der beim Auftrag dran
+      ist, nicht der gezeigte** (gelesen 2027-01-01): Der Tipp nennt nur die
+      Aufgabe. Hat ein anderes Gerät den gezeigten Durchgang einer sich
+      wiederholenden Aufgabe schon erledigt und steht das Widget noch auf dem
+      alten Stand, erledigt der Tipp den nächsten. Trüge er den Tag der Zeile,
+      könnte der Kern ihn ablehnen wie einen zweiten Druck in der App
+      (`change_status`); das braucht Swift und Kotlin. Und: Scheitert der Tipp
+      vor dem Speichern, verschwindet er stumm.
+- [ ] **Zweimal ohne Verbindung abgehakt und wieder geöffnet: Das letzte Öffnen
+      geht verloren** (Prüfrunde 5 der Stufe 5, gelesen 2026-12-23): Kam ein
+      Abhaken an, aber die Antwort ging verloren, und du öffnest die Aufgabe
+      wieder, verwirfst in der Liste das unklare Abhaken, hakst noch einmal ab
+      und öffnest noch einmal, bevor Aperio nachsehen konnte, bleibt die
+      Aufgabe beim Anbieter erledigt und der nächste Durchgang entsteht
+      (`keep` in crates/host-core/src/operations.rs verrechnet das zweite
+      Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
+      verworfene Abhaken noch nachgesehen wird.
+- [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
+      ändern eine nie gesetzte Aufgabenpriorität.
+      Der CalDAV-Adapter (tasks.rs, 695-700 und 800-806) liest PRIORITY:0 (laut RFC
+      „undefiniert“) als Hoch und schreibt immer eine PRIORITY.
+      crates/adapter-device-calendar/src/lib.rs liest in map_priority (~644)
+      EventKit 0 als Mittel und schreibt sie in priority_to_ek (~889) als 5
+      zurück. Mit Toni klären, wie „keine Priorität“ dargestellt wird (z. B.
+      Mittel anzeigen, aber nichts zurückschreiben, solange der Nutzer sie
+      nicht ändert). Dann beide Adapter mit Lese- und Round-trip-Tests
+      anpassen.
+- [ ] **Der Editor bietet an, was die Liste nicht speichert** (gelesen
+  2027-01-01): bei den Erinnerungen des iPhones Frist und Aufwand, bei Google Tasks
+  die Priorität.
+- [ ] 🚩 **Exchange-Aufgaben: „alle zwei Jahre“ wird „jedes Jahr“.** Das
+  Jahresmuster von Exchange hat kein Intervall, und der Aufgaben-Editor bietet es
+  dort nicht an. Eine Aufgabe, die mit so einer Wiederholung aus einer anderen
+  Liste kommt, wiederholt sich danach still jedes Jahr (`ews_recurrence_xml` in
+  aperio-cal/ews, tasks.rs). Entweder ablehnen wie bei Terminen
+  (`rule-not-storable`, eigener Satz für Aufgaben) oder die Regel in den
+  Aperio-Extras mitnehmen; dann muss auch Aperio die nächste Aufgabe anlegen.
+- [ ] **Nur Geändertes senden** (früher B13, 220). `TasksFeature::update_task`
+  (`cal-core`) bekommt die vorige Zeile als optionalen, allgemeinen Parameter; der
+  Kern hat sie schon (`TaskSave::before`, `Operations::brought_up`). Jeder Adapter
+  darf damit nur senden, was sich geändert hat. Vikunja spart so
+  `PUT assignees/bulk` und den `GET /tasks/{id}` für `reconcile_parent`, am iPhone
+  gemessen etwa 90 ms je Änderung. Gewollte Verhaltensänderung: Hat ein anderes
+  Gerät Zuweisungen oder Eltern seit dem letzten Laden geändert, überschreibt
+  Aperio das nicht mehr mit seinem alten Stand. Der eigentliche Weg ist die
+  Plugin-Schnittstelle: Heute geht dort ein nacktes `Task` hinüber (Shim in
+  `plugin-core`, `ffi_update_task` der fünf Aufgaben-Adapter CalDAV, EWS, Google,
+  Todoist, Vikunja); dazu gehört die Frage nach der ABI-Version.
 - [ ] **Eine Familie zieht um, bevor eine neue Unteraufgabe gelesen ist.**
       Was gerade angelegt oder in eine Liste verschoben wurde, steht erst
       nach dem nächsten Lesen der Liste im Cache (`put_task` trägt es
@@ -1270,23 +458,35 @@ Vorschläge sind nicht aufgenommen.
       am Desktop tun es doch. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
       (2026-12-17).
+- [ ] **Abgelehnte Aufgabe neben einer, die zum Teil steht.** Lehnt der
+      Anbieter das Abhaken der Aufgabe selbst ab (oder beim Tagesstart eine
+      der Aufgaben) und steht daneben eine andere nur zum Teil (ein früherer
+      Teil ihres Speicherns kam an), sagt der Satz „nur zum Teil gespeichert“
+      unter `cascade`, `batch` oder `undo` und nennt die Ablehnung nicht; war
+      die andere ausgelastet, kommt „versuche den Rest später“ dazu, was der
+      abgelehnten nicht hilft. Ehrlich ist es, weil sicher etwas steht; ein
+      Satz, der beides nennt, fehlt. Aus der Kartierung der Folgeaufgaben von
+      #307 bis #310 (2026-12-17).
+- [ ] **Rat nach abgebrochenem Verschieben in eine Liste ohne
+      Unteraufgaben.** Bricht das Verschieben in eine Liste ab, die keine
+      Unteraufgaben kennt (Exchange, `task_capabilities.subtasks: false`),
+      rät der Satz, die fehlenden „unter „Unteraufgaben““ neu anzulegen — den
+      Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
+      mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
+      `moved_words::stopped_words` (2026-12-17).
 - [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja
       nummeriert seine Aufgaben je Server, und Aperio kennt sie nur unter
       dieser Nummer. Beim Verschieben und beim Mitziehen des Status zählt
       deshalb nur, was im selben Konto steht (`host_core::task_family`). Die
-      Unteraufgaben im Editor und die Einrückung in den Ansichten vergleichen
-      am Desktop weiter nur die Nummer. Aus der Prüfung von E13
-      (2026-12-23).
-- [ ] **Google Tasks: Unteraufgaben von Unteraufgaben messen.** Google nimmt
-      laut Doku nur eine Ebene an (`max_subtask_depth: 1`, liest bisher
-      niemand). Was beim Verschieben einer Familie mit Enkeln dorthin
-      herauskommt, ist ungemessen. Aus der Prüfung von E13 (2026-12-23).
+      Einrückung in den Ansichten (`cal_core::task_grouping`) und die
+      Unteraufgaben im Editor des Desktops vergleichen weiter nur die Nummer.
+      Aus der Prüfung von E13 (2026-12-23).
 - [ ] **Vikunja: gewöhnliches Anlegen meldet Abschnitt und Eltern nicht.**
       Schnell-Hinzufügen, Anlegen im Editor, eine neue Unteraufgabe, die
       Kopie bei „Kopieren“ und die nächste Runde einer Wiederholung legen den
       Eimer-Umzug und die Eltern-Beziehung weiter nach bestem Können an: ein
-      Fehler außer Auslastung kommt nur ins Protokoll. Beim Kopieren legt die
-      Oberfläche die Eltern zuerst an und bräche sonst vor den Unteraufgaben
+      Fehler außer Auslastung kommt nur ins Protokoll. Beim Kopieren legt der
+      Kern die Eltern zuerst an und bräche sonst vor den Unteraufgaben
       ab; das braucht ein „Kopieren abschließen“ wie `keep_what_landed` beim
       Verschieben. Aus dem Bau der Vikunja-Folgeaufgabe (2026-12-17).
 - [ ] **Abschnitts-Auswahl zeigt volle Spalten nicht an.** Vikunja liest die
@@ -1295,40 +495,42 @@ Vorschläge sind nicht aufgenommen.
       „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
       statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
       ungeprüft. Aus dem Bau (2026-12-17).
-- [~] **Zusagen fehlt, wenn die eigene Adresse ausgelastet ist.** Die
-      Zu-/Absage im Termin (`EventRsvp`, beide Geräte) fragt zuerst die
-      eigene Adresse des Kontos ab (`resolveCalendarUserEmail`). Scheitert
-      das, auch an einem ausgelasteten Anbieter, verschwinden die Knöpfe
-      ohne Wort. Besser: einen Satz zeigen und später neu fragen. Aus der
-      Planung von PR 7 (2026-10-23).
-      ↳ Seit Stufe 4-6e (2026-12-30) nimmt der Kern die Adresse, die er
-      zuletzt von dem Konto kannte (`host_core::event_answers`). Offen ist
-      nur noch das Konto, dessen Adresse noch nie gelesen werden konnte.
-- [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Die Mitglieder einer
-      Liste liest der Desktop direkt beim Anbieter, nicht über den
-      Zwischenspeicher. Ein ausgelasteter Anbieter hält dieses Lesen daher
-      nicht an und zählt es nicht; gesagt wird es im Personenfeld des
-      Aufgaben-Editors. Aus der Planung von PR 7 (2026-10-23), die Abschnitte
-      sind seit 2-15 erledigt.
-- [ ] **Abschnitte, die fehlen, in den Ansichten.** Aufgabenansicht,
-      Rückstau und Kalender zeigen eine Liste, deren Abschnitte nie gelesen
-      wurden, ohne Wort ungegliedert. Die Auswahlen in den Dialogen sagen es.
+- [ ] **Die Mitglieder einer Liste kommen nie aus dem Zwischenspeicher.** Alle
+      Geräte lesen sie direkt beim Anbieter (`Host::members`). Ohne Verbindung
+      oder bei Auslastung fehlen sie im Personenfeld des Aufgaben-Editors,
+      obwohl Aperio sie schon kannte. Aus der Planung von PR 7 (2026-10-23).
+- [ ] **Abschnitte, die sich nicht lesen ließen, in der Aufgabenansicht.** Sie
+      zeigt die Liste dann ohne Wort ungegliedert; die Auswahlen in den Dialogen
+      sagen es. Rückstau und Kalender nehmen aus den Abschnitten nur die Farbe.
       Aus der Planung von PR 7 (2026-10-23).
-- [ ] **Zwischenspeicher: ein Vorkommen, verschoben über den Rand des
-      Zeitraums.** `CacheStore::read_events` nimmt jede Zeile nach ihrer
-      eigenen Zeit. Wurde ein Vorkommen einer Serie über den Rand des
-      gelesenen Zeitraums verschoben (etwa fünf Monate nach vorn), fehlt seine
-      Ausnahme-Zeile, und die Serie zeigt es an der alten Stelle und klingelt
-      dort. Live liest CalDAV jede Ausnahme einer Serie mit. Betrifft die
-      Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
-      nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
-      Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
-- [x] **Ein Monat, den Aperio noch nicht gelesen hat, sieht aus wie ein
-      leerer.** Seit 2027-01-01 nennt jede Ansicht auf Desktop, Handy und
-      Tablet die Kalender, die für den gezeigten Zeitraum noch nicht geladen
-      sind (`CalendarWindow.unread`), und „Keine Termine“ steht nur noch da,
-      wo alle gelesen sind. Ein Monat, der sich mit einer Aktualisierung
-      kreuzte, wird danach gelesen.
+- [ ] **Der Titel-Vorschlag nennt eine Liste, die noch nicht geladen ist** (B11,
+      161): Fehlt sie nur in einer noch unvollständigen Auswahl, bleibt die erste
+      Ablehnung in den beiden Aufgaben-Editoren stehen (der Riegel
+      `prefillApplied`). Bei Terminen liest der Kern die Kalender selbst.
+- [ ] **Todoist: eine Aufgabe zwischen zwei Listen desselben Kontos
+      verschieben, ohne sie neu anzulegen** (2027-01-01): `item_move` kann
+      das, Kommentare und Verlauf blieben erhalten. Heute legt Aperio sie am
+      Ziel neu an und löscht das Original, wie überall.
+
+#### Kontakte
+
+- [ ] **Google-Kontaktgruppen, zwei Reste** (2027-01-01): Eine getippte
+      Adresse, zu der es keinen Kontakt gibt, fehlt in der gespeicherten
+      Gruppe, ohne dass Aperio es sagt. Und wen Google nicht aus seiner
+      letzten Gruppe entlässt (`canNotRemoveLastContactGroupResourceNames`),
+      der bleibt darin, ebenfalls ohne Hinweis.
+- [ ] Zieht eine Kontaktgruppe um, während das neue Konto nicht
+  erreichbar ist, und nimmt dieses später nicht alle Mitglieder an,
+  bleibt das Original stehen, ohne dass Aperio sagt, warum. Beim
+  Verschieben mit Verbindung sagt es das (`OriginalDeletion::Kept`);
+  `Contact::left_out` kennt nur das Foto.
+
+#### Kalender und Listen
+
+- [ ] **Ein Konto, das sich nicht öffnen ließ** (etwa ohne Anmeldung): Seine
+  Kalender, Listen und Adressbücher stehen in keiner Liste und seine Termine in
+  keiner Ansicht. Der Zwischenspeicher hat sie: Sie könnten nur zum Lesen
+  dastehen, mit dem Grund dabei (`reads.rs`).
 - [ ] **Handy: Scheitert das Lesen der nächsten Tage, stehen die vorigen
       unter der neuen Überschrift** (gelesen 2027-01-01): `AgendaScreen`
       behält die Liste und `YearScreen` die Zahlen, bis die neuen da sind.
@@ -1338,128 +540,60 @@ Vorschläge sind nicht aufgenommen.
       (gelesen 2027-01-01, `CacheRefresher::refresh_one` in
       crates/host-core/src/cache/refresh.rs), auch wenn du sie selbst
       ausgelöst hast. Gelesen ist dann nur der Zeitraum der Ansicht.
-- [ ] **Messen: Gibt das iPhone auf eine Frage nach mehr als vier Jahren nur
-      die ersten vier?** Apples Beschreibung sagt es wohl (nicht nachgelesen); Aperio
-      merkte sich dann mehr als gelesen, als es ist
-      (`IosDeviceEventStore.swift`). Die Ansichten fragen höchstens ein Jahr.
-- [ ] **Ein Lesen sagt seinen Grund nur mit den Worten des Anbieters.**
-      `read_failed` und `read_failed_in` (`cal_core::failure_words`) füllen
-      den Rahmen eines Lesens mit dem Text, wie er kam („Die Verfügbarkeit
-      ließ sich nicht prüfen: connection reset.“). Für das Schreiben gilt seit
-      2-3c Tonis Regel (eine Art in Worten, der Text dahinter in Klammern);
-      ein Lesen braucht dieselbe, mit Worten, die zu einem Lesen passen (der
-      Anbieter erlaubt es nicht, die Verbindung ist gescheitert). Betroffen:
-      Verfügbarkeit (EventDialog), Kontakte abgleichen (useContactSync),
-      Ziele beim Verschieben (MoveCopyDialog),
-      Personen einer Liste (assigneePool). Aus Prüfrunde 1 von 2-3c
-      (2026-12-20).
-- [x] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
-      Aperio mehrere Mails einer Einladung und scheitert eine spätere, sagt es
-      „Die Einladung konnte nicht verschickt werden“, obwohl die früheren schon
-      beim Mailprogramm sind; noch einmal Verschicken schickt sie doppelt. Am
-      Desktop verwirft `hand_one(...).await?` (src-tauri/src/commands/invitations.rs)
-      die schon übergebenen, am Handy verliert die Schleife in
-      `SendInvitationModal` ihre Liste `sent`. Der Host oder die Schleife soll
-      sagen, was schon hinausging. Aus Prüfrunde 1 von 2-3c (2026-12-20).
-      ↳ Seit Stufe 4-6d (2026-12-30) sagt der Kern zu jeder Mail, was aus ihr
-      wurde. Der Dialog bleibt nur offen, wenn keine einzige hinausging.
-- [ ] **Plugins: Abgleich liest „verboten“ als Anmeldung.** Der Abgleich
-      eines Plugins (`plugin-core/src/shim/sync.rs`, `sync_error`)
-      macht aus `FORBIDDEN` einen Anmeldefehler, auch wenn die Meldung eine
-      Marke wie `provider-busy:` trägt; Kalender, Aufgaben und Kontakte
-      behalten sie. Ebenso kommt „Zugriff nicht erteilt“ eines Plugins als
-      `forbidden` mit der Marke an, und `host_core::cache::failure_kind`
-      erkennt den Zugriff nur am Fehlertyp, nicht an der Marke. Aus der
-      Planung von PR 7 (2026-10-23).
-      ↳ Der Zugriff ist erledigt (Stufe 2-2c, 2026-12-19): „Zugriff nicht
-      erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
-      sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
-      `sync_error` liest `forbidden` weiter als Anmeldefehler.
-- [ ] **Der erste Tag einer Serie, der nicht auf ihrer Regel liegt.** An einem
-      Montag angelegt, wiederholt mittwochs: Aperio zeigt den Montag nie und
-      erinnert nicht an ihn, und der Editor lässt das ohne Hinweis zu. Google
-      und iCloud zeigen ihn vermutlich. „Dieser und alle folgenden“ vom ersten
-      Mittwoch an nimmt ihn dort unbemerkt mit. Erst an beiden Anbietern
-      messen (auch, ob sie eine Ausnahme auf einem solchen Beginn achten),
-      dann entscheiden, ob Aperio ihn zeigt oder beim Speichern fragt. Eine
-      gelöschte erste Serienstelle kommt seit dem 1.1.2027 nicht mehr wieder,
-      wenn die Serie mit neuem Beginn geschrieben wird.
 
-- [ ] **Kopierknopf im Konflikt-Bildschirm des Handys.** Der
-      Konflikt-Bildschirm auf dem Handy
-      (mobile/src/screens/ConflictsScreen.tsx) hat keinen Knopf 'Konflikte in
-      die Zwischenablage kopieren'. Der Desktop hat ihn
-      (src/components/SyncConflictsDialog.tsx, conflictsToText über die Karten
-      des Hosts). Zu tun: expo-clipboard aufnehmen (braucht einen neuen
-      EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button einbauen,
-      conflictsToText nach shared/ holen und Erfolg oder Fehler mit
-      dialogs.syncConflicts.copied/copyFailed ansagen. Vorschlag vom
-      2026-06-30, aus der Vorschlagsliste gefallen.
-- [ ] **YYYY-MM-DD-Schlüssel aus Daten über parseDayKey** (niedrig). Etliche
-      Stellen zerlegen Schlüssel noch von Hand mit split('-').map(Number) und
-      prüfen nicht (`git grep "split('-').map(Number)"`). Stelle für Stelle
-      entscheiden: Kommt der Schlüssel aus gespeicherten Daten, auf
-      `parseDayKey` (shared/dateKey.ts) umstellen und null behandeln; kommt er
-      aus `localDateKey`, so lassen. Die Backlog-Leiste ist umgestellt.
-- [ ] **Kopien einer Verabredung ändern sich still.** Geht eine Änderung an
-      die Kopien in anderen Kalendern mit, erfahren die Gäste einer Kopie bei
-      Google und Exchange nichts davon, und niemand sagt das
-      (`crates/host-core/src/event_carry.rs`, `tells`). Zu tun: dieselbe Frage
-      wie beim Ziehen (`attendee_notice::tells_of_move`) in die Frage nach den
-      Kopien aufnehmen, oder es dort sagen. Fund vom 2027-01-01.
-- [ ] **Eine Kopie bei iCloud und Microsoft 365 verliert ihre Gäste, ohne dass
-      es jemand sagt.** Kopieren und Duplizieren laden niemanden ein; wo Gäste
-      im Datensatz immer Post bekommen, stehen sie danach nicht im neuen
-      Termin. Zu tun: als Grund in die Frage vor dem Kopieren
-      (`cal_core::written_anew`). Fund vom 2027-01-01.
-- [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
-      in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
-      streichen. Fund der Kartierung zu Stufe 3.
-- [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
-      geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
-      2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle
-      folgenden“ ab (H15). Löschen löscht dort aber ohne Hinweis den ganzen
-      einzelnen Termin, der die Serie jetzt ist, und „Nur diesen Termin“
-      schreibt an eine Kennung für ein Vorkommen, das es nicht mehr gibt
-      (Kartierung zu 2g-3c). Mit dem Desktop abgleichen und beide auf eine
-      Regel stellen.
-- [ ] **Die Serie lädt nicht: Handy und Desktop zeigen es verschieden.**
-      Für „Diesen und alle folgenden“ (135a) lässt der Desktop die Datums-
-      und Zeitfelder stehen und setzt „Die Serie konnte nicht geladen werden
-      …“ an den Platz von **Zeitzone Beginn**; das Handy ersetzt alle
-      Datums- und Zeitfelder durch diese eine Zeile und sagt es beim Öffnen
-      als Fehler an. Beide lehnen das Speichern ab. Eine Form für beide
-      wählen, auch für die ganze Serie aus einem Vorkommen und für den
-      Umfang im Formular, wo der Desktop es seit 2g-2d bei jedem Wechsel
-      sagt (2g, „Ohne Rückfrage festgelegt“).
-- [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
-      Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
-      „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender
-      (oder eine andere Gerätezone, während der Editor offen ist) gibt eine
-      andere, und „Ja“ behält die Zeitpunkte auf der alten (`keep_rule_zone`,
-      `KeepMode::Instants`). Liegt der Beginn auf den zwei Uhren an
-      verschiedenen Tagen (etwa 00:00 in Berlin = 23:00 UTC am Vortag),
-      steht er neben seiner Regel: Das Neuschreiben ab dem Beginn zählt die
-      Tage beim Wechsel der Art auf den Tagen des Geräts und rückt die Regel
-      nicht. Gesehen in der Prüfrunde von 2f-3 (Fund C2, dessen Test darum
-      09:00 tippt); sehr schmal, weil das Gerät seine Zone in einem Kalender
-      nicht speichern können muss. Zu klären: die Wochentag-Frage auch hier,
-      oder die Tage auf der Uhr der Regel zählen.
-- [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
-      liegenden Zonen.** `plan_update_in`
-      (adapters/ews/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
-      ganztägigen Termins als Mitternacht ihres Tages, jeden Rand in der
-      Zone, in der Exchange ihn speichert (`all_day_boundary`, 47a, 233).
-      Speichert Exchange den Beginn westlich und das Ende weit östlich (etwa
-      UTC-12 und UTC+14, ein ganztägig gemachter Flug), liegt die
-      Mitternacht des Endes vor der des Beginns, und Exchange lehnt das
-      Speichern ab (`ErrorItemSavePropertyError`, F7, L-h); Aperio meldet
-      es seit F7 als Ablehnung. Selten: Aperio schreibt einem ganztägigen
-      Termin keine Zone (46a), und in Tonis Kalender hat kein Termin mit
-      Uhrzeit zwei verschiedene Uhren (F7, V3; die ganztägigen zählte V3
-      nicht). Weg, falls es vorkommt: das Ende eines
-      ganztägigen Termins nie vor die Mitternacht des Beginns legen und
-      vorher an einem solchen Termin messen, welchen Tag Outlook dann zeigt.
+#### iCloud und CalDAV
+
+- [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
+      (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
+      Speichern der ganzen Serie sie auf ein anderes Datum, eine andere
+      Uhrzeit (198) oder auf ganztägig, bleiben ihre einzeln geänderten Termine
+      auf ihren alten RECURRENCE-IDs: Sie erscheinen doppelt, abgesagte
+      verbergen ihren Platz nicht mehr. Ebenso der Datums-Teil von „Zone, dann
+      Datum“, dessen Zonen-Teil seit 95a mitwandert (`override_slot_moves`,
+      `update_master` in aperio-cal/caldav). Für eine Regel mit einer Uhrzeit
+      am Tag ist das eine gleichmäßige Verschiebung, die
+      `occurrence_shift_minutes` mittragen könnte; Regeln mit mehreren Uhrzeiten
+      am Tag brauchen eine eigene Zuordnung. Ob auch DTSTART und DTEND der
+      geänderten Termine mitwandern, mit Toni klären.
+      ↳ 95a gegen iCloud gemessen (2026-11-28, `icloud-zones` 55/55 und
+      Tonis iPhone-Blick): umgeschriebene RECURRENCE-IDs ohne doppelten Tag,
+      auch in UTC neben einem DTSTART mit TZID (DESIGN, „Gemessen“).
+      ↳ Rückt eine Antwort „wie die Regel sagt“ einen geänderten Termin vor
+      den Beginn, der bleibt (werktags 18 Uhr New York nach Berlin), rückt
+      CalDAV seine RECURRENCE-ID mit `occurrence_shift_minutes` vor
+      DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
+      (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
+      Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
+      wird oder für den Beginn stehen bleibt.
+- [ ] **Was ein Speichern in iCloud verwirft:** `TRANSP` („als frei anzeigen“),
+  `X-APPLE-CREATOR-IDENTITY` und `X-APPLE-CREATOR-TEAM-IDENTITY` gehen beim Neubau
+  eines Termins verloren (58a, Live-Runde 6), bei Aufgaben `ORGANIZER` und
+  `ATTENDEE` (`tasks.rs`).
+- [ ] **Antworten unter einer Zweitadresse:** `respond_to_event` kennt nur die
+  eine Adresse aus der Discovery, keine Aliase.
+- [ ] **Ein CalDAV-Server ohne Terminplanung** speichert neue Gäste nicht als
+  Daten: Der Editor sperrt nicht, und `plan_block` lehnt eine geänderte Gästeliste
+  ab.
+- [ ] **Die Farbe einer fremden Einladung** versteckt der Editor auf einem
+  farbfähigen Server, statt sie geräte-lokal zu halten (`shown.rs`).
+- [ ] **`EXDATE` einer Zeit-Serie** wird als UTC geschrieben, nicht mit `TZID`; nur
+  die Ganztagsform ist richtig (ical-mapping, `mapping.rs`).
+- [ ] **Ein Vorkommen, das der CalDAV-Leser nicht versteht**, steht nur im
+  Protokoll: Die Rückfrage zählt es nicht, und die neue Serie hat dort
+  den üblichen Termin.
+- [ ] **CalDAV liest, bevor es sich die Marke für Änderungen holt** (2027-01-01):
+      bei Terminen, Aufgaben und Kontakten (`events_bootstrap`,
+      `tasks_bootstrap`, `contacts_bootstrap`). Was sich dazwischen beim Anbieter
+      ändert, sieht Aperio erst mit der nächsten Änderung derselben Zeile. Die
+      Marke zuerst holen, wie Exchange es tut.
+- [ ] **CalDAV: einem Vorkommen ohne eigenen Block antworten.** Seit
+      2026-11-30 antwortet Aperio einem einzelnen Termin einer Serie nur noch
+      diesem. CalDAV kann das nur, wenn der Server für das Vorkommen schon
+      einen eigenen VEVENT-Block (RECURRENCE-ID) hält; sonst lehnt Aperio ab
+      und sagt es. Für die anderen einen Block anlegen (Kopie des
+      Serienkopfs an diesem Termin mit eigener PARTSTAT, wie `mint_override`
+      bei einer Änderung) und bei iCloud messen, ob der REPLY nur für dieses
+      Vorkommen ankommt.
 - [ ] **Zonen-Wechsel wie „Freitag ab dem 23.“ als Jahresregel schreiben.**
       `vtimezone_for` und `vtimezone_spanning`
       (crates/ical-mapping/src/vtimezone.rs) schreiben als Jahresregel nur
@@ -1477,84 +611,162 @@ Vorschläge sind nicht aufgenommen.
       einzelnen Monat und braucht einen eigenen Weg. Gefunden mit dem Test
       über alle Zonen in 4e
       (`every_zone_reads_its_spanning_definition_as_tzdata_does`).
-- [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
-      adapters/ews/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
-      und `refresh_events_delta` (~610) den Ordnerzustand mit
-      `guard.remove(calendar_id)` heraus. Bei einem Fehler (`Err(err) =>
-      return Err(err)` oder `?` beim Neu-Drain) legen sie ihn nicht zurück.
-      Der nächste Persist eines anderen Ordners überschreibt dann
-      events_sync.json ohne diesen Ordner, und es folgt ein voller Neu-Drain
-      mit GetItem für jedes Element. Auf jedem Fehlerpfad den vorigen Zustand
-      wieder einsetzen (vor dem Drain klonen, weil `prior` in `seed`
-      verschoben wird) und die Erholung bei ungültigem Cookie behalten. Dazu
-      mockito-Tests: Ein Serverfehler lässt den Zustand stehen, und der
-      folgende Delta ist inkrementell.
-- [ ] **Microsoft 365 zeigt Serien nur als einzelne Vorkommen.** Der
-      Graph-Adapter liest nur `/calendarView`, das jede Serie schon auf dem
-      Server in Vorkommen auflöst, und nie den Serienkopf
-      (`seriesMasterId`). In Aperio lässt sich eine Microsoft-365-Serie
-      deshalb weder als Serie bearbeiten noch auf „wiederholt sich nicht“
-      setzen. Der Graph-Teil von Entscheidung 280 ruht, bis der Adapter
-      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
-      dahin tragen die Vorkommen auch keine Zone (F1,
-      DESIGN-event-time-zone.md 3c-2). Seit 2c sind die Vorkommen-Zeilen
-      markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2f
-      nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
-      und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
-      einmal neu gelesen wird. Dann muss `api::update_event` auch Beginn, Ende
-      und Wiederholung weglassen, die sich nicht geändert haben, wie heute die
-      Beschreibung: Eine neu gebaute Wiederholung bringt bei Graph gelöschte
-      Termine zurück (so messen es andere Programme).
+
+#### Exchange
+
+- [ ] **„Nur dieser Termin“ löst ihn aus der Serie heraus** (79b), auch in
+  Outlook, obwohl Exchange eine Ausnahme halten könnte. `UpdateItem` gegen eine
+  `OccurrenceItemId` macht aus jedem Vorkommen eine, aber `resolve_override_target`
+  sucht eine `::rid::`-Kennung nur unter den `ModifiedOccurrences`. Deshalb meldet
+  der Adapter `stores_occurrence_exceptions: false`. Die Maschinerie steht nebenan
+  (`delete_series_occurrence`, und beim Anlegen einer Serie ändert Aperio einzelne
+  Vorkommen dort schon). Dabei fällt auch 94 an: Der stille Rückfall
+  `detach_exception` darf nur bei einer echten Server-Ausnahme bleiben.
+- [ ] **Exchange: Ein Fehler in der Antwort verdeckt die übrigen**
+      (2027-01-01): `check_for_fault` hört beim ersten auf. Bei einem Aufruf
+      über mehrere Elemente erfährt Aperio von den anderen nichts.
+- [ ] **Den Ordnerzustand bei einem Fehler behalten.**
+      `refresh_and_read_events` und `refresh_events_delta` (aperio-cal/ews,
+      lib.rs, 320 und 524) nehmen ihn mit `guard.remove(calendar_id)` heraus und
+      legen ihn bei einem Fehler nicht zurück. Der nächste Persist eines anderen
+      Ordners überschreibt dann `events_sync.json` ohne diesen Ordner, und es folgt
+      ein voller Neu-Drain mit GetItem für jedes Element. Auf jedem Fehlerpfad den
+      vorigen Zustand wieder einsetzen (vor dem Drain klonen, weil `prior` in
+      `seed` verschoben wird) und die Erholung bei ungültigem Cookie behalten. Dazu
+      mockito-Tests: Ein Serverfehler lässt den Zustand stehen, und der folgende
+      Delta ist inkrementell.
+- [ ] 🚩 **„Monatlich am 31.“ trifft auch die kurzen Monate.** Exchange nimmt dort
+  den letzten Tag, eine RRULE lässt den Monat aus. Aperio schreibt das Muster
+  trotzdem und zeigt danach andere Tage als Outlook; mit einer Anzahl endet die
+  Serie auch früher. Zu entscheiden: solche Serien aus Exchange als „am letzten
+  Tag“ lesen, beim Speichern fragen, oder so lassen.
+
+#### Google
+
+- [~] **Google: was ein nicht gewährter Scope trägt, zeigen oder verbergen.**
+      Seit Entscheidung 281 fragt eine Anmeldung mit Aperios eigener
+      Registrierung nicht nach `directory.readonly`. Die Liste
+      „Google-Verzeichnis“ steht trotzdem in der Seitenleiste und bleibt leer.
+      Auch kann der Nutzer auf Googles Zustimmungsseite einzelne Scopes
+      abwählen; dann scheitern etwa Umbenennen oder Zusagen als Anmeldefehler
+      (von anderen 403 getrennt: `api::lacks_scope`), ohne dass ein Satz sagt,
+      welches Häkchen fehlt. Die Token-Antwort nennt die gewährten Scopes
+      (`TokenSet.scope`); gelesen werden sie nur, um ein Konto zu erkennen, das
+      allein Drive darf. Zu entscheiden: Listen und Aktionen nach dem gewährten
+      Scope zeigen, und den fehlenden im Satz nennen (2026-11-16).
+- [ ] **Google: Innerhalb eines Kontos mit `events.move` verschieben.** Heute legt
+  Aperio am Ziel an und löscht am Ursprung. Der Anbieter nähme Löschungen und UID
+  ohne Schritte mit. Was er mit einer per Datei verschickten Einladung macht, steht
+  unter E.
+- [ ] **Google Tasks: falsche Reihenfolge beim Einhängen.** Das `/move` schickt kein
+  `previous`; laut Google steht die Unteraufgabe dann an erster Stelle, der
+  Kommentar in `update_task` sagt „ans Ende“. Ein Lösen (leere `parent_id`) ginge
+  gar nicht hinaus; keine Oberfläche bietet es an.
+- [ ] **Google: eine ganze Serie ziehen** versetzt nur ihre Ausnahmen. Die
+  abgesagten Zeilen liest das Ziehen nicht; gelöschte Termine könnten wiederkommen
+  (gelesen 2027-01-01, nicht gemessen).
+
+#### Microsoft 365
+
+- [ ] **Microsoft Graph: Eine große Verteilerliste lässt die Prüfung der
+      Verfügbarkeit scheitern.** Der Adapter fragt nach je 20 Adressen, mehr
+      nimmt `getSchedule` nicht; die Mitglieder einer Liste zählen aber mit.
+      Zu tun: eine abgelehnte Gruppe in kleineren noch einmal fragen, bis nur
+      die Liste selbst „Unbekannt“ bleibt.
+- [ ] **Verfügbarkeit über mehr als 62 Tage:** Aperio fragt in einer Anfrage, die
+  der Dienst ablehnt (gelesen 2027-01-01).
+
+#### Kalender des Handys
+
 - [ ] **Gerätekalender: Gäste nennen.** Die Brücken sagen nicht, dass ein Termin
       Gäste hat und wer ihn organisiert. Darum sagt die Frage vor dem Löschen
       nicht, dass die Plattform eine Absage verschickt, und eine fremde
       Besprechung ist nicht gesperrt (Entscheidung 77a).
-- [ ] **CalDAV-Ausnahmen beim Verschieben einer Serie mitziehen.** Verschiebt
-      Aperio den Beginn, das Ende oder den Ganztags-Status eines
-      CalDAV-Serienmasters, werden alle RECURRENCE-ID-Overrides mit ihrer
-      alten RECURRENCE-ID zurückgeschrieben. Das geschieht in update_master
-      und merge_with_overrides in adapters/caldav/adapter-caldav/src/events.rs
-      (~323-404, ~944-967). Geänderte Vorkommen erscheinen dann doppelt,
-      abgesagte verbergen ihren Platz nicht mehr. Die RECURRENCE-ID jedes
-      Overrides um dieselbe Verschiebung neu setzen, die der Host auf EXDATEs
-      anwendet (cal_core::series_times / cal_core::tail_exceptions). Fremde
-      iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
-      klären.
-- [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
-      ändern eine nie gesetzte Aufgabenpriorität.
-      adapters/caldav/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
-      „undefiniert“) als Hoch und schreibt immer eine PRIORITY.
-      crates/adapter-device-calendar/src/lib.rs liest in map_priority (~487)
-      EventKit 0 als Mittel und schreibt sie in priority_to_ek (~627) als 5
-      zurück. Mit Toni klären, wie „keine Priorität“ dargestellt wird (z. B.
-      Mittel anzeigen, aber nichts zurückschreiben, solange der Nutzer sie
-      nicht ändert). Dann beide Adapter mit Lese- und Round-trip-Tests
-      anpassen.
-- [ ] **Was die Anleitung für iCloud-Aufgaben verspricht.** Das Tutorial
-      verspricht für iCloud über CalDAV auch Aufgaben. Gemeint sind
-      web/src/content/docs/de/guides/tutorial/02-connecting-accounts.md:19 und
-      der englische Zwilling. Apple-Erinnerungen laufen seit iOS 13 aber über
-      CloudKit und sind per CalDAV nicht erreichbar; auf dem iPhone kommen sie
-      über das Gerätekonto. Den Text in beiden Sprachen korrigieren und auch
-      Troubleshooting/FAQ sowie den Kontoformular-Text (plugin.json von
-      adapter-caldav-plugin, Locales) prüfen. Danach Docs-Build und
-      check:links.
-- [ ] **Microsoft To Do gestrichen: Nacharbeiten außerhalb des Repos**
-      (Toni, 2026-11-21; Microsoft stellt To Do ein, Apps enden am
-      2027-06-30). Sobald ein Build ohne To Do ausgeliefert ist: in der
-      Entra-App-Registrierung des eingebauten Microsoft-Clients unter „API
-      permissions“ `Tasks.ReadWrite` entfernen (bestehende Konten melden
-      sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
-      und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
-      die GitHub-Beschreibung auf „To Do“ prüfen.
-- [ ] **CalDAV: einem Vorkommen ohne eigenen Block antworten.** Seit
-      2026-11-30 antwortet Aperio einem einzelnen Termin einer Serie nur noch
-      diesem. CalDAV kann das nur, wenn der Server für das Vorkommen schon
-      einen eigenen VEVENT-Block (RECURRENCE-ID) hält; sonst lehnt Aperio ab
-      und sagt es. Für die anderen einen Block anlegen (Kopie des
-      Serienkopfs an diesem Termin mit eigener PARTSTAT, wie `mint_override`
-      bei einer Änderung) und bei iCloud messen, ob der REPLY nur für dieses
-      Vorkommen ankommt.
+- [~] **Ein Vorkommen löschen, das schon gelöscht ist** (2027-01-01): Aperio sagt
+      dann, der Termin sei woanders geändert worden, und zeigt ihn danach nicht
+      mehr. Richtiger wäre, das Löschen gelten zu lassen. Auf Android ist das
+      gebaut, wo die Serie eine abgesagte Ausnahme hat oder noch nie abgeglichen
+      wurde; offen ist dort eine Löschung, die als `EXDATE` in einer abgeglichenen
+      Serie steht. Auf dem iPhone ist ein gelöschtes Vorkommen von einem
+      verschobenen nicht zu unterscheiden.
+- [ ] **Gerätekalender, Serien: sechs kleine Reste** (Prüfrunde 1 von „Serien im
+      Gerätekalender“, 2027-01-01):
+  - In einem Kalender nur zum Lesen öffnet jeder Termin als einzeln
+    geänderter; die Wiederholung steht nicht dabei (`RowToOpen::is_changed`).
+  - Nimmst du einem einzelnen Termin die Farbe, geschieht nichts: Sie gehört
+    der Serie.
+  - Ein Termin, der aus dem gelesenen Zeitraum hinaus verschoben wurde, lässt
+    jede Aktualisierung seines Monats eine Änderung melden.
+  - Geht eine Änderung an eine gruppierte Kopie im Gerätekalender, deren Termin
+    gelöscht ist, liest sich das als Fehler (`event_carry.rs`).
+  - Android, in einem Kalender ohne Konto: Endet eine Serie vor ihrem ersten
+    unveränderten Termin, bleibt sie als Serie ohne Termine zurück, die keine
+    Ansicht zeigt (gefunden mit dem Nachbau der Selbstprobe).
+  - iPhone: Ist der erste Termin einer Serie einzeln geändert und die ganze
+    Serie wird gespeichert, trennt das iPhone ihn als eigenen Termin ab. Was nur
+    Aperio zur Serie weiß (Farbe, Gruppe, eigene Erinnerungen), gilt für ihn
+    dann nicht mehr (gemessen mit der Selbstprobe).
+
+#### Handy
+
+- [ ] **Jahresansicht:** „Neue Aufgabe“ plant sie für den 1. Januar
+  (`YearScreen.tsx`).
+- [ ] **Die Farbe des Check-ins** lässt sich nur am Desktop einstellen.
+- [ ] **Magic Tap und waagerechtes Drei-Finger-Wischen nur, wo ein Bildschirm
+      sie nutzt** (Recherche 2026-11-21, bestätigt): `A11yGesturesModule.swift`
+      meldet beide am Fenster immer als erledigt, auch wo kein Bildschirm eine
+      Aktion angemeldet hat. Das schluckt außerhalb des Kalenders das
+      System-Magic-Tap (Musik Play/Pause) und die Rückmeldung am Rand. Braucht
+      eine native Markierung „aktive Route hat eine Aktion, Sperre aus“, neu
+      gesetzt bei Navigation, Sperre und An-/Abmelden.
+- [ ] **Kopierknopf im Konflikt-Bildschirm des Handys.** Der
+      Konflikt-Bildschirm auf dem Handy
+      (src/screens/ConflictsScreen.tsx) hat keinen Knopf 'Konflikte in
+      die Zwischenablage kopieren'. Der Desktop hat ihn
+      (src/components/SyncConflictsDialog.tsx, conflictsToText über die Karten
+      des Hosts). Zu tun: expo-clipboard aufnehmen (braucht einen neuen
+      EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button einbauen,
+      conflictsToText nach shared/ holen und Erfolg oder Fehler mit
+      dialogs.syncConflicts.copied/copyFailed ansagen. Vorschlag vom
+      2026-06-30, aus der Vorschlagsliste gefallen.
+- [ ] **Widget-Abhaken:** der Intent-Titel („Check off task“) ist unübersetzt, er
+  taucht nur in der Kurzbefehle-App auf.
+- [ ] **iOS mit der Tastatur bedient** (Full Keyboard Access): Sie erreicht die
+  schreibgeschützten Zeilen nicht; VoiceOver und TalkBack erreichen sie.
+- [ ] **iPad: leerer Streifen unten** (B10, 159). Ab iPadOS 18 sitzt die Tab-Leiste
+  in normaler Breite oben; das untere Polster kostet dort auf jeder Tab-Seite 56
+  bis 76 pt. Braucht die Lage der Leiste, die die Bibliothek nicht meldet.
+- [ ] **Barrierefreiheit nach SDK 58, je einzeln mit Gerätetest** (Recherche
+      2026-11-20): (1) `aria-hidden` statt des Paars
+      `accessibilityElementsHidden` + `importantForAccessibility` auf View,
+      Text, Pressable, Image und TextInput (setzt beide schon seit 0.85; nicht
+      auf Switch und ActivityIndicator); (2) auf iOS echte
+      Kopfzeilen-Knöpfe (`unstable_headerLeftItems`/`RightItems`) für
+      Abbrechen und Sync statt Pressables, die VoiceOver per Mittelpunkt-Tipp
+      auslöst; (3) `onAccessibilityTap` an Stellen, wo dieser Tipp danebengeht;
+      (4) ein Versuch mit dem nativen Picker und Switch von @expo/ui (beide
+      jetzt mit Namen), nur übernehmen, wenn VoiceOver sie per Wischen
+      erreicht.
+      ↳ Teil gebaut (Toni, 2026-11-21, nach Build 74): doppelte Stopps weg
+      (sichtbare Beschriftung `aria-hidden`, wo das Feld denselben Namen
+      trägt; fünf Stellen waren nur für Android versteckt), Segment-Umschalter
+      auf iOS als benannter Container (`NamedSegmentedControl`), Blocktitel
+      „Geplant für“/„Fällig“/„Teilnehmer“ als Überschriften, Speichern/Senden
+      als Kopfzeilen-Knopf (noch Pressable, siehe (2)).
+
+#### Tablet
+
+- [ ] Es gibt dort keine Liste der ausstehenden Änderungen und keinen Tagesstart
+  mit Übernehmen, und die Startseite sagt nicht, wenn der letzte Abgleich
+  scheiterte.
+
+#### Desktop
+
+- [ ] **NVDA hängt nach einem Import zwischen Fokus- und Lesemodus** (Toni,
+  2026-10-26, Strg+O aus der Kalenderansicht). Im Code keine Ursache gefunden. Eine
+  Fokus-Spur (`src/a11y/focusTrace.ts`, drei Minuten ab dem Import,
+  `[focus import …]` im Protokoll) misst den nächsten Durchlauf. Danach beheben und
+  die Spur wieder entfernen.
 - [ ] **Windows-Anmeldeinformationsspeicher verliert gleichzeitige
       Schreibvorgänge.** Beim Reparieren der Schlüsselbund-Tests gemessen
       (2026-11-30): Schreiben mehrere Prozesse zugleich, liest ein Prozess
@@ -1565,6 +777,32 @@ Vorschläge sind nicht aufgenommen.
       oder ein gelöschtes Konto lässt Geheimnisse zurück. Prüfen, ob `store`
       zurücklesen und einmal wiederholen soll; vorher klären, ob der Effekt
       auch ohne künstliche Last auftritt.
+
+#### Meldungen
+
+- [ ] **Ein Lesen sagt seinen Grund nur mit den Worten des Anbieters.**
+      `read_failed` und `read_failed_in` (`cal_core::failure_words`) füllen
+      den Rahmen eines Lesens mit dem Text, wie er kam („Die Verfügbarkeit
+      ließ sich nicht prüfen: connection reset.“). Für das Schreiben gilt seit
+      2-3c Tonis Regel (eine Art in Worten, der Text dahinter in Klammern);
+      ein Lesen braucht dieselbe, mit Worten, die zu einem Lesen passen (der
+      Anbieter erlaubt es nicht, die Verbindung ist gescheitert). Betroffen:
+      Verfügbarkeit (EventDialog), Kontakte abgleichen (useContactSync),
+      Ziele beim Verschieben (MoveCopyDialog),
+      Personen einer Liste (assigneePool). Aus Prüfrunde 1 von 2-3c
+      (2026-12-20).
+- [~] **Ablehnungen, die noch im Englisch des Anbieters kommen.** Aufgaben
+      speichern, anlegen und löschen, Listen, Abschnitte und das
+      Schnell-Hinzufügen sagen `unsupported` und `forbidden` seit 2026-12-29 in
+      Worten. Offen sind Abhaken, Tagesstart, eine angehaltene Kopie, Mitglieder,
+      Termingruppen, Farben, Ausstehende Änderungen und Konflikte
+      (`write_failed` und `writeErrorMessage`).
+
+#### Innenleben und Tests
+
+- [ ] **Webex: zwei Einstellungen ohne Nutzer.** Der Adapter liest je Konto
+  `use_personal_room` und `send_webex_emails`, die sein Formular nie abfragt.
+  Beides entscheidet sich heute je Termin: entfernen.
 - [ ] **Handy-Brücke wartet in Tests geschätzt auf die Logdatei.**
       `wait_for_pending` in crates/aperio-host/src/tests/mod.rs wartet,
       bis die Größe des Pending-Ordners einige Proben lang gleich bleibt; auf
@@ -1573,75 +811,23 @@ Vorschläge sind nicht aufgenommen.
       sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
       Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
       (2026-11-30).
-- [ ] **Wiederholung bei „Ganztägig“ geändert, dann ausgeschaltet: rückt
-      einen Tag** (älter als 2g-2d, Prüfrunde 8 von PR #271, 2026-12-12).
-      Eine Serie auf einer Zone westlich des Geräts (Gerät Berlin, Serie
-      New York, monatlich am 2.): „Ganztägig“ an, Intervall 2, „Ganztägig“
-      aus. Der gemerkte Beginn (`RuleSetAt.at`) ist die Mitternacht des
-      Geräts, die `movedTailRule` auf der Uhr der Serie als Vortag liest;
-      das Feld und das Speichern schieben die Regel auf den 3., obwohl das
-      Datum blieb. Die Art merkt `RuleSetAt` seit 2g-3d (`allDay`): Die
-      Umrechnung in einen anderen Rahmen und das Umschreiben ab dem ersten
-      Vorkommen nehmen den gemerkten Beginn in ihr (`event_edit`). Gelesen
-      wird er danach aber in der Art des Formulars jetzt, im selben Rahmen
-      wie in einem anderen: „Diesen und alle folgenden“ mit „Ganztägig“ an,
-      Regel setzen, „Ganztägig“ aus, auf „Alle Termine“ wechseln (Serie Los
-      Angeles montags 09:00, Gerät Berlin): aus MO,TH wird TU,FR
-      (Prüfrunde 3 von #275, ebenso älter). Weg für einen ganztägig
-      gemerkten Beginn gegen ein Formular mit Uhrzeit: in `ruleFramesOf`
-      (`shared/ruleSetAt.ts`) den Tag des Formulars vergleichen, also den
-      Beginn des Rahmens (`written`) um die Tage zurückschieben, um die sich
-      das Datum seither bewegt hat (`SeriesClock::moved` in
-      `cal_core::series_times`); `cal_core::event_edit`
-      liest diesen Beginn dann in der Art des Formulars, nicht in der
-      gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen mit
-      Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als
-      Mitternacht des Geräts zu nehmen, ist genau der Fehler, den 2g-3d
-      behob (Prüfrunde 4 von #275; der Test in Honolulu fängt ihn). Dort
-      liest `movedTailRule` den gemerkten Beginn auf den Tagen des Geräts;
-      östlich der Serie kann das der Folgetag sein (Gerät Auckland, Serie
-      New York 09:00); der Weg dafür ist offen. Das Handy hat den Fehler
-      auch, ebenso älter; seit 2g-3d liest es dasselbe Modul, ein Weg behebt
-      ihn dort mit.
-      Eine zweite Form (Prüfrunde 9: unter „Nur diesen Termin“ mit
-      „Ganztägig“ an las das Feld Wiederholung den gemerkten Beginn auf den
-      Tagen des Geräts) gibt es seit H14 (2g-3e-2) nicht mehr: Dort steht
-      kein Feld Wiederholung mehr.
-- [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
-      Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
-      PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie
-      auf einen anderen Tag gelegt (MO_TH: Montag 2. November auf Dienstag
-      den 3.). Wer ihn öffnet, „Diesen und alle folgenden“ wählt und
-      „Monatlich“ einstellt, sieht „am 3.“ (`ruleStartDay` = Datum des
-      Formulars). Das Speichern hat nichts davor (`wholeFromCut`) und
-      schreibt die ganze Serie ab ihrem Beginn am 2. neu, mit
-      `FREQ=MONTHLY` ohne Tag: Sie läuft am 2. Ob es so kommt, entscheidet
-      erst das Speichern (`planSeriesSplit` mit den Zeilen des Anbieters).
-      Weg: denselben Plan schon beim Laden der Serie machen und dann wie
-      bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
-      schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
-      Regel schreiben. Am Handy ebenso prüfen.
-- [ ] **Antwortdatei: zwei Lücken im Fehlersatz** (Prüfrunde 1 von 2-3e,
-      2026-12-20): Scheitert das Eintragen einer Antwort in Aperio selbst
-      (`ReplyResult::Failed`, etwa „sqlite error: database is locked“ beim
-      Schreiben der Einstellungen), liest der Satz den englischen Text des
-      Speichers roh vor. Weg: ihn wie jeden Fehler in Aperio sagen („in
-      Aperio ist ein Fehler aufgetreten (…)“), etwa als Fehler des Kerns der
-      Art `internal`. Und der Fehlersatz nennt das Vorkommen nicht, wie es
-      „eingetragen“ und „ältere Antwort“ tun (`{{when}}`): scheitern die
-      Antwort einer Person für die ganze Serie und ihre für ein Vorkommen
-      beide, klingen die zwei Sätze gleich. Beides selten, beide Geräte
-      gleich.
-- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` nicht in Worten.**
-      Die Termin-Fehlersätze (`event_write_failed`) sagen beide Arten in
-      Worten, mit der Erklärung des Anbieters. Die allgemeinen
-      (`write_failed`, beide in `cal_core::failure_words`) sagen nur das
-      Englisch des Adapters: Aufgaben speichern, löschen und abhaken
-      (TaskDialog, TaskView, am Handy TaskEditorModal und taskToggle), eine
-      Aufgabenliste anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy
-      auch Schnell-Hinzufügen. Beide Arten dort genauso übersetzen, ohne
-      „Kalender“ zu nennen. Aus Prüfrunde 2 der schreibgeschützten Kalender
-      (2026-11-30).
+
+#### Anleitung und Einträge bei Anbietern
+
+- [ ] **Was die Anleitung für iCloud-Aufgaben verspricht.** Das Tutorial
+      (02-connecting-accounts.mdx, Zeile 49, englisch 47) und die Fehlerhilfe
+      nennen für iCloud über CalDAV auch Aufgaben. Apples Erinnerungen laufen seit
+      iOS 13 aber über CloudKit und sind per CalDAV nicht erreichbar; auf dem
+      iPhone kommen sie über das Konto des Geräts. In beiden Sprachen richtigstellen
+      und den Text im Kontoformular mit prüfen.
+- [ ] **Entwickler-Seite zu CalDAV richtigstellen** (`developers/adapters/caldav.md`,
+      um Zeile 226): Sie sagt, der Kopf einer Serie werde beim Überspringen eines
+      Termins aus den Feldern des Kerns neu gebaut. Der Code fügt eine rohe
+      EXDATE-Zeile ein (`add_event_exdate`); weiter unten steht es schon richtig.
+- [~] **Microsoft To Do ist gestrichen** (Toni, 2026-11-21): In der
+      Entra-App-Registrierung kann `Tasks.ReadWrite` weg, und die Einträge in den
+      Stores sind auf „To Do“ zu prüfen. Beides macht Toni; die Beschreibungen auf
+      GitHub sind schon sauber.
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -1682,59 +868,28 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
     das Zusammenführen nimmt die neuere ohne gemeinsamen Stand. Prüfen,
     dass eine ältere Zeile eines anderen Geräts es nicht still zurücknimmt.
   - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
-    Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
-    Zeile 313).
-- [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
-      `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
-      sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus
-      den Feldern des Kerns neu gebaut. Der Code fügt eine rohe EXDATE-Zeile
-      ein (`adapters/caldav/adapter-caldav/src/events.rs`, `add_event_exdate`).
-      Nebenfund der Recherche.
-- [ ] **iCloud: noch einmal speichern nach einer gescheiterten Umstellung.**
-      Stellt eine Besprechung von der Datei-Einladung auf Einladungen des
-      Servers um und scheitert der zweite Schritt, schreibt der Adapter die
-      Gäste zurück (`write_in_two_steps`). Der Termin hat danach einen neuen
-      ETag, der offene Editor den alten: Erneut speichern endet als „wurde
-      anderswo geändert“. Nebenfund der Prüfrunde zu Stufe 4-1.
+    Anbieters (`de/guides/tutorial/03-events.mdx` um Zeile 585).
 
-### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
+### B16 · Aufräumen `[~]`
 
-Toni, 2026-12-17: Nach vielen Umbauten soll weg, was niemand mehr braucht,
-ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
-(sieben Kartierer, drei Prüfer, nur lesend): 80 Funde, keiner widerlegt, 13
-von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
-etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
-Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
-(siehe Erledigt).
-
-Zweite Runde nach dem Bogen „Ausstehende Änderungen“ (Toni, 2026-12-28):
-Kartierung wf_82d485c7-892, 80 Funde, 77 bestätigt, zwölf davon echte Fehler.
-Neun Pakete, je ein PR (siehe Erledigt).
-
-- [ ] **Paket 9: Google und Microsoft am Desktop über denselben Weg wie jedes
-      andere Konto.** Der PR wartet, bis Toni sich am Desktop je einmal bei
-      Google und bei Microsoft angemeldet hat.
-
-- [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
-      Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
-      scripts/scout-unused.keep.json --desktop <Ordner der Desktop-App>
-      --mobile <Ordner der Handy-App> --adapters <Ordner mit allen
-      Adaptern>`, die neuen Kandidaten mit einem kleinen
-      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen und, was
-      bewusst bleibt, als Schlüssel in die Keep-Datei eintragen; Schlüssel,
-      die nichts mehr treffen, dabei streichen. Dazu gilt
-      ab jetzt: Wer einen Weg ersetzt, löscht den alten im selben PR oder
-      trägt ihn mit Datum hier ein.
-- [ ] **Kontaktfelder im alten Textformat** (niedrig). `ContactValue` liest
-      noch blanke Texte von vor Migration 0040. Weg erst mit einer neuen
-      Migration, die die Spalten umschreibt; sonst gingen E-Mail-Adressen und
-      Nummern verloren.
-
-Ohne Rückfrage festgelegt: Die ungenutzten Getter und Builder-Setter des
-rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
-`@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
-zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
+- [ ] **Google und Microsoft am Desktop über denselben Weg wie jedes andere Konto**
+      (Paket 9). Gebaut war es vor dem Umzug des Desktops
+      (aperio-cal/aperio#438, nicht gemergt); es muss in `aperio-cal/desktop` noch
+      einmal gebaut werden. Gemergt wird es, wenn Toni sich dort je einmal bei
+      Google und bei Microsoft angemeldet hat. Heute verlangt Google am Desktop
+      eine eigene Client-Id, und deren Secret steht in der Zeile des Kontos, geht
+      also lesbar in den Abgleich.
+- [ ] **Aufräumen als Routine** (Toni: Skript und Termin; zuletzt 2026-12-28, das
+      nächste Mal spätestens Ende Februar 2027). Nach jedem großen Bogen,
+      spätestens alle zwei Monate: `npm run scout:unused -- --keep
+      scripts/scout-unused.keep.json --desktop <Ordner der Desktop-App> --mobile
+      <Ordner der Handy-App> --adapters <Ordner mit allen Adaptern>`, die neuen
+      Kandidaten mit einem kleinen Prüf-Workflow widerlegen lassen, Bestätigtes als
+      Paket bauen und, was bewusst bleibt, als Schlüssel in die Keep-Datei
+      eintragen; Schlüssel, die nichts mehr treffen, dabei streichen. Vorher braucht
+      das Skript einen Schalter für das Tablet: Was nur `aperio-cal/remarkable`
+      vom Kern nutzt, sieht dort ungenutzt aus. Und: Wer einen Weg ersetzt, löscht
+      den alten im selben PR oder trägt ihn mit Datum hier ein.
 
 ### B18 · Ein Kalender, den zwei Konten führen `[ ]`
 
@@ -1762,17 +917,191 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       umstellen, die sich beide auf ihn beziehen. Gefunden in der Prüfrunde
       von 4-2.
 
-## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
+## 🟡 C. Bewusst zurückgestellt
 
-### C1 · Task-Recurrence in EWS & Todoist (§9.1)
+Selten, ohne spürbare Folge, oder so entschieden. Erst anfassen, wenn jemand
+darüber stolpert.
+
+### C1 · Wiederholung von Todoist-Aufgaben (§9.1)
+
 - [~] Todoist: `due_string` ↔ `TaskRecurrence` (aktuell out of scope)  
+  ↳ Siehe auch B14, „Eine Aufgabe, deren Wiederholung Aperio nicht lesen kann“.
   ↳ Backlog-/On-Demand-Regeln round-trippen inzwischen verlustfrei über den §9.12-Extras-Block; es fehlt die einfache terminierte Regel — und ihr Fehlen ist als Capability deklariert, statt still zu scheitern.
 
-### C2 · Task-Detailpunkte (§9 — geringere Konfidenz, in Agent-Notizen erwähnt)
+### C2 · Filter in der Aufgabenansicht (§9)
+
 - [~] TaskView-Filter-UI  
   ↳ Gruppierung (Status | Liste) steht auf beiden Oberflächen, Listen-Filter über Seitenleiste + Backlog-Dialog. Es fehlt der Filter nach Status / Priorität / Zeitraum.
-- [~] Move/Copy-Prompts (Subtasks mitnehmen / Recurrence-Instanz vs. Regel / Reminder-Kompatibilität)  
-  ↳ Geteiltes Urteil: Subtasks per ENTSCHEIDUNG gelöst (Kinder reisen immer, der Dialog sagt es) — der Prompt ist hinfällig. Recurrence-Scope für Termine gebaut. Offen bleibt die Reminder-Kompatibilität.
+
+### C4 · Seltene Fälle und Grenzen
+
+#### Abgleich und Anbieter
+
+- [ ] Per-Einstellung-Sync-Umschalter-UI im `SyncPanel` (§19.2.1; Backend hat eine feste `SYNC_WHITELIST`) — **bewusst zurückgestellt** (auf Wunsch).
+- [ ] **Ein beschäftigter Anbieter wird weiter jede Minute gefragt.** Nennt er eine
+  Wartezeit, gilt sie über Durchläufe hinweg, und das Nachladen beim Ansehen
+  pausiert auch ohne. Nur der regelmäßige Durchlauf fragt weiter (bei 1 Minute
+  Intervall jede Minute).
+- [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
+  das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
+  Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
+  `/cancel`, die Kontaktsuche von Google und Graph mit einer
+  antwortenden Quelle, das Kontaktfoto nach dem Anlegen (Google,
+  Graph, Exchange), die Eingeladenen einer Besprechung bei Webex
+  (`invitees_for`), bei Google das Aufräumen geänderter Vorkommen nach
+  dem Ändern einer Serie, ein Teil, den die Kopie beim Verschieben ohne
+  sich anlegt (`LeftOut`), bei
+  CalDAV die Suche in den Adressbüchern, die eigene Adresse (auch bei
+  Google und Graph), die Probe auf Einladungen
+  (`Discovery::apply_scheduling`) und beim Umstellen eines per Datei
+  eingeladenen Termins ETag und Gäste, bei Exchange die Kontaktsuche
+  (Ordner und globale Adressliste), die Zonen des Servers, das Lesen vor
+  dem Ändern eines einzelnen Termins, das Wegräumen der Anfrage beim
+  Übernehmen einer Einladung und nach dem Wiederherstellen von
+  Löschungen beim Ändern das Nachlesen der Serie,
+  die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
+  Namen der Zugewiesenen. Dafür fehlt ein Weg, auf dem ein Plugin eine
+  Wartezeit neben einer gelungenen Antwort meldet
+  (DESIGN-write-operations.md §9.4.5a, 1b-1b).
+- [ ] **Abbruch einer Verbindung im Vordergrund?** Am 2026-10-06 stand ein Durchlauf
+  17 s still („error decoding response body“); vermutlich war die App im
+  Hintergrund, und iOS hatte die Verbindungen geschlossen. Offen ist nur, ob so ein
+  Abbruch auch im Vordergrund vorkommt.
+- [ ] 🚩 **Exchange-Ids ohne Änderungsmarke?** (119) Die Id eines Exchange-Termins
+  enthält den ChangeKey (`encode_event_id`, `S:{id}|{ck}`), wechselt also mit jeder
+  Änderung. Die Folgen sind behoben: Aperio sucht zuerst nach dem Element selbst.
+  Nur per ItemId zu schlüsseln wäre eine Vereinfachung im Inneren, mit Migration der
+  gespeicherten Schlüssel.
+- [ ] **Liegengebliebene leere Zeilen:** Jedes Exchange-Speichern eines Termins mit
+  privaten Erinnerungen hinterlässt eine leere Zeile ohne Kennung. Wirkungslos, aber
+  sie wächst. Kandidat: Der Compactor entfernt sie jenseits von `gc_horizon`, wenn
+  jedes Gerät sie gesehen hat.
+- [~] **Reparatur bei Zwillingen** (`cal_core::plan_repairs`): Benennt ein anderes
+  Gerät einen Termin um und die Id wechselt, bevor dieses Gerät den Sync gelesen
+  hat, passt die alte Kennung nur noch auf den Zwilling, und die Erinnerungen wandern
+  dorthin. Bei Exchange gelöst, solange das Element unter den gelesenen Terminen ist.
+  Vorschlag: solange zwei Termine dieselbe Kennung tragen, keine speichern.
+- [ ] 🚩 **Exchange: Paris statt Berlin** heißt dort „Romance Standard Time“ statt
+  „W. Europe Standard Time“ und zählt deshalb als andere Uhr: Aperio schreibt Beginn
+  und Ende neu und fragt an einer Serie mit einzeln geänderten Vorkommen vorher
+  (247). Messen, ob eine andere Windows-Zone allein die Ausnahmen behält; dann Uhren
+  nach ihrem Versatz vergleichen.
+- [ ] 🚩 **Exchange: behaltene Einladung aus einer Datei** (2g-2a): Der Kern prüft ihre
+  Zone gegen die, die der Kalender nennt. Exchange legt sie aber als iCalendar mit
+  eigener `VTIMEZONE` an (`kept_invitation::create`) und könnte jede behalten.
+- [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
+      liegenden Zonen.** `plan_update_in`
+      (aperio-cal/ews, mapping.rs) schreibt Beginn und Ende eines
+      ganztägigen Termins als Mitternacht ihres Tages, jeden Rand in der
+      Zone, in der Exchange ihn speichert (`all_day_boundary`, 47a, 233).
+      Speichert Exchange den Beginn westlich und das Ende weit östlich (etwa
+      UTC-12 und UTC+14, ein ganztägig gemachter Flug), liegt die
+      Mitternacht des Endes vor der des Beginns, und Exchange lehnt das
+      Speichern ab (`ErrorItemSavePropertyError`, F7, L-h); Aperio meldet
+      es seit F7 als Ablehnung. Selten: Aperio schreibt einem ganztägigen
+      Termin keine Zone (46a), und in Tonis Kalender hat kein Termin mit
+      Uhrzeit zwei verschiedene Uhren (F7, V3; die ganztägigen zählte V3
+      nicht). Weg, falls es vorkommt: das Ende eines
+      ganztägigen Termins nie vor die Mitternacht des Beginns legen und
+      vorher an einem solchen Termin messen, welchen Tag Outlook dann zeigt.
+- [ ] **`SCHEDULE-AGENT` an der Zeile eines einzelnen Gastes** liest der
+  CalDAV-Adapter nicht: Dann mailt der Server den anderen Gästen weiterhin, und der
+  Satz gilt für sie. Ungemessen, bisher nie gesehen.
+- [ ] **Kontaktfelder im alten Textformat.** `ContactValue` liest noch blanke Texte
+      von vor Migration 0040. Eine Migration der Spalten reicht nicht: Sie stehen
+      auch in Abgleichdaten, und ein Gerät mit älterem Bau schickt sie weiter. Weg
+      erst, wenn kein Protokoll und kein Schnappschuss sie mehr trägt.
+
+#### Termine und Erinnerungen
+
+- [ ] 🚩 **Wechsel ganztägig/Uhrzeit bei einer Serie, deren Zone einen anderen Tag
+  zeigt als das Gerät** (New York 20 Uhr = Berlin 2 Uhr): Die Regel wird auf der
+  alten Uhr gelesen, der ganztägige Beginn auf den Tagen des Geräts; die neue Serie
+  kann neben ihrer Regel beginnen.
+- [ ] **Serien in Aperios eigenen Kalendern** lösen einen einzeln geänderten Termin
+  heraus (91): Der lokale Speicher hat keine Ausnahme-Zeile. Ebenso bleiben ein
+  Herauslösen: der Kalenderwechsel eines einzelnen Vorkommens, und die Mitnahme in
+  eine Gruppe (`group_carry`).
+- [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
+      Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
+      „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender
+      (oder eine andere Gerätezone, während der Editor offen ist) gibt eine
+      andere, und „Ja“ behält die Zeitpunkte auf der alten (`keep_rule_zone`,
+      `KeepMode::Instants`). Liegt der Beginn auf den zwei Uhren an
+      verschiedenen Tagen (etwa 00:00 in Berlin = 23:00 UTC am Vortag),
+      steht er neben seiner Regel: Das Neuschreiben ab dem Beginn zählt die
+      Tage beim Wechsel der Art auf den Tagen des Geräts und rückt die Regel
+      nicht. Gesehen in der Prüfrunde von 2f-3 (Fund C2, dessen Test darum
+      09:00 tippt); sehr schmal, weil das Gerät seine Zone in einem Kalender
+      nicht speichern können muss. Zu klären: die Wochentag-Frage auch hier,
+      oder die Tage auf der Uhr der Regel zählen.
+- [ ] **Aus Dateien eingelesene iPhone-Termine tragen eine Erinnerung von
+  1976.** Aus dem Code gelesen (2026-11-08), nicht ausprobiert. Bis zum Fix
+  für Apples stummen Hinweis las der Datei-Import (I4)
+  Apples `ACTION:NONE`-Hinweis als feste Erinnerung am 1. April 1976 und
+  legte sie im Zielkalender an: in einem lokalen Kalender als Erinnerung
+  der Zeile (kein Zwischenspeicher, Migration 0050 erreicht sie nicht), bei
+  iCloud als echten Hinweis, den das iPhone „Zum Ereigniszeitpunkt“ zeigt
+  (Letzteres heilt beim nächsten Speichern). Klingeln kann die Erinnerung in
+  Aperio nicht, der Editor zeigt sie aber. Zu tun, falls es solche Termine
+  gibt: lokale Erinnerungen genau zu diesem Zeitpunkt einmal entfernen.
+- [ ] **Apples stummer Hinweis: was offen blieb** (Live-Test 2026-11-08,
+  Entscheidungen Toni). Aperio schreibt ihn nur bei iCloud; ein iPhone an
+  einem anderen CalDAV-Server legt seinen Standard weiter dazu. Ein
+  gelöschter Einzeltermin und die Antwort auf eine Einladung schreiben ihn
+  nicht dazu (sie ändern weder Hinweise noch Inhalt). Bestehende Termine
+  heilen erst beim nächsten Speichern, eine einmalige Reparatur im
+  Hintergrund gibt es nicht.
+- [ ] Antwortdatei ohne `DTSTART` gilt als unlesbar (der gemeinsame Leser
+  verlangt ihn); RFC 5546 erlaubt ihn in einem `REPLY` wegzulassen. Outlook,
+  Google und Apple schreiben ihn mit; erst bauen, wenn eine solche Datei
+  auftaucht.
+
+#### Handy
+
+- [ ] **Widget-Galerie-Namen** („Als Nächstes“ / „Up Next“) können nicht aus dem
+  Snapshot kommen — sie werden gelesen, bevor Daten existieren — und hängen
+  deshalb an `Locale.preferredLanguages` statt an der App-Sprache.
+- [ ] 🚩 **Mitlaufende Zeiten in der Sprache des Geräts.** Seit #154 sprechen
+  sie die Sprache des iPhones; läuft Aperio in einer anderen, stehen
+  deutsche Wörter neben englischen Zeiten oder umgekehrt.
+  `SystemFormatStyle.DateReference` nimmt keine Sprache, und die Sprache der
+  Ansicht erreicht sie nicht. Ein Ausweg bräuchte eigene Zeittexte, die iOS
+  ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
+- [ ] **Nach SDK 58 aufräumen, sobald es geht:** den React-Native-Patch und
+      `buildReactNativeFromSource` mit SDK 59 (React Native 0.89) streichen;
+      `modules/background-launch` streichen, sobald expo/expo#52878 behoben
+      ist; @bacons/apple-targets heben, sobald es eine Fassung für SDK 58
+      gibt.
+- [ ] **SDK-58-Risiken beobachten:** die Farbe der Statusleiste bei fest
+      hellem oder dunklem Design (react-native-screens #5137, offen); die
+      Polsterung der Tab-Wurzeln auf größenveränderbaren iPhones (iPhone Duo,
+      Leiste als Seitenschiene); Pressables in der Kopfzeile unter
+      react-native-screens 4.30. (`BGTaskScheduler.submit` meldet Xcode 27.1
+      nicht als veraltet: Build 73, 2026-11-20.)
+
+### C5 · Grenzen des Abgleichs
+
+Aus den Prüfrunden von #130 (DESIGN-sync-snapshot-coverage.md). Zu tun ist hier
+nichts; die Liste sagt, was bekannt ist.
+
+- Grenzen: Eine Löschung, deren Datei schon aufgeräumt ist, lässt sich nicht nachholen. Eine Zeile ohne bekannte Zeit (Uhr erst ab diesem Update, kein `updated_at`) nimmt eine nie angewendete ältere Änderung noch an — auch aus einer Datei, die ein 0.1.0-Build nach dem Aufräumen erneut hochgeladen hat (Prüfrunde 4: die Regel „älter als `gc_horizon` gilt als gehalten“ verwarf gewöhnliche Änderungen und entfiel).
+- Mehr als 256 Dateien im Sync-Ordner: Die ältesten fallen aus den gemerkten Längen und werden jede Runde neu geholt (richtig, aber Bandbreite). Bei Bedarf Längen nach Auflistung statt nach Anzahl kappen.
+- Version 0.2.0, Sync-Format 2: Schon der erste Eintrag eines 0.2.0-Geräts in meta.json sperrt 0.1.0 aus („Update nötig“). Ein ausgesperrter 0.1.0-Build kann aber noch von Hand kompaktieren und löscht dabei nach Namen; dort nicht mehr kompaktieren, alle Geräte aktualisieren.
+- Prüfrunde 5, Grenzen: Fehlt die Datei der letzten Verschiebung einer fehlenden Aufgabe oder eines Termins, entscheidet beim Nachholen der Behälter einer älteren Änderung. Eine Aufgabe, selbst gelöscht, deren Liste danach gelöscht wurde, gilt als mitgenommen; eine nie angewendete Verschiebung legt sie wieder an.
+- 0.1.0-Builds laden nach der Aussperrung über ihren schnellen Push weiter hoch (der prüft dort nichts), bis sie aktualisiert sind.
+- Prüfrunde 6, Grenzen: Ein vergessenes Gerät (aus der Geräteliste entfernt), das zurückkommt, nennt seine ausstehenden Dateien erst wieder, wenn es sich meldet; was ein Compactor dazwischen löschte, lädt es ganz hoch. Ein Gerät, das als erste 0.2.0-Tat neu beitritt, ordnet seine 0.1.0-Reste nicht und lädt sie ganz hoch. 0.1.0 schrieb `sync.lastSuccessfulRound` auch nach einem einzelnen gescheiterten Push: Was dort nie hochging, gilt als oben. Das Umschalten der Verschlüsselung schreibt die Dateien neu, die es zu Beginn auflistete, auch eine, die ein Compactor inzwischen löschte.
+- Prüfrunde 7, Grenzen: Ein 0.1.0-Verdichten, das beim Aussperren schon läuft, kann noch nach Namen löschen, was dieser Build danach ganz hochlädt. Die Reste-Prüfung listet den Sync-Speicher einmal; bei den meisten Speichern holt das jede Datei (die erste Runde nach dem Update dauert darum länger). Ein als veraltet markiertes Gerät pusht weiter wie bisher; nur seine Markierung bleibt, bis die Wiederaufnahme den Schnappschuss geholt hat (es verdichtet aber nicht).
+- Prüfrunde 8, Grenze: Scheitert beim Ordnen eines 0.1.0-Rests das Löschen und auch das Leeren, kann jeder spätere App-Start seinen Rest noch einmal hochladen (dieselben Ereignisse doppelt, harmlos).
+- Prüfrunde 14, Grenzen: Eine Datei, die ein früherer Build beschädigt hochlud (E2E an), liest ein Gerät, das ihre Länge schon kennt, nicht neu: Die ganzen Zeilen sind kürzer als sie. Eine fertige ausstehende Datei ohne eine ganze Zeile bleibt in `pending/`. „Fortfahren“ wartet bis zu zehn Minuten auf eine laufende Runde, sonst meldet es, dass schon synchronisiert wird.
+- Prüfrunde 11, Grenzen: Ist die eingefrorene Grenze der Reste beschädigt, gilt keine Runde von 0.1.0 als bekannt: Seine Reste gehen ganz hoch, auch Zeilen, die ein Aufräumen schon gelöscht hatte. Bei einer lesbaren, aber gekürzten eigenen Fernkopie gilt eine fehlende Zeile aus den letzten zehn Minuten vor der letzten 0.1.0-Runde als nie hochgeladen.
+- Prüfrunde 10, Grenzen: Eine Änderung, die 0.1.0 in seiner letzten Runde nach deren Push schrieb, gilt beim Beitritt und bei der Wiederaufnahme als oben, wenn der Sync-Speicher die Datei nicht mehr hat (die anderen Geräte übernehmen sie mit dem Rest, dieses Gerät nicht). Eine ausstehende Datei, die sich dauerhaft nicht lesen lässt (Zugriffsrechte), hält Beitritt und Wiederaufnahme auf, bis sie lesbar ist oder entfernt wird; das Protokoll nennt sie.
+- Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
+- Ein Beitritt, der scheitert, wird zurückgenommen (seit 2027-01-01). Eine
+  Änderung, die in denselben Millisekunden ins Protokoll geht, kann dabei
+  übersehen werden: Auf dem Gerät bleibt sie, die anderen erfahren aber erst mit
+  der nächsten Änderung derselben Zeile davon.
+
 ## ⚪ D. Geplant / Optional (DESIGN.md §25)
 
 - [ ] 🚩 **Eigener Sync-Dienst über aperiocal.app, mit Push** (Toni,
@@ -1791,81 +1120,13 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
 - [ ] `.ics`-**Export** (§25, §17)
   ↳ Als Einladung per Datei gebaut (`DESIGN-invitation-file.md`, #216).
   Offen ist der Export beliebiger Termine und ganzer Kalender.
-- [ ] Einladung per Datei, Stufe 7, Lücken: „dieses und alle folgenden
-  ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
-  (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
-  das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
-  per Ziehen (`host_core::event_drop`). Heute bietet Aperio dort nichts an.
-- [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
-  und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
-  Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
-  eine Suche per UID beim Anbieter (CalDAV `calendar-query` auf UID, Google
-  `iCalUID`, EWS über die UID-Eigenschaft) als neue Adapter-Methode.
-- [ ] Antwortdatei ohne `DTSTART` gilt als unlesbar (der gemeinsame Leser
-  verlangt ihn); RFC 5546 erlaubt ihn in einem `REPLY` wegzulassen. Outlook,
-  Google und Apple schreiben ihn mit; erst bauen, wenn eine solche Datei
-  auftaucht.
-- [ ] 🚩 Google: Behält Google einen vom Organisator gesetzten
-  `responseStatus` eines Gastes bei einem Termin mit `sendUpdates=none`?
-  Bis gemessen hält Aperio die Antworten selbst (Stufe 6); behält Google
-  sie, bekommt das Google-Plugin `record_guest_answer`.
-- [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
-  speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
-- [ ] Datei-Import: Ein geänderter Termin einer Serie kommt als eigener
-  Termin ohne Kennung (`uid` leer, adapter-ical import.rs) und wird darum bei
-  einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
-  fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
-  der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
-- [ ] Am Konto, über das ein Gerät abgleicht, einen anderen Ordner oder Server
-  eintragen: Es gilt ab dem nächsten Start, und dann geht es dort nicht
-  richtig los (Prüfrunde 2026-12-31). Das Lesezeichen des alten Datensatzes
-  gilt weiter, es gehen nur die noch wartenden Änderungen dorthin und kein
-  Schnappschuss, und bei einem verschlüsselten Datensatz entsteht eine
-  `meta.json`, die ihn unverschlüsselt nennt. Es müsste sein, als wähle man
-  den Ort auf der Seite des Abgleichs neu, mit derselben Frage, ob
-  zusammengeführt werden soll. Zwei Fälle ziehen sogar in der laufenden
-  Sitzung um: Wer sich am Konto als eine andere Person anmeldet (Google,
-  Dropbox), und wer nach dem Eintragen die Verschlüsselung ausschaltet.
-- [x] Sync-Konto wechseln, verschlüsselter Datensatz: Aperio fragte
-  „Zusammenführen?“ und lehnte nach dem Ja ab, wenn der Schlüssel fehlte
-  (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
-  ↳ Mit Stufe 4-5 (2026-12-30): Aperio sieht vor der Frage nach, ob der
-  gespeicherte Schlüssel passt. Fehlt er, steht das Feld für die Passphrase
-  gleich beim Konto; gefragt wird erst, wenn sie passt.
-- [ ] Zugangsdaten beim Wechsel in einen verschlüsselten Datensatz: Wählt ein
-  Gerät ihn in den Einstellungen, erfahren die anderen seine Passwörter erst
-  mit der nächsten Änderung oder dem nächsten Schnappschuss
-  (`SyncHost::select`). Geht es mit der Verschlüsselung eines anderen Geräts
-  mit (`adopt_encryption`), meldet es sie sofort, aber mit der Uhrzeit von
-  jetzt: Ein neueres Passwort im Datensatz würde überschrieben (Prüfrunde
-  2026-12-30). Richtig wäre beides nach dem ersten Lauf, und nur für Konten,
-  zu denen der Datensatz keine Zugangsdaten hat.
-- [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
-  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
-  (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
-  Termins mit Teilnehmern nach Google: Aperio schreibt mit
-  `sendUpdates=none` und behält die Teilnehmer; Prüfung 2026-11-30, kein
-  Anbieter verschickt dabei Einladungen.) Lässt
-  ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
-  Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie
-  mit? (`DESIGN-invitation-file.md`, Offen)
-- [ ] 🚩 Einladung per Datei bei Google, Verschieben ungemessen (Prüfrunde 2,
-  Funde 4, 5 und 8): Behält ein Termin beim Verschieben in einen anderen
-  Kalender desselben Google-Kontos seine UID und die Markierung
-  `aperioInvitesByFile`, und was tut Google mit einer UID, die im Konto schon
-  vorkommt? Toni hat derzeit kein Google-Konto (2026-11-28); messen, sobald
-  eines da ist. iCloud und Exchange verschieben solche Termine seit
-  2026-11-29 beim Anbieter (`move_event`); für Google wäre es `events.move`
-  im Google-Plugin, bis dahin bekommt der Termin dort eine neue UID.
-  Ein Termin, der auch das Konto wechselt, nach Google hinein: Google nimmt
-  beim gewöhnlichen Anlegen keine UID an, nur `events.import`; ebenfalls
-  messen.
-- [ ] Verschieben eines Termins, den iCloud selbst einlädt (mit Organisator),
-  zwischen zwei iCloud-Kalendern: Aperio legt an und löscht, und das Löschen
-  eines Termins mit Organisator sagt den Gästen ab (Runde 4); neu eingeladen
-  wird niemand. Seit PR 10a fragt Aperio vorher. Mit WebDAV `MOVE` messen, ob
-  iCloud dabei still bleibt, und dann alle Termine im selben Konto so
-  verschieben.
+- [ ] Meetings mit Zoom, Teams und Google Meet: je ein Adapter, wenn sie gebraucht
+  werden (A4, §11.1). Einstieg: `aperio-cal/webex` als Vorbild, `crates/vc-core`.
+- [ ] (optional) Raumverwaltung für Videokonferenzen (A4, §11.2).
+- [ ] Mini-Kalender in der Seitenleiste, ein- und ausblendbar, für schnelle Navigation
+  (B4, §5.3).
+- [ ] Anhänge an Terminen und die Suche darin (B6, §13.1), nur falls Anhänge überhaupt
+  kommen: `attachments`-Feld am Event-Model, Spalte in `events_fts`, Trigger.
 - [ ] **Die Tablet-App in den Vellum-Katalog aufnehmen** (Toni, 2027-01-01,
   „später“). Vellum ist die Paketverwaltung des reMarkable, reManager zeigt
   denselben Katalog (<https://github.com/vellum-dev/vellum>, Regeln in der
@@ -1874,20 +1135,18 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   ersten Veröffentlichung (A11, 7-6).
   - [ ] Probe in der CI von `aperio-cal/remarkable`: das Rezept in Vellums
     eigener Bauumgebung bauen (`ghcr.io/toltec-dev/rust:v4.0`). Sie übersetzt
-    auf einem PC für das Tablet, unsere CI bisher nur auf einem ARM-Rechner.
-    Ungeprüft sind dabei der C-Code in SQLite und `ring` und ob die
-    Rust-Fassung dort (nightly von Herbst 2025) für Aperio reicht.
+    auf einem PC für das Tablet. Unsere CI tut das bisher nur für 32 Bit, samt dem
+    C-Code; 64 Bit baut sie auf einem ARM-Rechner. Ungeprüft ist auch, ob die
+    Rust-Fassung dort (nightly von Herbst 2025) reicht: Aperio braucht 1.90.
   - [ ] Das Rezept holt den Quelltext mit git samt Untermodul: Im
     Quellarchiv, das GitHub anbietet, fehlt `core`. `vnsee-qtfb` im Katalog
     macht es so. Ein fertig gebautes Programm nehmen die Betreuer ungern, ein
     eigenes Quellarchiv mit anderem Inhalt als im Repository haben sie bei
     einem anderen Programm beanstandet.
-  - [ ] Im Rezept stehen: `aarch64`, und `armv7`, sobald es das gibt; die
-    Modelle ausgeschlossen, für die noch nicht gebaut wird (A11, Stufe 7:
-    die anderen Tablets); `appload` als Bedingung, die Systemfassung prüft
-    AppLoad schon selbst. Beim Entfernen bleiben die
-    Daten in `/home/root/.local/share/aperio`, nur `vellum purge`
-    (`VELLUM_PURGE=1`) löscht sie.
+  - [ ] Im Rezept stehen `aarch64` und `armv7`; die Beschreibung sagt, dass nur das
+    Move erprobt ist. `appload` als Bedingung, die Systemfassung prüft AppLoad schon
+    selbst. Beim Entfernen bleiben die Daten in `/home/root/.local/share/aperio`, nur
+    `vellum purge` (`VELLUM_PURGE=1`) löscht sie.
   - [ ] Eingereicht wird von Toni: Vellum nimmt Anfragen nur von Menschen an,
     schließt solche, deren Beschreibung eine KI geschrieben hat, und will
     keine KI als Mitautor in den Commits. Ob das Rezept selbst mit KI
@@ -1896,8 +1155,11 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   ↳ Ohne den Katalog ginge es auch: das Paket selbst bauen und signieren, den
   öffentlichen Schlüssel auf das Tablet legen, `vellum add <datei>.apk`.
 - [ ] Druckfreundliche Kalenderansichten (§25)
-- [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
-- [ ] Thunderbird-Integration — optional, via CalDAV möglich (§25)
+- [~] Aussehen (§25): App-Symbol, helles und dunkles Design mit geprüften Kontrasten
+  stehen. Offen ist nur, ob vom Auftraggeber noch eine eigene Farbpalette und ein
+  Icon-Set kommen.
+- [ ] Thunderbird: Über denselben CalDAV-Server geht es schon. Was darüber hinaus
+  fehlt, steht nirgends; sonst den Punkt auch in DESIGN.md §25 streichen.
 - [ ] 🚩 **iCloud-Erinnerungen als Aufgabenadapter** (Recherche 2026-10-15,
       Toni): Home Assistant 2026.10 (2026-10-07) zeigt iCloud-Kalender und
       -Erinnerungen, über die Python-Bibliothek pyicloud (timlaing/pyicloud;
@@ -1929,6 +1191,217 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       Nächster Schritt, wenn es dran ist: ein Spike mit Tonis Konto —
       anmelden, Listen und Erinnerungen lesen —, dann entscheiden.
 
+## 🔵 E. Erst messen: wartet auf ein Konto oder ein Gerät
+
+Hier steht, was ohne einen Versuch an der echten Gegenstelle nicht weitergeht.
+
+#### Google
+
+- [ ] **Datei-Import von Einladungen** (I6f, nach der Doku gebaut): Bleibt der
+  Organisator beim `events.import`, geht keine Mail hinaus, was tut ein Import mit
+  einer schon vorhandenen UID, und klappt er wirklich nur im Hauptkalender? Danach
+  entscheiden, ob gewöhnliche Importe auch über `events.import` gehen, damit ihre
+  UID bleibt und Doppelte erkannt werden.
+- [ ] **Google: eine importierte Einladungsserie schickt ihre Löschungen als
+      `EXDATE`.** Die Einladung eines anderen geht über `events.import` in
+      einem Aufruf hinein, ihre gelöschten Termine als Löschzeilen. Ob Google
+      die bei einem Import beachtet, ist so wenig gemessen wie bei einer neuen
+      Serie, die darum ohne sie angelegt und Termin für Termin abgesagt wird
+      (Entscheidungen 202-213, 263-269). Messen; beachtet Google sie nicht, die
+      Löschungen der importierten Serie danach absagen wie `series_create`.
+      Aus dem Merge von main in PR 7 (#128, Prüfrunde 15, 2026-10-31).
+- [ ] 🚩 **Einladung per Datei** (`DESIGN-invitation-file.md`, Offen): Sieht ein Gast
+  mit Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? (Gilt
+  auch für Kopieren, Verschieben und Duplizieren eines Termins mit Teilnehmern.)
+  Lässt ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
+  Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie mit?
+  Behält Google einen vom Organisator gesetzten `responseStatus` eines Gastes? Bis
+  dahin hält Aperio die Antworten selbst; behält Google sie, bekommt das Plugin
+  `record_guest_answer`.
+- [ ] 🚩 **Verschieben per `events.move`** (Prüfrunde 2, Funde 4, 5 und 8): Behält ein
+  Termin im selben Konto seine UID und die Markierung `aperioInvitesByFile`, und was
+  tut Google mit einer UID, die im Konto schon vorkommt? Ein Termin, der das Konto
+  wechselt, nach Google hinein: Beim gewöhnlichen Anlegen nimmt Google keine UID an,
+  nur bei `events.import`. iCloud und Exchange verschieben solche Termine seit
+  2026-11-29 beim Anbieter (`move_event`).
+- [ ] 🚩 **Serie in einer anderen Zone** (246): Was macht der Server mit geänderten
+  Einzelterminen, wenn sich die `timeZone` des Masters ändert? Der Adapter übergeht
+  `occurrence_shift_minutes`. Das trifft auch den Rest ab dem ersten Termin mit
+  eigener Zone (K8, 3.7): Eine gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz
+  und kann auf den gerückten ersten Termin fallen und ihn verdecken.
+- [ ] **Google Tasks: Unteraufgaben von Unteraufgaben messen.** Google nimmt
+      laut Doku nur eine Ebene an (`max_subtask_depth: 1`, liest bisher
+      niemand). Was beim Verschieben einer Familie mit Enkeln dorthin
+      herauskommt, ist ungemessen. Aus der Prüfung von E13 (2026-12-23).
+
+#### Microsoft 365
+
+- [ ] 🚩 **Wie Graph das Enddatum zählt** (Toni, 2026-11-21). Aperio nimmt an, dass
+  Graph es wie Exchange als ganzen Tag auf der Uhr der Serie zählt: Es schreibt das
+  Ende mit `written_end_day` und liest es mit `until_through` zurück. Zu messen: ob
+  Graph `endDate` ganz auf der Uhr der Serie zählt, und ob POST und PATCH in
+  `start.timeZone` und `recurrenceTimeZone` den IANA-Namen oder einen Windows-Namen
+  zurückgeben. Ganz wichtig wird es erst, wenn der Adapter Serienköpfe liest.
+- [ ] 🚩 **Wiederholungen am Wochentag** (gebaut 2026-12-22 nach der Dokumentation,
+  `crates/microsoft-patterns`): Zählt Graph `daysOfWeek` mit mehreren Tagen und
+  `index` wie dokumentiert (der letzte Werktag, der letzte Tag des Monats), und was
+  tut `absoluteMonthly` am 29. bis 31. in kurzen Monaten?
+- [ ] 🚩 **Eine neue Serie mit gelöschten Terminen** (PR 9, gebaut 2026-12-22 nach der
+  Dokumentation, `series_create.rs` in aperio-cal/microsoft-graph), privat und
+  geschäftlich:
+  - Behält die Einladung am Ende (PATCH nur mit `attendees`) die Löschungen,
+    und was bekommen die Eingeladenen: eine Mail, und fehlen darin die
+    gelöschten Tage? Das ist der einzige Schritt, den andere Menschen sehen.
+  - Findet `/instances` eine eben angelegte Serie sofort, und wie lang darf
+    das Fenster sein?
+  - Was antwortet Graph auf dasselbe Anlegen mit derselben `transactionId`,
+    auch bei einem privaten Konto?
+  - Was antwortet ein zweites DELETE desselben Vorkommens, und ein GET der
+    gelöschten Serie?
+  - Eine Serie mit 60 Löschungen: reichen 15 s?
+- [ ] **Geänderte Vorkommen in die neue Serie mitnehmen** (D8): Beim Kopieren und
+  Verschieben kommen sie dort zu ihrer üblichen Zeit zurück; Aperio fragt vorher.
+  iCloud, andere CalDAV-Kalender, Exchange und Google nehmen sie mit. Für Graph
+  `Provider::change_occurrence`, erst mit einem Konto zum Messen. (Die Kalender in
+  Aperio selbst und die des Handys nehmen sie ebenfalls nicht mit.)
+- [ ] **Mails bei jeder Änderung:** Dass Graph bei jeder Änderung und beim Löschen
+  mailt, steht in Microsofts Doku; gemessen ist es nicht.
+- [ ] **Microsoft 365 zeigt Serien nur als einzelne Vorkommen.** Der
+      Graph-Adapter liest nur `/calendarView`, das jede Serie schon auf dem
+      Server in Vorkommen auflöst, und nie den Serienkopf
+      (`seriesMasterId`). In Aperio lässt sich eine Microsoft-365-Serie
+      deshalb weder als Serie bearbeiten noch auf „wiederholt sich nicht“
+      setzen. Der Graph-Teil von Entscheidung 280 ruht, bis der Adapter
+      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
+      dahin tragen die Vorkommen auch keine Zone (F1,
+      DESIGN-event-time-zone.md 3c-2). Seit 2c sind die Vorkommen-Zeilen
+      markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2f
+      nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
+      und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
+      einmal neu gelesen wird. Dann muss `api::update_event` auch Beginn, Ende
+      und Wiederholung weglassen, die sich nicht geändert haben, wie heute die
+      Beschreibung: Eine neu gebaute Wiederholung bringt bei Graph gelöschte
+      Termine zurück (so messen es andere Programme).
+- [ ] Für eine Ausnahme hat der Adapter gar keine Kennung (`::rid::` kommt dort nicht
+  vor); „nur dieser Termin“ löst ihn deshalb heraus.
+
+#### Exchange
+
+- [ ] **Eine fremde Einladung, in einen zweiten Ordner importiert**, verschiebt
+  Aperio aus dem Standardkalender dorthin (ICS-6/7). Wohin legt Exchange eine
+  spätere Aktualisierung des Organisators: zum verschobenen Termin oder als neuen in
+  den Standardkalender? Braucht einen echten Organisator (z. B. ein iCloud-Konto im
+  iCloud-Testprogramm, das die Exchange-Adresse einlädt).
+- [ ] **Geänderte Vorkommen in einer eben angelegten Serie:** `UpdateItem` auf einen
+  solchen Termin, auch auf einen, der auf einen Nachbarn fiele. Bei Google dasselbe
+  für das `null` einer Beschreibung oder eines Ortes, den nur die Serie hat.
+- [ ] 🚩 **Aufgaben, die vor dem Umbau gelesen wurden,** können „endlos“ stehen, bis
+  sich in ihrer Liste etwas ändert, und das nächste Speichern aus Aperio schriebe
+  sie endlos zurück. Das gilt nur, falls Exchange `task:Recurrence` beim Auflisten
+  überhaupt liefert (`tasks.rs`). Abhilfe wäre, jede Aufgabenliste einmal neu zu
+  lesen, etwa über eine Version im Aufgaben-Token.
+- [ ] **Wiederkehrende Aufgabe bei Vikunja und Exchange: vom eigentlichen Tag
+      aus weiterzählen** (S12, 2026-12-27): Lokal und bei CalDAV zählt Aperio
+      den nächsten Durchgang ab dem Tag, für den dieser gedacht war
+      (`Task::moved_from`). Vikunja und Exchange rechnen selbst, ab dem Tag, der
+      dort steht. Zu messen: ob sie ab dem ursprünglichen Tag rechnen, wenn
+      Aperio ihn beim Abhaken wieder mitschickt.
+
+#### iCloud
+
+- [ ] **Eine eigene Besprechung in einen anderen iCloud-Kalender verschieben** (81b):
+  Aperio legt an und löscht, und das Löschen eines Termins mit Organisator sagt den
+  Gästen ab (Runde 4); neu eingeladen wird niemand. Seit PR 10a fragt Aperio vorher.
+  Messen, ob iCloud bei WebDAV `MOVE` still bleibt, und dann alle Termine im selben
+  Konto so verschieben; gebaut ist `MOVE` für Termine, zu denen du per Datei
+  einlädst.
+
+#### Mehrere Anbieter
+
+- [ ] **Der erste Tag einer Serie, der nicht auf ihrer Regel liegt.** An einem
+      Montag angelegt, wiederholt mittwochs: Aperio zeigt den Montag nie und
+      erinnert nicht an ihn, und der Editor lässt das ohne Hinweis zu. Google
+      und iCloud zeigen ihn vermutlich. „Dieser und alle folgenden“ vom ersten
+      Mittwoch an zählt ihn als „davor war nichts“: Dann ändert sich die ganze
+      Serie, auch dieser Beginn. Erst an beiden Anbietern messen (auch, ob sie
+      eine Ausnahme auf einem solchen Beginn achten), dann entscheiden, ob
+      Aperio ihn zeigt oder beim Speichern fragt.
+- [ ] **Findet Aperio nach einer verlorenen Antwort wieder, was es angelegt hat?**
+  (Stufe 10 der ausstehenden Änderungen): ob Exchange danach in Aufgaben- und
+  Kontaktordnern sucht; ob Google-Kontakte (`clientData`) und Graph (erweiterte
+  Eigenschaften) einen Schlüssel behalten; wie Webex Serien wirklich ändert, und ob
+  es `integrationTags` annimmt und danach suchen lässt. Dann fände Aperio ein
+  verlorenes Meeting selbst wieder.
+
+#### iPhone und Android
+
+- [ ] **Gerätekalender, Serien: den Bericht der Selbstprobe von Android
+      auswerten** (Toni, 2027-01-01): Auf dem Handy führt „Protokolle“ →
+      „Gerätekalender prüfen“ fünfzehn Abläufe mit Wegwerf-Serien vor, auf
+      Android noch einmal mit Serien, die das Konto schon kennt
+      (`rust/src/self_test.rs` in `aperio-cal/mobile`). Offen ist, ob Android
+      den alten Platz eines gelöschten Termins weiter ausblendet. Danach kommt
+      die Selbstprobe mit ihrem Bildschirm wieder heraus.
+- [ ] **Gerätekalender auf Android: eine Serie um genau einen Abstand
+      verschieben, von der ein Termin gelöscht ist** (2027-01-01): Eine
+      tägliche Serie rückt auf den nächsten Tag. Der alte Platz des
+      gelöschten Termins gehört jetzt einem anderen, bleibt aber leer: In
+      abgeglichenen Kalendern behält Android die Zeile der Absage, auch wenn
+      Aperio sie löscht, und blendet den Termin weiter aus. Möglicher Weg: die
+      Zeile statt dessen mit den Werten der Serie überschreiben und bestätigen.
+      Ob Android den Termin dann zeigt, ist am Gerät zu messen.
+- [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
+      erscheint auf iOS über dem Bildschirm, in dem es steht
+      (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
+      Mitziehen sind Blätter (`presentation: 'modal'`), die die Wurzel
+      bereits zeigt. Ein Modal an der Wurzel erscheint darüber vermutlich
+      gar nicht: UIKit lehnt ein zweites Zeigen ab. Das Deckblatt der
+      App-Sperre (`AppLockGate`) erscheint dann nicht über einem offenen
+      Editor, sodass dessen Inhalt sichtbar bliebe. Zuerst am Gerät prüfen;
+      wenn es fehlt, das Deckblatt vom obersten gezeigten Controller aus
+      zeigen. Gefunden in der sechsten Prüfrunde von #127 (2026-10-18),
+      älter als #127.
+      ↳ Die andere betroffene Stelle, `EventScopeDialogHost` an der Wurzel,
+      ist seit 2026-11-30 gelöst: Das Löschen im Editor eines Vorkommens
+      übernimmt dessen Umfang und fragt ihn nicht mehr; seine Bestätigung
+      oder die Benachrichtigen-Frage und die Verlust-Frage beim Teilen und
+      Mitziehen sind Pop-ups des Systems (`Alert.alert`, `askNative`), die in
+      einem eigenen Fenster über jedem Blatt stehen. Wo noch nach dem Umfang
+      gefragt wird, ist das auf dem iPhone ebenfalls ein Pop-up
+      (`showEventScopeDialog`). Der Host fragt nur noch auf Android, wo ein
+      Modal ein eigenes Fenster ist.
+      ↳ Seit 2026-12-01 ist auch der Wartedialog ein Pop-up des Systems
+      über allem, auch über dem Deckblatt. Sperrt die App während des
+      Wartens und wird Face ID abgebrochen, verdeckt er „Entsperren“, bis
+      die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
+      kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
+      mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
+- [ ] **Folgepunkt:** Ein Tipp auf die Tageswechsel-Benachrichtigung, während
+  ein Editor-Blatt offen ist: Die Übersicht ist ein Wurzel-Modal und kommt auf
+  iOS vermutlich nicht über das Blatt (wie bei der Tagesprüfung selbst, siehe
+  Gedächtnis „Wurzel-Modal nicht über Blatt“). Erst nach Tonis Gerätetest
+  entscheiden.
+- [ ] **Nach Tonis iOS-Test:** Überleben eingeplante Aktivitäten keinen
+  Neustart, auf iOS nicht mehr weglassen (zwei Signale)? Tonis Entscheidung.
+- [ ] **Messen: Gibt das iPhone auf eine Frage nach mehr als vier Jahren nur
+      die ersten vier?** Apples Beschreibung sagt es wohl (nicht nachgelesen); Aperio
+      merkte sich dann mehr als gelesen, als es ist
+      (`IosDeviceEventStore.swift`). Die Ansichten fragen höchstens ein Jahr.
+
+#### Mac
+
+- [ ] **macOS: „Systemsound“ ist dort ebenfalls stumm.** Aus dem Code
+  gelesen: `notify-rust` reicht den Ton-Namen an `mac-notification-sys`
+  weiter, und ohne Namen geht ein leerer Ton hinaus. Den Standardton spielt
+  macOS nur für den exakten Namen `"NSUserNotificationDefaultSoundName"`.
+  Aperio setzt einen Namen nur unter Windows (`SYSTEM_SOUND` in
+  `src-tauri/src/os_notification.rs`); betroffen sind Erinnerungen,
+  Tagesstart und Sync-Konflikte. Zu tun: `SYSTEM_SOUND` unter macOS auf diesen
+  Namen setzen. Ohne Mac noch nicht geändert; der Ordner
+  ist jetzt `src-tauri` in `aperio-cal/desktop`.
+- [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
+  speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
+
 ---
 
 ## ✔ Erledigt
@@ -1944,6 +1417,11 @@ Titel.
 - [x] Echte REST-/OAuth-Implementierung für WebEx statt `VcError::Unsupported` (§11.1)
 - [x] Meeting-Link am Event; `create_meeting` erzeugt + speichert ihn (§11.2)
 - [x] Frontend: „Meeting erstellen" + „Direkt beitreten"-Button (§11.2)
+
+Die Rümpfe für Zoom / Teams / Meet wurden entfernt, statt sie als „geplant" zu
+führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
+(OAuth, Meetings anlegen/beitreten), die Join-Details stecken in
+`cal-core::conferencing` und beide Frontends haben ihre `MeetingControls`.
 #### A7a · Wie oft die Daten hinter den Widgets frisch werden `[x]`
 Gerätebefund: das Widget hing tagelang hinterher, geschätzt ein bis zwei
 Aktualisierungen am Tag. ZWEI unabhängige Ursachen, beide behoben.
@@ -1991,7 +1469,7 @@ Was NICHT geht: stille Push-Nachrichten bräuchten einen Server und sind auf
 wenige pro Gerät und Tag gedrosselt; iOS 26 bringt mit `BGContinuedProcessingTask`
 nur eine Klasse für vom Nutzer angestoßene Vordergrundarbeit.
 
-#### A7 · Mobile Widgets (iOS zuerst) `[~]` — erledigte Punkte
+#### A7 · Mobile Widgets (iOS zuerst) — erledigte Punkte
 
 - [x] **Schritt 0** — App-Group-Entitlement allein (`plugins/withAppGroup.js`),
       ohne Widget und ohne Datenbank-Umzug. Beantwortet: signiert die
@@ -2159,6 +1637,29 @@ nur eine Klasse für vom Nutzer angestoßene Vordergrundarbeit.
       bekommt das Wiederholungs-Symbol statt eines Kreises — ein Kreis, den man
       nicht anhaken kann, ist ein lügendes Bedienelement.
 
+Der Plan von damals. Gebaut sind unter iOS „Als Nächstes“ und „Nächster Termin“ und
+unter Android eines; „Heute“ gibt es nicht.
+
+Termine und Aufgaben auf dem Home- und Sperrbildschirm, mit Abhaken. Drei
+Widgets statt eines mit Umschalter — ein Widget mit Modi ist per Screenreader
+schlechter zu erfassen als drei mit je einem Zweck:
+
+1. **Als Nächstes** — kommende Termine und fällige Aufgaben gemischt, nur Anzeige.
+2. **Heute** — die heutigen Aufgaben, mit Abhak-Schalter.
+3. **Nächster Termin** — eine Zeile plus Countdown (Sperrbildschirm).
+
+Ein Widget läuft in einem eigenen Prozess und kommt weder an die React-Native-
+Schicht noch an die App-Sandbox. URSPRÜNGLICH geplanter Weg: der Rust-Kern wird
+in die Extension mitgelinkt und liest die Datenbank direkt — dafür müsste sie aus
+`applicationSupportDirectory` in einen App-Group-Container umziehen. Beides ist
+in 2b/2c verworfen worden; was wirklich gebaut wurde, steht dort. (Das
+`CalFfi.xcframework` liegt nicht im Repo; der iOS-Workflow baut es bei jedem
+Lauf frisch.)
+
+Reihenfolge nach RISIKO, nicht nach Interesse: jeder Schritt kostet einen
+EAS-Durchlauf und ist blind, also kommen die Fragen zuerst, deren Antwort alles
+Übrige trägt.
+
 #### A9 · Termingruppen `[x]` — Stufen 0 bis 3 stehen
 Derselbe Termin liegt heute mehrfach in Aperio (Outlook für die Kollegen, Kopie
 im Privatkalender für Alexas Erinnerungen, dazu die Kalender der Kollegen), und
@@ -2203,16 +1704,6 @@ Kalenderwechsel aus einem Editor mit veralteter Kennung nimmt Gruppe und
 private Erinnerungen auch von der Kennung des gehaltenen Stands mit
 (`EventWriteTicket::held_id`).
 
-- [ ] 🚩 Gruppen-Ansicht, verschobener Termin (Prüfrunde 3, 2026-11-28):
-  Verschiebt jemand einen gruppierten Exchange-Termin auf einen anderen Tag,
-  folgt die Ansicht der neuen Kennung, liest aber den alten Tag; dort heilt
-  nichts, und das Mitglied bleibt bis zum nächsten passenden Abruf auf der
-  alten Kennung. Die Ansicht findet die Gruppe trotzdem, weil sie sich alle
-  Kennungen merkt. Auf dem Desktop vergisst sie diese aber, sobald ein
-  Editor sie verdeckt (DialogHost zeigt nur den obersten Rahmen und baut sie
-  danach neu). Weg: die früheren Kennungen am Rahmen halten, oder die
-  Ansicht liest den Termin so, wie er jetzt ist (neuer Tag).
-
 Als **Entwurf** liegt daneben Stufe 4: die Meeting-Kalender als echte Kalender
 sichtbar machen und ihre Zeilen automatisch mit dem Termin gruppieren, zu dem
 sie gehören — über die Beitritts-URL, also über eine Kennung statt über eine
@@ -2247,7 +1738,6 @@ Vorteil.
   im Voraus ein (`Activity.request(..., start:)`).
 - Einstieg: `mobile/plugins/`, `mobile/modules/cal-ffi/ios/CalFfiModule.swift`
   (Datenbankpfad), `crates/aperio-host/src/calls/` (Lesepfad).
-
 
 - [x] **Schritt 1** — beweisen, dass App-Target-Swift Siri überhaupt erreicht:  
   ↳ Erledigt: zwei Config-Plugin-Mods (dangerous mod schreibt die Dateien, Xcode-Mod hängt sie in die Build-Phasen). Gerätetest bestätigt.
@@ -2533,7 +2023,7 @@ Vorteil.
   Handy und Tablet binden sie fest ein, der Desktop lädt sie zur Laufzeit
   (`DESIGN-core-frontends.md` §4.3).
 
-#### A11 · Kern und Oberflächen trennen `[~]` — erledigte Punkte
+#### A11 · Kern und Oberflächen trennen — erledigte Punkte
 
 - [x] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
       Sammelknöpfe des Tagesstarts (`writeAll`), sein automatischer Übertrag
@@ -4528,7 +4018,7 @@ Vorteil.
       eingeschlossen, wie `moveTaskToList`. Test
       `TaskDialog.assignees.test.tsx` („moving to another list“).
 
-    - [ ] **Anlegen mit Folgeschritt, ehrlich abgeschlossen** (in PR 7,
+    - [x] **Anlegen mit Folgeschritt, ehrlich abgeschlossen** (in PR 7,
       Toni 2026-10-23): Steht ein Anlegen, aber ein Folgeschritt scheitert,
       bietet kein Editor das Anlegen erneut an. Google-Gruppe ohne
       Mitglieder: Hinweis, der sich nur schließen lässt, Daten laden neu.
@@ -4549,39 +4039,7 @@ Vorteil.
       gescheiterten Entwürfen die angelegte Aufgabe; „ohne Foto angelegt“ über `has_photo`; ein beim
       Verschieben stehengebliebenes Original wird mit seiner Liste oder
       seinem Kalender benannt (277). Exchange, Graph, Vikunja und Todoist
-      sind gebaut (Graphs Aufgaben-Schritt fiel 2026-11 mit To Do weg). Am Handy ohne Testläufer zu prüfen: eine Liste umbenennen, einen Kontakt speichern, ein Konto
-      prüfen und die Verfügbarkeit abfragen, während der Anbieter ausgelastet
-      ist (VoiceOver sagt den Satz an); eine zum Teil gespeicherte Aufgabe
-      schließt den Editor; im Tagesstart behält ein Sammelknopf den Fokus,
-      solange nach dem Neu-Lesen eine Zeile seines Stapels bleibt (auch
-      wenn der Aufgaben-Reiter offen ist und seine Zeilen zuerst noch einmal
-      aus dem Zwischenspeicher kommen), und ein
-      Zeilenknopf, dessen Unteraufgabe scheiterte, gibt ihn an die nächste
-      Zeile, wenn seine Zeile geht; ein Löschen in der Aufgabenliste, dessen
-      Antwort verloren ging, das aber angekommen ist, gibt den Fokus an die
-      nächste Zeile, sobald die Aktualisierung die Zeile nimmt (15 s
-      Beobachtung; die nächste Aktion beendet sie, Einklappen zählt nicht
-      als Löschen; dasselbe für eine Unteraufgabe im Editor; ein
-      gescheitertes Abhaken oder Duplizieren spricht die Zeile nicht über
-      den Fehlersatz); räumt im
-      Tagesstart die letzte Aktion die letzten Zeilen ab und stand nur zum
-      Teil, bleibt der Satz mit „Alle Einträge bearbeitet“ und Schließen
-      stehen; die Fehlerzeile eines
-      gescheiterten Löschens in Liste und Agenda bleibt stehen, wenn danach
-      neu geladen wird, und geht, sobald etwas anderes gelingt oder du aus
-      dem Editor zurückkommst; Erinnerungen und Suche sagen einen Ladefehler
-      an; ein gescheitertes Löschen in den Kontakten lässt die Liste stehen
-      (kein „Lädt…“, der Fokus bleibt auf dem Kontakt); Gruppieren, Listen,
-      Suche oder ein anderer Reiter beenden die Beobachtung nach einem
-      gescheiterten Löschen, im Editor auch jedes Feld und das Tippen einer
-      neuen Unteraufgabe; ein unter Verschieben/Kopieren neu angelegter
-      Abschnitt steht in der Auswahl und ist gewählt, sein Fehler steht am
-      Feld und geht beim nächsten Versuch; scheitert beim Umbenennen eines
-      Abschnitts nur die Farbe, sagt VoiceOver den Fehler ganz, nachdem der
-      Fokus auf die Zeile zurückging; ein in der Listenbearbeitung einer
-      Todoist- oder Vikunja-Liste angelegter, umbenannter oder gelöschter
-      Abschnitt zeigt sich sofort und bleibt so, wenn die Aktualisierung
-      kommt.
+      sind gebaut (Graphs Aufgaben-Schritt fiel 2026-11 mit To Do weg).
     - ✅ **Wie drosseln iCloud, Todoist und Vikunja?** (PR 7, Entscheidung
       274): CalDAV liest 429 und beim Lesen 503 mit `Retry-After` als
       ausgelasteten Anbieter, Todoist und Vikunja 429. Ob iCloud so
@@ -5073,6 +4531,306 @@ Vorteil.
     ersten Versuchs, jede andere Ablehnung einer Wiederholung unsicher
     (`a_replayed_mkcalendar_reads_its_answer_as_the_first_attempts`).
 
+Vorbereitung dafür, dass die UIs (Desktop, Mobile, später reMarkable) in
+eigenen Repositories liegen und ein Adapter **nur den Kern** anfordern kann.
+Siehe DESIGN §4.2.
+
+- [x] **Alle Logik in den Kern, dann eigene Repositories** (Toni, 2026-12-28):
+  Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
+  - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
+  - [x] Stufe 1, Fundament:
+    - [x] 1-1 bis 1-7: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
+      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort, eigene
+      Version des Kerns.
+  - [x] Stufe 2, Lesen:
+    - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
+    - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
+      die Zahl am App-Symbol.
+    - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
+    - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
+    - [x] 2-5: was als Nächstes kommt (Widget) und was heute noch ansteht
+      (Zahl am App-Symbol).
+    - [x] 2-6: Worte einer Erinnerung.
+    - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
+    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
+      Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
+      Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
+    - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
+    - [x] 2-10: Seitenleiste.
+    - [x] 2-11: Einstellungen, ein Datensatz für beide Oberflächen.
+    - [x] 2-12: was je Kalender eingestellt ist, Töne, Signaturen, Adressen
+      für Antworten.
+    - [x] 2-13: was dieses Gerät zeigt, im Host gemerkt.
+    - [x] 2-14: die Uhr der Erinnerungen im Host.
+    - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
+    - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
+      alles, was du mit einer Aufgabe ohne ihren Editor tust.
+    - [x] 2-17: Vorschläge unter einem Titel.
+    - [x] 2-18: wann das Handy abgleicht, und wie die Synchronisation steht.
+    - [x] 2-19: was zwei Geräte zugleich geändert haben, in Worten.
+    - [x] 2-20: was sich bei den Konten nicht lesen lässt, und wann davor
+      gewarnt wird.
+    - [x] 2-21: die Aufgaben der Tage kommen mit dem Kalenderfenster.
+  - [x] Stufe 3, Schreiben:
+    - [x] 3-1: Kalender, Listen, Adressbücher, Abschnitte, Farb-Labels,
+      Check-in-Punkte, Signaturen und Kontonamen.
+    - [x] 3-2: wohin etwas Neues kommt, und das schnelle Hinzufügen eines
+      Termins.
+    - [x] 3-3: eine Serie teilen, und wo ein gezogener Termin landet.
+    - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
+    - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
+      ziehen.
+    - [x] 3-6: einen Termin im Editor speichern.
+    - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
+    - [x] 3-8: Termine aus einer Datei importieren.
+    - [x] 3-9: der Beginn eines Tages und seine Übersicht.
+  - [x] Stufe 4: Formulare.
+    - [x] 4-1: das Formular einer Aufgabe.
+    - [x] 4-2: das Formular eines Kontakts.
+    - [x] 4-3: die Erinnerungen in den Formularen.
+    - [x] 4-4: das Formular eines Kontos, und was man mit Konten macht.
+    - [x] 4-5: die Seite der Synchronisation.
+    - [x] 4-6: das Formular eines Termins.
+      - [x] 4-6a: die Felder der Wiederholung.
+      - [x] 4-6b: die Gäste.
+      - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
+      - [x] 4-6d: die Einladung als Datei.
+      - [x] 4-6e: Einladungen beantworten.
+      - [x] 4-6f: Meetings.
+    - [x] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
+      zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
+      bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
+      ein unverändertes schließt sofort. Und wer sich selbst oder den
+      Organisator als Gast einträgt, erfährt, dass der ohnehin dabei ist,
+      statt dass die Adresse beim Speichern still entfällt.
+    - [x] 4-8: Reste der Ansichten: wer man in einer Liste ist, die
+      Reihenfolge eines Tages, die Überschriften der Aufgabenliste, wann
+      etwas Neues beginnt, ob ein Abschnitt noch da ist.
+  - [x] Stufe 5: Grenzen im Repository.
+    - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
+      diese Tests bei jeder Änderung am Handy laufen.
+    - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
+      braucht, liegt in `mobile/`.
+    - [x] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
+      eigenen Paketen und eigenem Ablauf auf GitHub.
+    - [x] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
+      Ablauf auf GitHub.
+    - [x] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
+    - [x] 5-6: Jede App zählt ihre Versionen selbst.
+    - [x] 5-8: Npm-Pakete, die kein Teil mehr braucht, sind heraus (Tonis Auftrag vom
+      2026-12-30): `linkify-it`, `date-fns`, die JavaScript-Seite des
+      Benachrichtigungs-Plugins, `jest-dom` am Handy.
+    - [x] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
+  - [x] Stufe 6: Handy, Desktop, Adapter und Website ziehen aus.
+    - [x] `aperio-cal/mobile` und `aperio-cal/desktop` bestehen und bauen sich
+      selbst; hier liegt keine App mehr (2026-12-31).
+    - [x] Jeder Adapter hat sein eigenes Repository (`aperio-cal/ews` und so
+      weiter) und prüft selbst, was Aperio von jedem verlangt
+      (`crates/adapter-checks`). Jede App holt sich ihre; der Kern kennt keinen
+      und testet mit Muster-Plugins (`DESIGN-core-frontends.md` §4.3). Punkte
+      dieser Liste, die einen Adapter nennen, meinen den Ordner in seinem
+      Repository.
+    - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
+      Repository braucht, was hineingehört und woher der Wert kommt
+      (übergeben am 2026-12-30).
+    - [x] Die Website mit der Hilfe ist `aperio-cal/website` (Toni,
+      2026-12-30), weiter eine Seite unter `aperiocal.app` mit denselben
+      Adressen; Entwürfe, diese Liste und die Fehlerberichte bleiben hier. Ein
+      Pull Request mit einer sichtbaren Änderung nennt seinen für die Hilfe
+      (§24.6). Punkte dieser Liste, die einen Pfad unter `web/` nennen, meinen
+      dort denselben ohne diesen Ordner.
+    - [x] Dieses Repository ist `aperio-cal/aperio` (2026-12-31).
+  - [x] Stufe 7: Das reMarkable (`aperio-cal/remarkable`,
+    `DESIGN-core-frontends.md` §4.4).
+    - [x] 7-1: Ein Testprogramm zeigt, ob der Kern auf dem Tablet läuft:
+      Datenbank, Neustart, Netz.
+    - [x] 7-2: Das Gerüst: AppLoad startet Programm und Oberfläche, beide reden
+      miteinander, ein erster Bildschirm steht.
+    - [x] 7-3: Dem Abgleich beitreten, danach Tag und Woche ansehen.
+    - [x] 7-4: Aufgaben ansehen und abhaken.
+    - [x] 7-5: Termine und Aufgaben anlegen, bearbeiten und löschen, mit dem
+      vollen Wiederholungs-Editor.
+    - [x] Konten und Abgleichsziel auch auf dem Tablet ändern (2027-01-01).
+    - [x] Auch für die anderen reMarkable-Tablets bauen (Toni, 2027-01-01):
+      zwei Programme (64 und 32 Bit), gleiche Größe in der Hand, Farbnamen
+      (`DESIGN-core-frontends.md` §4.4). Erprobt ist nur das Move.
+- [x] **Termin-Wiederholung im Kern** (Toni, 2026-09-14): ein Ausrollen für
+  Ansichten, Widget, Erinnerungen, Einladungen und Formulare
+  (`cal_core::expansion`, 2026-12-29); die Rechnungen der Formulare seit Stufe 4 in
+  `event_repeat` und `event_form`. `shared/recurrence.ts` liest nur noch die Zone des
+  Geräts.
+  - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
+    fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
+    gelesen und geschrieben. Siehe B14.
+
+  ↳ **Aktualität der Zeitzonendaten** (32a): erledigt am 2026-11-21, jiff 1.0
+  mit jiff-tzdb (tzdata 2026f), siehe B14 unter „✔ Erledigt“.
+- [x] **Gast entfernt, gespeichert, gleich wieder hinzugefügt** (71a): Der Kern
+  vergleicht mit der eben gespeicherten Zeile (`item_saved`, `guard_update`), der
+  Gast wird also wieder geschrieben. Eine Liste, die du selbst leerst, behält ihre
+  Kennung: Sie muss dem Termin auf dem anderen Gerät folgen.
+- [x] **CardDAV: Kontakt löschen trifft nur das erste Adressbuch**
+  (gefunden in PR 7; Stufe 6-2a der ausstehenden Änderungen,
+  2026-12-23): Das Löschen nennt das Adressbuch, in dem du den Kontakt
+  gesehen hast, und nur dort wird gesucht.
+- [x] **Automatische Schreibvorgänge sagen ihr Scheitern**
+  (gefunden in PR 7, Entscheidung 273; Stufe 5-3 der ausstehenden
+  Änderungen, 2026-12-23): Der Übertrag am Morgen, das Anheften einer
+  Frist und der Haken im Widget stehen nach einer Ablehnung als
+  fehlgeschlagen in der Liste der ausstehenden Änderungen. Eine Anfrage
+  an Siri wartet, oder Aperio sagt, warum sie scheiterte
+  (DESIGN-write-operations.md §9.5).
+- [x] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
+  2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
+  Schreiben hängen bleibt (Drosselung, Internetausfall, halb
+  gespeichert), melden Adapter Vorgänge beim Kern an: Schritte mit
+  Erfolg oder Misserfolg, eine Rücknahme, ein speicherbarer Zustand,
+  damit der Kern später von selbst weitermacht. Jeder Vorgang trägt das
+  Element im Zielzustand; die Oberfläche warnt, und weitere Änderungen
+  hängen sich dahinter. Recherchiert 2026-10-19: machbar, etwa 25 bis 30
+  PRs (Stufen in §9.5), Grenzen und 28 Korrekturen aus der Kritik in
+  `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
+  PR 7, 9 und 10; 2026-12-19 begonnen, die Fragen sind beantwortet
+  (§10). Die Stufen stehen im Eintrag darunter.
+- [x] **Ausstehende Änderungen: takten, anhalten, weitermachen** (Toni,
+  2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
+  nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
+  verzögern und staffeln, an der Fehlerstelle anhalten und später von
+  selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
+  Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
+  10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
+  melden können (seit Stufe 2-2c als Feld von `WriteError`). Die Liste ist auf Desktop und Handy sichtbar
+  („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
+  Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
+  Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
+  reist über den Abgleich auf ein zweites Gerät (ein kopierter
+  Datenordner kann ihn noch einmal senden, F8), kein später Schritt
+  überschreibt still eine Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
+  Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
+  0-10: `DESIGN-write-operations.md` §9 (Kartierung
+  `wf_b492ad03-37b`). Ersetzt A6. Toni beantwortete am 2026-12-19 alle
+  Fragen (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
+  Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
+  - [x] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
+    des Anbieters reist bis in den Kern und wird beim Lesen und in den
+    Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
+    Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
+    und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
+    die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
+    ausgelastet) sind es auch, ebenso 1b-1b (Sperre je Konto im Host,
+    in neun PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+    2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
+    Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
+    2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
+    Gerät, noch ohne Leser; 1b-1b-3 gebaut 2026-12-20: jeder Aufruf
+    eines Adapters setzt das Tor oder hebt es auf; 1b-1b-3b gebaut
+    2026-12-20: ein Schrittlauf bringt die Antwort mit, deren Zeit er
+    trägt, damit Exchange das ganze Postfach hält, G7; 1b-1b-4 gebaut
+    2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
+    ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
+    zurückgehaltene Runde zählt als ausgelastet; 1b-1b-5b gebaut
+    2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
+    aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
+    erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
+    Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
+    die eigene Person und die Adresse eines Kontos auf dem Gerät
+    gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
+    Aufgaben-Editor und eine Statusänderung bei eingeschalteter
+    Selbstzuweisung fragen, die Vorschläge für
+    Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
+    und fragen es nur ohne eine; 1b-1b-5a-2 gebaut 2026-12-21: die
+    Erinnerungen eines wartenden Kontos kommen aus dem Zwischenspeicher,
+    auch nach einem Lesefehler ohne genannte Zeit (alles Toni
+    2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
+    startet der Nutzer, G14).
+  - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
+    Schreibweg in `host-core`, für `update_task`. Zwölf PRs
+    (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
+    (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
+    und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
+    die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
+    2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; 2-2c
+    gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
+    Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
+    gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
+    lesen ihn, in sieben Teilen (2-3a bis 2-3g gebaut 2026-12-20: das
+    Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
+    kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
+    Helfer, der Fehler reist als sein Objekt, eine Antwort aus einer
+    Antwortdatei sagt einen Fehler des Anbieters in Worten, verlorene
+    Vorkommen, eine Zone und eine zu große Datei sind Felder, ein
+    gespeicherter Abruffehler behält keine Wartezeit).
+  - [x] Stufen 3 bis 5: Geänderte und gelöschte Aufgaben warten, mit
+    Liste, Zeilen, Ansagen, Senden im Hintergrund am Handy und den
+    Schritten nach dem Abhaken (#358 bis #369, gemergt 2026-12-24).
+  - [x] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
+    ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
+    Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
+    Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
+    (6-5b), Antworten auf Einladungen (6-5c).
+  - [x] Stufe 7: Neue Aufgaben, Termine und Kontakte warten (gemergt
+    2026-12-24).
+  - [x] Stufe 8: Zusammengesetzte Abläufe laufen im Kern und warten.
+    Gebaut bis 8-23 (auch das Verschieben und „diesen und alle folgenden
+    ändern“ warten; einzeln geänderte Termine gehen beim Teilen mit;
+    Kontakte ziehen um).
+  - [x] Stufe 9: Schrittläufe der Plugins (9-1 bis 9-5).
+  - [x] Stufe 10: Meetings (S5 bis S8) und Markierungen. Erzeugen, Entfernen,
+    Übernehmen und Nachsehen liegen im Kern (10-1); getippte Texte bleiben, eine
+    verlorene Antwort wird gesagt, und der Link eines entfernten Meetings wartet
+    (10-2); beim Löschen eines Termins geht sein Meeting auf Wunsch mit (10-3, S5);
+    Titel und Zeit eines geänderten Termins übernimmt sein Meeting (10-4, S6); eine
+    Serie ist auch bei Webex eine, und nach „diesen und alle folgenden“ geht ihr
+    Meeting an den neuen Teil über (10-5, S7); ein einzelner Termin einer Serie kann
+    ein eigenes Meeting haben (10-6, S8); neue Aufgaben und Kontakte findet Aperio bei
+    CalDAV und Exchange an einem Schlüssel wieder (10-7). Was zu messen bleibt, steht
+    unter E.
+  - [x] Stufe 11: Nachträge aus dem Abgleich von Plan und Code
+    (2026-12-27). Gebaut: 11-1 (Knopf „Externe Daten“, Benachrichtigung
+    am Computer, Ansage für die ganze Serie, F5), 11-2 (Satz über
+    zurückgebliebene Personen), 11-3 und 11-4 (das Teilen einer Serie
+    und das Verschieben einer Aufgabe mit Unteraufgaben überstehen ein
+    Ende von Aperio), 11-5 (ein aufgebrauchtes Kontingent mit genannter
+    Zeit wartet bis dahin, E5), 11-6 (ein abgelöster Serientermin bei
+    ausgelastetem Exchange), 11-7 (ein langsames Schreiben hält am Handy
+    kein anderes mehr auf; Status einer Familie nacheinander).
+- [x] **Verlorene Antwort auf die Einladung selbst** beim Teilen oder Kopieren einer
+  Serie: Aperio nimmt den neuen Teil nicht mehr zurück, sondern sieht beim nächsten
+  Versuch nach und macht weiter, ohne zweimal einzuladen
+  (`step_write::left_for_later`).
+- [-] **Weckerberechnung bei einem Ende vor dem Beginn** (124): `expand_on` gibt es
+  seit 2026-12-29 nicht mehr. Ansichten und Erinnerungen rollen mit
+  `cal_core::expansion` aus, und ein Ende um 23:59:59 UTC gilt als ganzer Tag auf der
+  Uhr der Serie.
+- [x] **Nebenfunde aus dem Entwurf zu 118:** erst die Kopie, dann der Platz
+  (`detach_occurrence`); Kopien einer fremden Einladung überspringt der Kern auf
+  jedem Gerät; die Ansichten sagen Fehler in Worten (`useTellTask`, `useTellOutcome`);
+  gelöscht wird über `event_removal`. Exchange: `EndDate` ist inklusive (Live-Test 8a,
+  2026-10-10; 254).
+- [x] **Klang eines geänderten Vorkommens:** erst die Ausnahme, dann die Serie, auf
+  beiden Geräten gleich (`SoundPrefs::item_fallback`, `sound_of`).
+- [x] **Wiederholung, die der Picker nicht zurückbauen würde** (87b): Die
+  Zusammenfassung erscheint auch im normalen Editor (`EventRepeat::is_whole`); wer ein
+  Bedienelement anfasst, speichert die Regel des Pickers. `WKST` zählt nur in der
+  Form, in der es die Wochen verschiebt.
+- [x] **Die Kotlin-Bindings liegen nicht mehr im Repository** (89a, 2026-11-08):
+  `scripts/kotlin-bindings.mjs` in `aperio-cal/mobile` erzeugt sie aus `rust/`
+  (`npm run bindings:android`), `check-ffi-bridges.mjs` vor jeder Prüfung selbst.
+- [x] **Serien mit falschem Starttag** (231): Was Aperio vor 8a geschrieben hat,
+  bleibt so. Einmal verschieben und Wochentag oder Tag in der Wiederholung neu
+  wählen; eine wöchentliche Serie ohne gewählten Wochentag trägt in der Regel den
+  Wochentag davor (für Montag: Sonntag), eine zweiwöchentliche kann eine Woche
+  verrutscht sein.
+- [x] **Wiederholungsfeld nennt den Wochentag der Regel:** „am fünften Sonntag“ heißt
+  auch so, wenn das Datum auf dem zweiten liegt, und die zum Datum passende Wahl steht
+  daneben (`EventRepeat::days`).
+- [x] **Open-Source-Hinweise** (40a): „Über Aperio“ nennt jede Bibliothek mit ihrer
+  Lizenz, auch CLDR und ICU4X (#493 bis #497).
+- [x] **CLDR beim Auszug des Exchange-Adapters:** Tabelle und
+  `cargo xtask windows-zones` blieben im Kern, und die CI prüft sie weiter.
+- [-] „Schritt 3: Darstellung bleibt pro Oberfläche“ war ein Grundsatz, keine Aufgabe;
+  `eventKey` teilen sich beide Oberflächen (`shared/eventKey.ts`).
+
 #### A5 · Benachrichtigungs-Aktionen (§14.3) — erledigte Punkte
 - [x] **Klick auf die Tageswechsel-Benachrichtigung am Desktop** (Prüfrunde 8
   von #324). ↳ Ist nichts mehr offen, sagt die Übersicht „Alle Einträge
@@ -5236,6 +4994,12 @@ Vorteil.
   beenden“); der Code liegt in #174 (f347f295, 65904bb2), falls es später
   doch gewünscht wird.
 
+Vom Auslösen der letzten Erinnerung bis zum Ende des Termins: Titel, Zeit, Ort
+und Anschlusstermin, auf iOS als Live-Aktivität, auf Android als laufende (ab
+Android 16 hervorgehobene) Benachrichtigung. Die letzte Erinnerung wird selbst
+zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
+[DESIGN-live-activities.md](DESIGN-live-activities.md) (Toni, 2026-11-06).
+
 ### 🟠 B. Teilweise umgesetzt / kleinere Lücken — erledigt
 
 #### B1 · Woche-Start konfigurierbar (§5.2) ✅ erledigt
@@ -5250,7 +5014,7 @@ Gesamte Serie". Einzel-Vorkommen → eigenständiger Termin am Ziel (ohne Serie)
 Verschieben zusätzlich EXDATE auf die Quell-Serie (Create-then-exclude, kein Datenverlust).
 - [x] „Nur dieser Termin / Gesamte Serie"-Auswahl im `MoveCopyDialog`; Logik in `moveOrCopyEvent` (`moveActions.ts`) mit Tests für alle vier Kombinationen.
 
-#### B3 · Sync-Restpunkte (§19) `[~]` (Toggle-UI bewusst zurückgestellt) — erledigte Punkte
+#### B3 · Sync-Restpunkte (§19) — erledigte Punkte
 
 - [x] Schema-Versions-Nachlauf (§19.13): Der Compactor hebt `meta.json.schema_version` + `min_app_version` an, sobald diese App ein neueres **Sync-Wire-Format** schreibt (der frisch erzeugte Snapshot *ist* das migrierte Artefakt). **Klarstellung:** Der Audit hatte lokale SQLite-Migrationen (`db::CURRENT_SCHEMA_VERSION = 26`) mit dem Sync-Format (`sync_core::SCHEMA_VERSION = 1`) verwechselt — getrennte Dinge; die Versions-*Prüfung* (`ensure_compatible` beim Sync-Start) war bereits implementiert.
 - [x] **Ein Datensatz, der am Abgleichort verschwunden ist, ist ein Fehler** (2027-01-01, [aperio-cal/aperio#493](https://github.com/aperio-cal/aperio/pull/493)).
@@ -5264,7 +5028,7 @@ und beim Start wiederhergestellt — inkl. Maximiert-Status und Schutz gegen
 Off-Screen-Positionen (z. B. getrennter Zweitmonitor).
 - [x] `window_state.rs` (Store + load/save/remember/flush/restore, mit Tests) in `lib.rs` verdrahtet: Move/Resize → merken, Close → schreiben, Setup → wiederherstellen.
 
-#### B7 · Erinnerungs-Feinheiten (§14) `[~]` — erledigte Punkte
+#### B7 · Erinnerungs-Feinheiten (§14) — erledigte Punkte
 
 - [x] **Handy: „Beim nächsten App-Start“ löst jetzt aus** (2026-11-08). Das
   Handy bot die Art an und löste sie nie aus. Jetzt fragt es bei jedem Öffnen
@@ -5483,7 +5247,7 @@ Objekt. Seit Stufe 1-2 des Bogens „Kern und Oberflächen“ steht jeder Fehler
 in der Antwort des Hosts, mit Code auf beiden Geräten; `hostCoded` gibt es
 nicht mehr.
 
-#### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) `[~]` — erledigte Punkte
+#### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) — erledigte Punkte
 
 ✅ Doppeltippen auf „Protokolle“, den letzten Eintrag der Einstellungen, öffnete
 den Tab „Kalender“. Die Leiste liegt über der Szene; die Tab-Seiten polsterten nur
@@ -5501,7 +5265,7 @@ danach). Bewusst so: das Polster an der Sichtbarkeit der Leiste festzumachen,
 hieße die Stapel bei jedem Wechsel neu zu rendern, und das setzt den
 VoiceOver-Cursor zurück.
 
-#### B11 · Titel-Vorschlag: der Kalender, den er nennt (160, 161) `[~]` — erledigte Punkte
+#### B11 · Titel-Vorschlag: der Kalender, den er nennt (160, 161) — erledigte Punkte
 
 ✅ Im Schnell-Hinzufügen nannte der Vorschlag „Arbeit“, und der Editor landete
 auf dem obersten Kalender. Zwei Wege, beide nachgestellt: Das Übernehmen suchte
@@ -5632,7 +5396,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 (`ask_on_start`) fragt wie unter iOS. Danach liest sie „unbestimmt“, und
 „Zugriff erlauben…“ fragt bzw. führt in die Einstellungen.
 
-#### B13 · Abhaken am Handy wartet auf den Erinnerungs-Durchlauf (218-220) `[ ]` — erledigte Punkte
+#### B13 · Abhaken am Handy wartet auf den Erinnerungs-Durchlauf (218-220) — erledigte Punkte
 
 - [-] **219 · Kein 5-Minuten-Speicher am Handy.** Entschieden: Der
   Erinnerungs-Durchlauf am Handy liest die Konten weiter bei jedem Anlass live.
@@ -5674,6 +5438,17 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   aus einem größeren schon geladenen (der Tag aus seiner Woche, die Woche aus
   ihrem Monat) und behält beim Blättern die Aufgaben. Hält nichts den Zeitraum,
   sagt sie nach 0,5 s „Lädt …“.
+
+Gemeldet am 2026-10-06: Eine Vikunja-Aufgabe per Rotor-Aktion als erledigt zu
+markieren, dauerte am iPhone über eine Sekunde bis zur Ansage, laut Toni beim
+zweiten von zwei Abhaken, einer wiederkehrenden Aufgabe. Laut Protokoll dauert
+das Schreiben selbst etwa 0,2 s bei einer einmaligen Aufgabe (PATCH,
+`PUT assignees/bulk`, dann `GET /tasks/{id}`, mit dem `reconcile_parent` die
+Eltern-Beziehung liest) und etwa 0,4 s bei einer wiederkehrenden (dazu die
+nächste Runde anlegen und in ihre Kanban-Spalte legen). Auf dieses Schreiben
+wartet die Ansage bewusst, sie ist nicht optimistisch.
+
+Der Rest war Warten in der Schlange; das ist behoben (218, siehe Erledigt).
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
@@ -6747,6 +6522,48 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       2026-11-13). Der Graph-Teil ruht: Microsoft 365 liest nur einzelne
       Vorkommen, eine Serie steht dort nie als Serie da (Toni, 2026-11-13).
 
+- [x] **Gerätekalender, Serien: die Selbstprobe auf dem iPhone** (Build 81, iOS
+      27.3, 2027-01-01): 20 von 21 Schritten wie erwartet. Der eine war eine falsche
+      Meldung: Nach dem Verschieben einer Serie, deren erster Termin gelöscht ist,
+      hieß es, ein gelöschter stehe wieder da. Behoben (#511); was das iPhone mit
+      dem Anfang einer Serie macht, steht in DESIGN.md.
+- [x] **Voller Abgleichordner und Adapter ohne Änderungsabfrage** (2027-01-01):
+      `push_log` schreibt über `atomic_write`, das seine `.tmp` bei einem Fehler
+      wieder entfernt, und die Generation wird in derselben Transaktion geprüft,
+      in der geschrieben wird.
+- [x] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
+      Editor in einen anderen Kalender** (Prüfrunde 3 von #356): Rückfrage und
+      Speichern rechnen seit 3-6 aus derselben gelesenen Serie
+      (`host_core::event_edit`).
+- [x] **Ein Monat, den Aperio noch nicht gelesen hat, sieht aus wie ein
+      leerer.** Seit 2027-01-01 nennt jede Ansicht auf Desktop, Handy und
+      Tablet die Kalender, die für den gezeigten Zeitraum noch nicht geladen
+      sind (`CalendarWindow.unread`), und „Keine Termine“ steht nur noch da,
+      wo alle gelesen sind. Ein Monat, der sich mit einer Aktualisierung
+      kreuzte, wird danach gelesen.
+- [x] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
+      Aperio mehrere Mails einer Einladung und scheitert eine spätere, sagt es
+      „Die Einladung konnte nicht verschickt werden“, obwohl die früheren schon
+      beim Mailprogramm sind; noch einmal Verschicken schickt sie doppelt. Am
+      Desktop verwirft `hand_one(...).await?` (src-tauri/src/commands/invitations.rs)
+      die schon übergebenen, am Handy verliert die Schleife in
+      `SendInvitationModal` ihre Liste `sent`. Der Host oder die Schleife soll
+      sagen, was schon hinausging. Aus Prüfrunde 1 von 2-3c (2026-12-20).
+      ↳ Seit Stufe 4-6d (2026-12-30) sagt der Kern zu jeder Mail, was aus ihr
+      wurde. Der Dialog bleibt nur offen, wenn keine einzige hinausging.
+- [-] **YYYY-MM-DD-Schlüssel über `parseDayKey`:** Übrig sind nur Stellen mit sicheren
+      Werten. Gespeicherte Tage sind im Kern `NaiveDate`, ungültige kommen also
+      nicht an.
+- [x] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen geöffnet:**
+      Alle Geräte lesen den Termin vor dem Öffnen neu, und ohne Wiederholung fragt
+      Aperio nicht mehr nach „Nur diesen Termin“ (`RowToOpen::opens`).
+- [x] **Die Serie lädt nicht:** Desktop und Handy bekommen Hinweis und Sperre aus
+      demselben Formular im Kern und zeigen sie gleich (`seriesLoadFailedOpen`).
+- [x] **iCloud: noch einmal speichern nach einer gescheiterten Umstellung** von der
+      Datei-Einladung auf die des Servers: Ein Speichern mit altem ETag liest den
+      Termin neu und legt deine Änderung darüber (`host_core::event_versions`,
+      2026-12-24).
+
 #### Kalenderwoche für Screenreader, Desktop und Handy (früher B15, im Code „calendar-week TODO“) — erledigte Punkte
 Gemeldet von Toni am 2026-11-01: Screenreader hören die Kalenderwoche nirgends.
 Am Desktop steht sie nur in der Überschrift der Wochenansicht und in den
@@ -7104,6 +6921,24 @@ Entschieden (Toni, 2026-11-01):
   liest die eingecheckte Liste nie als Code; so bleiben 71 Einträge in
   `scripts/scout-unused.keep.json`, und mit ihr meldet die Suche nichts.
 
+Toni, 2026-12-17: Nach vielen Umbauten soll weg, was niemand mehr braucht,
+ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
+(sieben Kartierer, drei Prüfer, nur lesend): 80 Funde, keiner widerlegt, 13
+von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
+etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
+Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
+gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
+(siehe Erledigt).
+
+Zweite Runde nach dem Bogen „Ausstehende Änderungen“ (Toni, 2026-12-28):
+Kartierung wf_82d485c7-892, 80 Funde, 77 bestätigt, zwölf davon echte Fehler.
+Neun Pakete, je ein PR (siehe Erledigt).
+
+Ohne Rückfrage festgelegt: Die ungenutzten Getter und Builder-Setter des
+rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
+`@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
+zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
+
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature
 `custom-protocol` in `src-tauri/Cargo.toml`, beide macOS-`cargo build` mit
@@ -7141,6 +6976,11 @@ betroffen.
   ↳ Ins Gegenteil gedreht: der Spawner läuft für JEDEN Adapter. Zwei Spiegelzweige — Provider kann die Regel nicht → die nächste Instanz wird erzeugt; Provider wiederholt selbst → terminaler Completion-Record, damit die erledigte Runde sichtbar bleibt.
 - [x] `role="group"` + `aria-label` an Subtask-Eltern (a11y)  
   ↳ Als echter W3C-Baum gelöst statt als angeklebte Gruppe: role=tree / treeitem / verschachtelte role=group, eingeklappt komplett ausgeblendet statt nur per CSS.
+
+- [x] Fragen beim Verschieben und Kopieren (Unteraufgaben, Serie, Erinnerungen)
+  ↳ Unteraufgaben reisen immer mit, der Dialog sagt es. Bei Terminen fragt Aperio,
+  wenn Erinnerungen nicht ankommen (`written_anew::ask_anew`); bei Aufgaben behält es
+  sie selbst (`task_reminders`).
 
 #### C3 · All-Day-Datumsbehandlung in Google / Graph / EWS ✅ erledigt
 Alle drei Adapter hatten den UTC-Kalendertag-Bug des CalDAV-Adapters; gefixt auf
@@ -7311,6 +7151,13 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
       Lizenz und jede Bibliothek mit dem Text ihrer Lizenz. Die Liste
       entsteht beim Bauen (`crates/licence-list`, DESIGN §17.7).
 
+- [x] Sync-Konto wechseln, verschlüsselter Datensatz: Aperio fragte
+  „Zusammenführen?“ und lehnte nach dem Ja ab, wenn der Schlüssel fehlte
+  (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
+  ↳ Mit Stufe 4-5 (2026-12-30): Aperio sieht vor der Frage nach, ob der
+  gespeicherte Schlüssel passt. Fehlt er, steht das Feld für die Passphrase
+  gleich beim Konto; gefragt wird erst, wenn sie passt.
+
 ## ✅ Bestätigt umgesetzt (keine Lücke — vom Audit adversarial verifiziert)
 
 Damit klar ist, was *nicht* offen ist und nicht erneut untersucht werden muss:
@@ -7323,7 +7170,7 @@ Vikunja, Todoist, lokal) · Sync-Kern: Event-Log, Snapshot, Kompaktierung, E2E
 (+ Credential-Sync), Konfliktauflösung, Sync-Trigger, Statusanzeige, Stale-Device-
 Recovery, Onboarding, feldweises Merge · Plugin-System (ABI, Manager, SDK,
 bundled/community, enable/disable/uninstall) · Build/Release (CI, Portable-Binary,
-17 Plugins, universal macOS) · Doku (vier mdBooks).
+Plugins, universal macOS) · Doku (<https://aperiocal.app>).
 
 ---
 
