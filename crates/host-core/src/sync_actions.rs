@@ -22,8 +22,8 @@ use crate::device_names::set_local_device_name;
 use crate::event_log::{DeviceSummary, SyncPreview};
 use crate::sync_log::SyncLogRepo;
 use crate::sync_target::{
-    self, Described, HostKeyPreview, HostKeyPreviewStatus, LoadedPlugins, Refusal, SyncHost,
-    SyncTargetSummary,
+    self, Agreed, Described, HostKeyPreview, HostKeyPreviewStatus, LoadedPlugins, Refusal,
+    SyncHost, SyncTargetSummary,
 };
 use crate::user_prefs::UserPrefsRepo;
 
@@ -66,14 +66,21 @@ pub struct SyncPlaceChosen {
     pub signed_out: Vec<AccountRow>,
 }
 
-impl SyncPlaceChosen {
-    fn whole(said: Sentence) -> Self {
+/// Something was done that chose no place.
+impl From<Outcome> for SyncPlaceChosen {
+    fn from(outcome: Outcome) -> Self {
         Self {
-            outcome: Outcome::whole(said),
+            outcome,
             asks_passphrase: false,
             joined: false,
             signed_out: Vec::new(),
         }
+    }
+}
+
+impl SyncPlaceChosen {
+    fn whole(said: Sentence) -> Self {
+        Outcome::whole(said).into()
     }
 
     fn refused(refusal: &Refusal) -> Self {
@@ -111,6 +118,11 @@ pub struct SyncActions<'a> {
 const SERVER: &str = "server";
 /// The question before this device goes on with a dataset that is already there.
 const JOIN: &str = "join";
+/// The same where that one is readable, though this device encrypts so far.
+const JOIN_READABLE: &str = "joinReadable";
+/// The one before this device goes on readable with its own dataset, which was opened up
+/// elsewhere. No yes to another one: by then another may be there.
+const OPEN_UP: &str = "openUp";
 /// The question before a dataset begins where one was.
 const BEGIN: &str = "begin";
 
@@ -218,7 +230,9 @@ impl SyncActions<'_> {
     ) -> Result<SyncPlaceChosen, Halt> {
         // The account, by its name; a new place has none yet.
         let name = named(accounts, place)?;
-        let joins = answers.answers.contains_key(JOIN) || {
+        let said_yes = |id| answers.answers.contains_key(id);
+        let opens_up = said_yes(OPEN_UP) || said_yes(JOIN_READABLE);
+        let joins = said_yes(JOIN) || said_yes(JOIN_READABLE) || {
             let seen = match self.look(place, passphrase, answers).await? {
                 Ok(seen) => seen,
                 Err(refusal) => return Ok(SyncPlaceChosen::refused(&refusal)),
@@ -241,7 +255,12 @@ impl SyncActions<'_> {
                     let gone = current.filter(|it| is_account_of(place, &it.account_id));
                     ask_begin(*leftovers, gone.map(|it| it.display_name))
                 }
-                SyncPreview::Existing { .. } => ask_join(&seen, name.as_deref()),
+                SyncPreview::Existing {
+                    e2e_enabled: there, ..
+                } => {
+                    let opens_up = !there && e2e_enabled(self.sync.db);
+                    ask_join(&seen, name.as_deref(), opens_up)
+                }
             };
             if let Some(question) = question.filter(|it| !it.is_agreed(&answers.answers)) {
                 return Err(Halt::Ask(question));
@@ -249,10 +268,11 @@ impl SyncActions<'_> {
             matches!(seen, SyncPreview::Existing { .. })
         };
         answers.goes()?;
+        let agreed = Agreed { joins, opens_up };
         // Whether a dataset came, and what to say of it.
         let taken = match place {
             SyncPlace::Account { account_id } => {
-                let selected = self.sync.select(account_id, passphrase, joins).await;
+                let selected = self.sync.select(account_id, passphrase, agreed).await;
                 let words = said("targetSelected").with("name", name.unwrap_or_default());
                 selected.map(|came| (came.is_some(), words))
             }
@@ -265,8 +285,8 @@ impl SyncActions<'_> {
                 let device_name = Some(device_name.as_str());
                 match joins {
                     true => {
-                        let joined = self.sync.accept(target, device_name, passphrase).await;
-                        joined.map(|_| (true, said("onboardRestoreOk")))
+                        let joined = self.sync.accept(target, device_name, passphrase, agreed);
+                        joined.await.map(|_| (true, said("onboardRestoreOk")))
                     }
                     false => {
                         let begun = self.sync.adopt(target, device_name, passphrase).await;
@@ -450,6 +470,13 @@ impl SyncActions<'_> {
         }
     }
 
+    /// Go along with an encryption another device switched off.
+    pub async fn go_along_readable(&self) -> Outcome {
+        done(self.sync.adopt_plain().await, |()| {
+            key("syncQuestion.plainText.done")
+        })
+    }
+
     /// Go along with an encryption another device switched on.
     pub async fn go_along(&self, passphrase: &str) -> Outcome {
         let Some(passphrase) = typed(passphrase) else {
@@ -479,8 +506,14 @@ impl SyncActions<'_> {
     /// Bring a device up to date that was away for too long.
     pub async fn resume(&self) -> Outcome {
         done(self.sync.resume().await, |report| {
-            key("syncStaleResume.doneAnnouncement").with("applied", report.applied.to_string())
+            key("syncQuestion.snapshot.done").with("applied", report.applied.to_string())
         })
+    }
+
+    /// The account this device syncs through.
+    pub fn current_place(&self) -> Option<SyncPlace> {
+        let account_id = self.current()?.account_id;
+        Some(SyncPlace::Account { account_id })
     }
 
     /// Call this device something else, or nothing.
@@ -621,18 +654,30 @@ fn ask_begin(leftovers: bool, gone: Option<String>) -> Option<Question> {
 
 /// Before this device goes on with the dataset that was `seen`: as a new one (`account` is
 /// none), or merged with what it holds. Nothing is asked where nothing is there, or where
-/// the device is on it already.
-fn ask_join(seen: &SyncPreview, account: Option<&str>) -> Option<Question> {
+/// it is the one this device syncs with. `opens_up` is where this device encrypts and the
+/// dataset there is readable: what it syncs is readable too from then on, and that is asked
+/// about in either case.
+fn ask_join(seen: &SyncPreview, account: Option<&str>, opens_up: bool) -> Option<Question> {
     let SyncPreview::Existing {
         snapshot_timestamp,
         devices,
+        is_own,
         ..
     } = seen
     else {
         return None;
     };
-    if devices.iter().any(|device| device.is_this_device) {
-        return None;
+    if *is_own {
+        let of = |word: &str| key(format!("syncQuestion.plainText.{word}"));
+        let yes = Agree {
+            label: of("yes"),
+            destructive: false,
+        };
+        let question = || {
+            let ahead = Ahead::default();
+            Question::to_agree(OPEN_UP, of("title"), of("text").into(), yes, ahead)
+        };
+        return opens_up.then(question);
     }
     let of = |word: &str| said(&format!("joinAsk.{word}"));
     let snapshot = snapshot_timestamp.as_deref().map(moment);
@@ -658,7 +703,12 @@ fn ask_join(seen: &SyncPreview, account: Option<&str>) -> Option<Question> {
             yes("joinAsk.mergeYes"),
         ),
     };
-    Some(ask(JOIN, title, text.with("details", details), accept))
+    let mut text = Message::from(text.with("details", details));
+    if opens_up {
+        text = text.then(of("readable"));
+    }
+    let id = if opens_up { JOIN_READABLE } else { JOIN };
+    Some(ask(id, title, text, accept))
 }
 
 /// Its name, or enough of its id to tell it from the others.

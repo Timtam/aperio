@@ -72,6 +72,10 @@ impl SyncRoundHooks for DesktopSyncRoundHooks {
             .map(|report| report.detail)
     }
 
+    async fn go_over_the_rest(&self, adapter: &dyn SyncAdapter) -> SyncResult<()> {
+        self.onboarding.go_over_the_rest(adapter).await
+    }
+
     async fn sync_sound_assets(&self, adapter: &dyn SyncAdapter) -> SyncResult<Option<Shortfall>> {
         let report = crate::sound_assets::sync_assets(&self.db, &self.sounds_dir, adapter).await?;
         if report.pushed > 0 || report.fetched > 0 || report.missing_on_remote > 0 {

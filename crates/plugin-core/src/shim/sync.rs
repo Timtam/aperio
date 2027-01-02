@@ -24,7 +24,7 @@ use crate::manager::LoadedInstance;
 use crate::vtables::SyncVtable;
 
 use super::call::{call_method, decode_payload, encode_args};
-use cal_core::{ErrorClass, WriteError};
+use cal_core::{ErrorClass, WriteError, WriteRefusal};
 
 pub struct FfiSyncAdapter {
     instance: Arc<LoadedInstance>,
@@ -126,10 +126,14 @@ impl FfiSyncAdapter {
 /// A sync error has no place for facts; it keeps the text they read as.
 fn sync_error(err: WriteError) -> SyncError {
     let detail = err.text();
+    if err.refusal == Some(WriteRefusal::ProviderBusy) || err.busy.is_some() {
+        return SyncError::Busy(detail);
+    }
     match err.class {
         ErrorClass::Unsupported => SyncError::Protocol(format!("plugin missing method: {detail}")),
         ErrorClass::InvalidInput => SyncError::Protocol(format!("plugin rejected args: {detail}")),
-        ErrorClass::Auth | ErrorClass::Forbidden => SyncError::Auth(detail),
+        ErrorClass::Auth => SyncError::Auth(detail),
+        ErrorClass::Forbidden => SyncError::Forbidden(detail),
         ErrorClass::Network | ErrorClass::Unreached => SyncError::Network(detail),
         ErrorClass::NotFound => SyncError::NotFound(detail),
         ErrorClass::Protocol => SyncError::Protocol(detail),
@@ -253,7 +257,7 @@ mod tests {
     fn a_sync_plugin_error_is_the_sync_error_of_its_kind() {
         for (class, expected) in [
             (ErrorClass::Auth, SyncError::Auth("t".into())),
-            (ErrorClass::Forbidden, SyncError::Auth("t".into())),
+            (ErrorClass::Forbidden, SyncError::Forbidden("t".into())),
             (ErrorClass::NotFound, SyncError::NotFound("t".into())),
             (
                 ErrorClass::Conflict,
@@ -295,7 +299,7 @@ mod tests {
             format!("{:?}", sync_error(busy)),
             format!(
                 "{:?}",
-                SyncError::Network("provider-busy: http-429 wait=30".into())
+                SyncError::Busy("provider-busy: http-429 wait=30".into())
             )
         );
     }

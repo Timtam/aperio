@@ -521,6 +521,75 @@ async fn an_encryption_of_another_device_is_gone_along_with() {
     assert_eq!(goes(PASSPHRASE).await, whole(words));
 }
 
+/// Whoever chooses the account again whose dataset was opened up elsewhere is asked as well.
+#[tokio::test]
+async fn a_dataset_that_was_opened_up_is_asked_about_when_it_is_chosen() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (&Device::new(), &Device::new());
+    first.starts_at(folder.path()).await;
+    second.starts_at(folder.path()).await;
+    first.sync().enable_encryption(PASSPHRASE).await.unwrap();
+    second.sync().adopt_encryption(PASSPHRASE).await.unwrap();
+    first.sync().disable_encryption(PASSPHRASE).await.unwrap();
+
+    let place = account("local");
+    let question = asked(second.chooses(&place, None, &Said::default()).await);
+    let title = "Die Verschlüsselung wurde auf einem anderen Gerät ausgeschaltet";
+    assert_eq!(german(&question.title), title);
+    assert!(e2e_enabled(second.sync().db));
+    let chosen = done(second.chooses(&place, None, &agreeing(&question)).await);
+    assert_eq!(
+        (chosen.outcome.stands, chosen.joined),
+        (Stands::Whole, false)
+    );
+    assert!(!e2e_enabled(second.sync().db));
+    // Nothing is left to ask.
+    let chosen = done(second.chooses(&place, None, &Said::default()).await);
+    assert_eq!(chosen.outcome.stands, Stands::Whole);
+}
+
+/// Whoever agreed to a readable dataset agreed to none that was begun there meanwhile.
+#[tokio::test]
+async fn a_yes_to_reading_is_none_to_another_dataset() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (&Device::new(), &Device::new());
+    first.starts_at(folder.path()).await;
+    first.sync().enable_encryption(PASSPHRASE).await.unwrap();
+    let values = object(json!({ "remote_root": folder.path().to_string_lossy() }));
+    let at = SyncPlace::New {
+        adapter_kind: "local".into(),
+        values: FormValues(values),
+        device_name: "Laptop".into(),
+    };
+    let asks = asked(
+        second
+            .chooses(&at, Some(PASSPHRASE), &Said::default())
+            .await,
+    );
+    done(
+        second
+            .chooses(&at, Some(PASSPHRASE), &agreeing(&asks))
+            .await,
+    );
+    first.sync().disable_encryption(PASSPHRASE).await.unwrap();
+    let place = account("local");
+    let readable = asked(second.chooses(&place, None, &Said::default()).await);
+
+    for entry in std::fs::read_dir(folder.path()).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => std::fs::remove_dir_all(path).unwrap(),
+            false => std::fs::remove_file(path).unwrap(),
+        }
+    }
+    Device::new().starts_at(folder.path()).await;
+    let other = asked(second.chooses(&place, None, &agreeing(&readable)).await);
+    assert_ne!(german(&other.title), german(&readable.title));
+    assert!(e2e_enabled(second.sync().db));
+    let chosen = done(second.chooses(&place, None, &agreeing(&other)).await);
+    assert!(chosen.joined && !e2e_enabled(second.sync().db));
+}
+
 #[tokio::test]
 async fn the_dataset_and_its_devices_are_looked_after() {
     let folder = tempfile::tempdir().unwrap();
@@ -533,7 +602,7 @@ async fn the_dataset_and_its_devices_are_looked_after() {
     assert!(is_done && words.starts_with("Snapshot erstellt"), "{words}");
     let (words, is_done) = told(&second.syncs().resume().await);
     assert!(
-        is_done && words.starts_with("Snapshot angewendet"),
+        is_done && words.starts_with("Der aktuelle Stand ist da"),
         "{words}"
     );
 

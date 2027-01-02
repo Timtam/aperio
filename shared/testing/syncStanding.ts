@@ -1,8 +1,8 @@
 // How the sync stands, as the host tells it, for the tests of what shows and says it.
 
-import type { SyncNews, SyncStanding } from '../index';
+import type { SyncNews, SyncStanding, SyncWaitsFor } from '../index';
 
-import { keyed } from './removals';
+import { keyed, words } from './removals';
 
 const SENTENCE = 'dialogs.settings.sync';
 
@@ -23,8 +23,25 @@ export const aStanding = (over: Partial<SyncStanding> = {}): SyncStanding => ({
   label: keyed('syncStatus.synced'),
   failure: [],
   outdated: null,
+  question: null,
   ...over,
 });
+
+/** One that waits for an answer, and asks for a passphrase where `passphrase` names it. */
+export const askedAbout = (about: SyncWaitsFor, passphrase?: string): SyncStanding =>
+  aStanding({
+    tone: 'error',
+    needs_you: true,
+    label: keyed('syncStatus.waitsForYou'),
+    question: {
+      about,
+      title: words('Die Frage'),
+      text: words('Worum es geht.'),
+      passphrase: passphrase === undefined ? null : words(passphrase),
+      yes: words('Weiter'),
+      busy_label: words('Läuft'),
+    },
+  });
 
 /** One whose last round failed with `code`, and what the core says of it. */
 export const failedWith = (code: string, label: string, failure: string): SyncStanding =>

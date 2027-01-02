@@ -152,9 +152,76 @@ pub struct LogFile {
     /// Raw bytes. Owns the buffer so the adapter and the applier
     /// don't have to coordinate lifetimes.
     pub bytes: Vec<u8>,
+    /// Why nothing reads out of a file that is there; none for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Unread>,
+}
+
+/// What is known of a log file nothing reads out of. It is named
+/// (`DeviceRecord::unreadable`) and holds up no other.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Unread {
+    /// Why, for the log.
+    pub why: String,
+    /// Its size, where reading it again helps only once that is another: the dataset's key does
+    /// not open it. None where the storage may give it out the next time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 impl LogFile {
+    /// A file as it was read.
+    pub fn new(name: LogFileName, bytes: Vec<u8>) -> Self {
+        Self {
+            name,
+            bytes,
+            unread: None,
+        }
+    }
+
+    /// A file nothing reads out of ([`Unread`]).
+    pub fn unread(name: LogFileName, why: impl Into<String>, size: Option<u64>) -> Self {
+        Self {
+            name,
+            bytes: Vec::new(),
+            unread: Some(Unread {
+                why: why.into(),
+                size,
+            }),
+        }
+    }
+
+    /// What became of reading a listed file: its bytes, or none where it is gone since. One the
+    /// storage does not give out holds up no other. Where the storage does not answer at all, or
+    /// not to this device, that says nothing of the file, and the whole fetch fails.
+    pub fn gathered(
+        name: LogFileName,
+        read: SyncResult<Option<Vec<u8>>>,
+    ) -> SyncResult<Option<Self>> {
+        match read {
+            Ok(bytes) => Ok(bytes.map(|bytes| Self::new(name, bytes))),
+            Err(SyncError::NotFound(_)) => Ok(None),
+            Err(
+                err @ (SyncError::Forbidden(_)
+                | SyncError::Protocol(_)
+                | SyncError::Io(_)
+                | SyncError::Internal(_)),
+            ) => Ok(Some(Self::unread(name, err.to_string(), None))),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// How large it is, as far as anybody could tell.
+    pub fn size(&self) -> u64 {
+        let unread = self.unread.as_ref().and_then(|unread| unread.size);
+        unread.unwrap_or(self.bytes.len() as u64)
+    }
+
+    /// Whether the storage did not give it out this time.
+    pub fn was_withheld(&self) -> bool {
+        self.unread.as_ref().is_some_and(|it| it.size.is_none())
+    }
+
     /// Build a log file from a slice of envelopes. Serialises each
     /// envelope onto its own line. Use this on the writer side
     /// just before handing the file to `SyncAdapter::push_log`.
@@ -169,10 +236,7 @@ impl LogFile {
             bytes.extend_from_slice(&line);
             bytes.push(b'\n');
         }
-        Ok(Self {
-            name: LogFileName::new(timestamp, device_id),
-            bytes,
-        })
+        Ok(Self::new(LogFileName::new(timestamp, device_id), bytes))
     }
 
     /// Whether only the last line is in doubt: the file ends without its
@@ -186,12 +250,8 @@ impl LogFile {
         let Some(end) = self.bytes.iter().rposition(|byte| *byte == b'\n') else {
             return true;
         };
-        Self {
-            name: self.name.clone(),
-            bytes: self.bytes[..=end].to_vec(),
-        }
-        .into_envelopes()
-        .is_ok()
+        let whole = Self::new(self.name.clone(), self.bytes[..=end].to_vec());
+        whole.into_envelopes().is_ok()
     }
 
     /// Parse the file bytes back into a list of envelopes. Empty
@@ -199,6 +259,10 @@ impl LogFile {
     /// error with the originating line number so debugging
     /// against a malformed remote dataset is tractable.
     pub fn into_envelopes(&self) -> SyncResult<Vec<EventEnvelope>> {
+        if let Some(Unread { why, .. }) = &self.unread {
+            let name = self.name.to_filename();
+            return Err(SyncError::protocol(format!("log file '{name}': {why}")));
+        }
         let text = std::str::from_utf8(&self.bytes).map_err(|err| {
             SyncError::protocol(format!(
                 "log file '{}' is not utf-8: {err}",
@@ -252,10 +316,10 @@ mod tests {
     use crate::event::{EventPayload, SyncEvent};
 
     fn file(bytes: &[u8]) -> LogFile {
-        LogFile {
-            name: LogFileName::new(Utc::now(), DeviceId::from_string("dev-a".into())),
-            bytes: bytes.to_vec(),
-        }
+        LogFile::new(
+            LogFileName::new(Utc::now(), DeviceId::from_string("dev-a".into())),
+            bytes.to_vec(),
+        )
     }
 
     #[test]
@@ -336,10 +400,10 @@ mod tests {
                 id: "evt_a".into(),
                 device_id: fixture_id(),
                 timestamp: stamp,
-                event: SyncEvent::EventCreated(EventPayload {
-                    id: "row-1".into(),
-                    fields: serde_json::json!({ "title": "x" }),
-                }),
+                event: SyncEvent::EventCreated(EventPayload::new(
+                    "row-1".into(),
+                    serde_json::json!({ "title": "x" }),
+                )),
             },
             EventEnvelope {
                 id: "evt_b".into(),
@@ -363,10 +427,7 @@ mod tests {
         let stamp = Utc.with_ymd_and_hms(2025, 5, 12, 9, 14, 22).unwrap();
         // A file with a trailing newline (the normal case) has an
         // empty final line. The parser must NOT error on that.
-        let file = LogFile {
-            name: LogFileName::new(stamp, fixture_id()),
-            bytes: b"\n\n".to_vec(),
-        };
+        let file = LogFile::new(LogFileName::new(stamp, fixture_id()), b"\n\n".to_vec());
         let parsed = file.into_envelopes().unwrap();
         assert!(parsed.is_empty());
     }
@@ -374,10 +435,7 @@ mod tests {
     #[test]
     fn log_file_surfaces_line_number_on_malformed_input() {
         let stamp = Utc.with_ymd_and_hms(2025, 5, 12, 9, 14, 22).unwrap();
-        let file = LogFile {
-            name: LogFileName::new(stamp, fixture_id()),
-            bytes: b"{\"id\":\"ok\",\"device_id\":\"d\",\"timestamp\":\"2025-05-12T09:14:22Z\",\"type\":\"event.deleted\",\"payload\":{\"id\":\"x\"}}\n{not json".to_vec(),
-        };
+        let file = LogFile::new(LogFileName::new(stamp, fixture_id()), b"{\"id\":\"ok\",\"device_id\":\"d\",\"timestamp\":\"2025-05-12T09:14:22Z\",\"type\":\"event.deleted\",\"payload\":{\"id\":\"x\"}}\n{not json".to_vec());
         let err = file.into_envelopes().unwrap_err();
         match err {
             SyncError::Protocol(msg) => assert!(msg.contains("line 2")),

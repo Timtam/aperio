@@ -11,6 +11,7 @@ use chrono::{NaiveDate, Utc};
 use host_core::container_actions::named;
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
+use sync_engine::{change_of, ConflictKind};
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostEvent, HostResult};
@@ -73,20 +74,21 @@ fn day_of(day: &str) -> HostResult<NaiveDate> {
 
 /// A label as it was written, how the other devices hear of it, and what it is called to
 /// have been.
-type WrittenLabel = (ColorLabel, fn(EventPayload) -> SyncEvent, &'static str);
+type WrittenLabel = (ColorLabel, SyncEvent, &'static str);
 
 impl Host {
     /// Hand what was written to the next sync round.
     fn tell<T: Serialize>(&self, event: fn(EventPayload) -> SyncEvent, id: String, written: &T) {
         if let Ok(fields) = serde_json::to_value(written) {
-            self.writer.append(event(EventPayload { id, fields }));
+            self.writer.append(event(EventPayload::new(id, fields)));
         }
     }
 
     fn create_label(&self, name: &str, hex: &str) -> HostResult<LabelSaved> {
         self.save_label(name, hex, |name, hex| {
             let label = self.adapter.create_color_label(name, hex)?;
-            Ok((label, SyncEvent::ColorLabelCreated, "created"))
+            let made = change_of(ConflictKind::ColorLabel, label.id.as_str(), None, &label)?;
+            Ok((label, SyncEvent::ColorLabelCreated(made), "created"))
         })
     }
 
@@ -109,7 +111,7 @@ impl Host {
             return missing(Outcome::refused(key("dialogs.colorLabels.hexInvalid")));
         };
         let (label, event, word) = write(name, &hex)?;
-        self.tell(event, label.id.as_str().to_string(), &label);
+        self.writer.append(event);
         let said = key(format!("dialogs.colorLabels.{word}")).with("name", name);
         Ok(LabelSaved {
             outcome: Outcome::whole(said),
@@ -129,12 +131,15 @@ impl Host {
     fn update_label(&self, label: ColorLabel) -> HostResult<LabelSaved> {
         let (name, hex) = (label.name.clone(), label.hex.clone());
         self.save_label(&name, &hex, |name, hex| {
+            let before = self.adapter.get_color_label_by_id(label.id.as_str())?;
             let label = self.adapter.update_color_label(ColorLabel {
                 name: name.to_owned(),
                 hex: hex.to_owned(),
                 ..label
             })?;
-            Ok((label, SyncEvent::ColorLabelUpdated, "updated"))
+            let (kind, id) = (ConflictKind::ColorLabel, label.id.as_str());
+            let change = change_of(kind, id, before.as_ref(), &label)?;
+            Ok((label, SyncEvent::ColorLabelUpdated(change), "updated"))
         })
     }
 

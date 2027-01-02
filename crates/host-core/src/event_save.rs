@@ -27,6 +27,7 @@ use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use serde::Deserialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
+use sync_engine::{change_of, ConflictKind};
 
 use crate::builtin_adapters::takes_changed_occurrences;
 use crate::cache::{kept_series_rows, series_of, CacheStore, SyncScope};
@@ -134,31 +135,36 @@ impl<'a> EventWriteHost<'a> {
         EventLinks::new(self.db, self.event_log)
     }
 
-    fn log_updated(&self, event: &Event) {
-        if let Ok(fields) = serde_json::to_value(event) {
-            self.event_log.append(SyncEvent::EventUpdated(EventPayload {
-                id: event.id.clone(),
-                fields,
-            }));
+    /// Tell the other devices what became of the local event `id`, which was `before` where that
+    /// is known: as it is kept, for an edit says more than the row does.
+    fn log_updated(&self, before: Option<&Event>, id: &str) {
+        let change = self.local.get_event_by_id(id).and_then(|now| {
+            now.map(|now| change_of(ConflictKind::Event, id, before, &now))
+                .transpose()
+        });
+        match change {
+            Ok(Some(change)) => self.event_log.append(SyncEvent::EventUpdated(change)),
+            Ok(None) => {}
+            Err(err) => tracing::warn!(%err, "the other devices do not hear of an edit"),
         }
     }
 
     fn log_created(&self, event: &Event) {
         if let Ok(fields) = serde_json::to_value(event) {
-            self.event_log.append(SyncEvent::EventCreated(EventPayload {
-                id: event.id.clone(),
-                fields,
-            }));
+            self.event_log
+                .append(SyncEvent::EventCreated(EventPayload::new(
+                    event.id.clone(),
+                    fields,
+                )));
         }
     }
 
     /// Take `occurrence` out of the local series `id`. The exception rewrites the series:
     /// the other devices are told the row as it now is.
     fn skip_locally(&self, id: &str, occurrence: DateTime<Utc>) -> cal_core::Result<()> {
+        let before = self.local.get_event_by_id(id)?;
         self.local.add_event_exdate(id, occurrence)?;
-        if let Ok(Some(series)) = self.local.get_event_by_id(id) {
-            self.log_updated(&series);
-        }
+        self.log_updated(before.as_ref(), id);
         Ok(())
     }
 
@@ -1282,10 +1288,11 @@ fn with_the_others(
 
 /// A save of a local event in its calendar.
 async fn save_locally(host: &EventWriteHost<'_>, event: Event) -> cal_core::Result<Event> {
+    let before = host.local.get_event_by_id(&event.id)?;
     let updated = host.local.update_event(event).await?;
     host.links()
         .saved(&updated.calendar_id, &updated.id, None, &updated);
-    host.log_updated(&updated);
+    host.log_updated(before.as_ref(), &updated.id);
     host.notice.changed();
     Ok(updated)
 }
@@ -1432,10 +1439,11 @@ async fn move_locally(
     event: Event,
     previous: &str,
 ) -> cal_core::Result<Event> {
+    let before = host.local.get_event_by_id(&event.id)?;
     let updated = host.local.update_event(event).await?;
     let to = (updated.calendar_id.as_str(), updated.id.as_str());
     host.links().moved(previous, &updated.id, None, to);
-    host.log_updated(&updated);
+    host.log_updated(before.as_ref(), &updated.id);
     host.notice.changed();
     Ok(updated)
 }

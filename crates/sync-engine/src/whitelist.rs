@@ -21,6 +21,10 @@
 /// something to publish through the transport it protects.
 pub const PREF_E2E_ENABLED: &str = "sync.adapter.e2eEnabled";
 
+/// `user_prefs` key for what the dataset may still hold of the form it had before its encryption
+/// was switched. Every round goes over it until nothing is left, and the key with it.
+pub const PREF_E2E_REST: &str = "sync.adapter.e2eRest";
+
 /// Per-key sync whitelist. Entries ending in `.` are prefix patterns
 /// matching any key that starts with them; bare entries are exact
 /// matches.

@@ -31,6 +31,7 @@ mod host;
 mod kinds;
 mod plugins;
 mod refusal;
+mod rest;
 mod restore;
 
 pub use build::Unbuildable;
@@ -46,9 +47,10 @@ pub use from_account::{
 
 /// What the user does with the target, in one order of steps for both hosts.
 pub(crate) use host::PREF_PLACE;
-pub use host::{Described, HostKeyPreview, HostKeyPreviewStatus, Rewritten, SyncHost};
+pub use host::{Agreed, Described, HostKeyPreview, HostKeyPreviewStatus, Rewritten, SyncHost};
 pub use plugins::LoadedPlugins;
 pub use refusal::Refusal;
+pub(crate) use rest::go_over as go_over_the_rest;
 
 /// What both hosts call once at start-up: open whatever this device syncs
 /// through, and say in the log what happened.

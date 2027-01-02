@@ -40,6 +40,8 @@
 //! Adapters don't know that — they push whatever bytes the layer
 //! above hands them.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -78,10 +80,12 @@ pub struct DeviceCursor {
     /// so its timestamp) never changes — the plain cursor filter would
     /// hide the appended events until the peer rotates its session.
     /// An adapter whose listing carries sizes re-fetches a file that is
-    /// AT/BELOW the cursor when its listed size exceeds the recorded
+    /// AT/BELOW the cursor when its listed size is not the recorded
     /// applied length (per-event idempotency makes the re-apply safe).
-    /// Adapters without listing sizes ignore this (append-miss persists
-    /// there until rotation). `serde(default)` keeps the wire compatible.
+    /// One recorded with [`ANY_LEN`] is fetched whatever is listed, and
+    /// the only one without listing sizes (append-miss persists there
+    /// until rotation).
+    /// `serde(default)` keeps the wire compatible.
     #[serde(default)]
     pub known_lengths: Vec<KnownLogLength>,
     /// Fetch a file at/below the cursor that has NO recorded length
@@ -95,6 +99,10 @@ pub struct DeviceCursor {
     #[serde(default)]
     pub fetch_unknown: bool,
 }
+
+/// Recorded for a log file that is to be fetched once more, whatever size it has. Not 0: a file may
+/// well be empty, and stay so.
+pub const ANY_LEN: u64 = u64::MAX;
 
 /// One applied-length record for [`DeviceCursor::known_lengths`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -118,6 +126,23 @@ impl DeviceCursor {
         }
     }
 
+    /// Cursor that asks for the log file `name` alone.
+    pub fn only(name: &crate::log::LogFileName) -> Self {
+        Self::named([name.to_filename()])
+    }
+
+    /// Cursor that asks for the log files of these `names`, whatever they hold.
+    pub fn named(names: impl IntoIterator<Item = String>) -> Self {
+        let names = names.into_iter();
+        Self {
+            last_seen_log: DateTime::<Utc>::MAX_UTC,
+            known_lengths: names
+                .map(|name| KnownLogLength { name, len: ANY_LEN })
+                .collect(),
+            ..Self::epoch()
+        }
+    }
+
     /// Whether a listed log file should be fetched under this cursor:
     /// strictly newer than the horizon and not from the excluded
     /// device. The single filter every adapter's listing loop applies,
@@ -128,8 +153,9 @@ impl DeviceCursor {
 
     /// Size-aware variant of [`Self::wants`] for adapters whose listing
     /// reports byte sizes: additionally re-fetches a file at/below the
-    /// cursor whose listed size GREW past the recorded applied length
-    /// (a peer's live session file gaining appended events). A file with
+    /// cursor whose listed size is not the recorded applied length: a
+    /// peer's live session file gained events, or lost the credentials in
+    /// it with the encryption and gained others since. A file with
     /// no recorded length at/below the cursor is fetched only under
     /// [`Self::fetch_unknown`]: without it, it counts as applied before
     /// length tracking existed, and treating "unknown" as grown would
@@ -146,10 +172,12 @@ impl DeviceCursor {
         if name.timestamp > self.last_seen_log {
             return true;
         }
-        match self.known_lengths.iter().find(|k| k.name == filename) {
-            Some(known) => listed_len.is_some_and(|listed| listed > known.len),
-            None => self.fetch_unknown,
+        let known = self.known_lengths.iter().filter(|it| it.name == filename);
+        let mut known = known.map(|it| it.len).peekable();
+        if known.peek().is_none() {
+            return self.fetch_unknown;
         }
+        !known.any(|len| len != ANY_LEN && listed_len.is_none_or(|listed| listed == len))
     }
 }
 
@@ -191,6 +219,17 @@ pub trait SyncAdapter: Send + Sync {
     /// where two devices write it at a time, the last write wins,
     /// which the spec tolerates for this file.
     async fn push_meta(&self, meta: &crate::meta::MetaJson) -> SyncResult<()>;
+
+    /// Whether what this adapter encrypts with opens the dataset of `meta`, as far as that says.
+    /// Only the encrypting wrapper has anything to check.
+    fn check_key(&self, _meta: &crate::meta::MetaJson) -> SyncResult<()> {
+        Ok(())
+    }
+
+    /// What this adapter writes through, where it is the encrypting wrapper.
+    fn unwrapped(&self) -> Option<Arc<dyn SyncAdapter>> {
+        None
+    }
 
     /// Enumerate log files newer than `since`. The return order
     /// MAY be chronological (some backends already sort) but the
@@ -243,9 +282,9 @@ pub trait SyncAdapter: Send + Sync {
 
     /// Upload a binary asset (sound file). Keyed by its sha256
     /// hash so the adapter writes to
-    /// `assets/sounds/<hash>.<ext>`. Returns `Ok` if the file
-    /// already existed — content-addressed paths are immutable
-    /// once written, so a duplicate upload is a no-op.
+    /// `assets/sounds/<hash>.<ext>`. One that is there already is
+    /// written over: it may be in the form from before the
+    /// encryption of the dataset was switched.
     async fn push_sound_asset(&self, hash: &str, extension: &str, bytes: &[u8]) -> SyncResult<()>;
 
     /// Fetch a sound file by hash. `Ok(None)` when missing —
@@ -323,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn wants_sized_refetches_grown_files_only() {
+    fn wants_sized_refetches_changed_files_only() {
         let file = name(1_000, "peer");
         let filename = "the-file.jsonl";
         let cursor = DeviceCursor {
@@ -340,8 +379,29 @@ mod tests {
         assert!(cursor.wants_sized(&file, filename, Some(150)));
         // Unchanged → skip.
         assert!(!cursor.wants_sized(&file, filename, Some(100)));
-        // No listed size (server omits it) → skip, plain semantics.
+        // It lost what was no longer to stand in it, and may have gained since → refetch.
+        assert!(cursor.wants_sized(&file, filename, Some(90)));
+        // No listed size (server omits it) → skip, plain semantics, but for a file that is
+        // asked for by name.
         assert!(!cursor.wants_sized(&file, filename, None));
+        let asked = DeviceCursor::only(&file);
+        let sent = serde_json::to_string(&asked).unwrap();
+        assert_eq!(serde_json::from_str::<DeviceCursor>(&sent).unwrap(), asked);
+        for listed in [None, Some(150)] {
+            assert!(asked.wants_sized(&file, &file.to_filename(), listed));
+            let other = name(2_000, "peer");
+            assert!(!asked.wants_sized(&other, &other.to_filename(), listed));
+        }
+        // One that was empty is as good as any other until it grows.
+        let empty = DeviceCursor {
+            known_lengths: vec![KnownLogLength {
+                name: filename.into(),
+                len: 0,
+            }],
+            ..cursor.clone()
+        };
+        assert!(!empty.wants_sized(&file, filename, Some(0)));
+        assert!(empty.wants_sized(&file, filename, Some(1)));
         // Unknown filename (applied before tracking) → never refetched.
         assert!(!cursor.wants_sized(&file, "other.jsonl", Some(9_999)));
         // Own file → excluded even when grown.

@@ -33,7 +33,8 @@ use cal_core::{
 };
 use plugin_core::TaskCapabilities;
 use rusqlite::Connection;
-use sync_core::{EventPayload, IdPayload, SyncEvent};
+use sync_core::{IdPayload, SyncEvent};
+use sync_engine::{change_of, ConflictKind};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
 use crate::account_gate::now_ms;
@@ -3199,9 +3200,12 @@ pub(crate) fn delete_original_here(
     id: &str,
 ) -> cal_core::Result<()> {
     for left in local.delete_moved_task_sync(id)? {
-        if let Ok(fields) = serde_json::to_value(&left) {
-            let id = left.id;
-            event_log.append(SyncEvent::TaskUpdated(EventPayload { id, fields }));
+        let below = Task {
+            parent_id: Some(id.to_owned()),
+            ..left.clone()
+        };
+        if let Ok(change) = change_of(ConflictKind::Task, &left.id, Some(&below), &left) {
+            event_log.append(SyncEvent::TaskUpdated(change));
         }
     }
     let id = id.to_owned();

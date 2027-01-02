@@ -4,13 +4,14 @@
 import { coreRule } from './core';
 import { failureOf } from './eventWriteError';
 import type { SyncNews } from './generated/SyncNews';
+import type { SyncQuestion } from './generated/SyncQuestion';
 import type { SyncStanding } from './generated/SyncStanding';
 import type { SyncTone } from './generated/SyncTone';
 import { hostCall } from './hostCall';
 import { onHostEvent } from './hostEvents';
 import { say } from './say';
 
-export type { SyncNews, SyncStanding, SyncTone };
+export type { SyncNews, SyncQuestion, SyncStanding, SyncTone };
 
 let standing: SyncStanding | null = null;
 /** How often it was told: a read that a told one overtook is older than that. */

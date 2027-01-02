@@ -280,6 +280,7 @@ mod tests {
             sustained_failure: false,
             stale_device_since: None,
             last_error_code: None,
+            refused: None,
         }
     }
 

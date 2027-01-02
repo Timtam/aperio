@@ -7,6 +7,7 @@
 use sync_engine::{SecretSlot, SecretStore};
 
 use super::SECRET_ACCOUNT_E2E;
+use crate::event_log::before_join::OwnSecrets;
 use crate::user_prefs::UserPrefsRepo;
 
 /// Why no adapter could be built.
@@ -74,6 +75,14 @@ pub(super) fn e2e_key(secrets: &dyn SecretStore) -> Option<[u8; sync_core::crypt
         .ok()?;
     let out: [u8; sync_core::crypto::KEY_LEN] = bytes.try_into().ok()?;
     Some(out)
+}
+
+/// Lets go of the data key: nothing is left that it opens.
+pub(super) fn forget_e2e_key(secrets: &dyn SecretStore) {
+    let gone = OwnSecrets(secrets).delete(SECRET_ACCOUNT_E2E, SecretSlot::SyncEncryptionKey);
+    if let Err(err) = gone {
+        tracing::warn!(?err, "the key of a dataset that is readable now stays");
+    }
 }
 
 /// Whether this device encrypts what it uploads.

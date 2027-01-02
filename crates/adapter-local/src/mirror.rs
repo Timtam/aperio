@@ -211,6 +211,25 @@ fn is_lost(err: &std::io::Error) -> bool {
     ) || cfg!(unix) && err.raw_os_error() == Some(5) // EIO
 }
 
+/// Whether `err` is about the one file that was read: nobody may read it, another program holds
+/// it, or the disk is damaged there.
+fn is_of_the_file(err: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    const CODES: [i32; 4] = [
+        23,    // ERROR_CRC
+        32,    // ERROR_SHARING_VIOLATION
+        33,    // ERROR_LOCK_VIOLATION
+        1_117, // ERROR_IO_DEVICE
+    ];
+    #[cfg(not(windows))]
+    const CODES: [i32; 1] = [
+        5, // EIO
+    ];
+    use std::io::ErrorKind::{IsADirectory, PermissionDenied};
+    matches!(err.kind(), PermissionDenied | IsADirectory)
+        || err.raw_os_error().is_some_and(|code| CODES.contains(&code))
+}
+
 #[async_trait]
 impl SyncAdapter for LocalFsSyncAdapter {
     /// Verify the remote root exists (creating it if missing) and
@@ -291,34 +310,21 @@ impl SyncAdapter for LocalFsSyncAdapter {
             if !since.wants_sized(&parsed, &name_str, listed_len) {
                 continue;
             }
-            let bytes = match fs::read(entry.path()).await {
-                Ok(b) => b,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                    // Listed but gone: the compactor deleted it in
-                    // the gap between the readdir and this read.
-                    // Safe to skip silently — the file was folded
-                    // into the snapshot and won't reappear.
-                    debug!(
-                        name = %name_str,
-                        "log listed but no longer present; skipping",
-                    );
-                    continue;
-                }
+            let read = match fs::read(entry.path()).await {
+                Ok(bytes) => Ok(Some(bytes)),
+                // Listed but gone: the compactor deleted it meanwhile.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(err) => {
-                    // Any other failure (NAS/SMB hiccup, antivirus
-                    // lock, permission error) must fail the WHOLE
-                    // fetch: the orchestrator advances the cursor
-                    // past every RETURNED file, so silently
-                    // skipping this one would strand its events
-                    // below the cursor forever. Failing leaves the
-                    // cursor untouched; the next round retries.
-                    return Err(SyncError::io(format!("reading log {name_str}: {err}")));
+                    let why = format!("reading log {name_str}: {err}");
+                    // A share that is gone says nothing of this file, and would take every
+                    // other one along.
+                    Err(match is_of_the_file(&err) {
+                        true => SyncError::io(why),
+                        false => SyncError::network(why),
+                    })
                 }
             };
-            out.push(LogFile {
-                name: parsed,
-                bytes,
-            });
+            out.extend(LogFile::gathered(parsed, read)?);
         }
         // Deterministic order — chronological by timestamp,
         // device-id tiebreak. Matches what the applier expects.
@@ -374,12 +380,6 @@ impl SyncAdapter for LocalFsSyncAdapter {
     async fn push_sound_asset(&self, hash: &str, extension: &str, bytes: &[u8]) -> SyncResult<()> {
         self.ensure_dirs().await?;
         let path = self.sound_path(hash, extension);
-        // Content-addressed paths are immutable once written. If
-        // a file with the same hash already exists, skip the
-        // write — the bytes must be identical by construction.
-        if fs::metadata(&path).await.is_ok() {
-            return Ok(());
-        }
         self.invalidate_ensured_dirs_on_err(Self::atomic_write(&path, bytes).await)
     }
 
@@ -523,18 +523,11 @@ mod tests {
         assert!(fetched.is_empty(), "unchanged file skipped");
     }
 
+    /// One file nobody can read holds up no other, and is named instead of skipped: the round
+    /// goes on past it, and asks for it again.
     #[tokio::test]
-    async fn unreadable_log_file_fails_the_whole_fetch() {
-        // A per-file read error must NOT be silently skipped: the
-        // orchestrator advances the cursor to the newest RETURNED
-        // file, so a skipped older file would fall below the
-        // cursor with no applied-length record and its events
-        // would be lost on this device forever. The whole fetch
-        // fails instead (cursor untouched, next round retries) —
-        // the same contract as the WebDAV reference. A directory
-        // squatting on the log's filename yields a deterministic
-        // non-NotFound read error on both Unix (EISDIR) and
-        // Windows (access denied).
+    async fn an_unreadable_log_file_is_named_beside_the_others() {
+        // A directory of that name does not read on any system.
         let tmp = TempDir::new().unwrap();
         let adapter = LocalFsSyncAdapter::new(tmp.path());
         let device = DeviceId::from_string("dev-a".into());
@@ -556,11 +549,12 @@ mod tests {
             .await
             .unwrap();
 
-        let result = adapter.fetch_new_logs(&DeviceCursor::epoch()).await;
-        assert!(
-            result.is_err(),
-            "a failed log read must fail the whole fetch, not skip the file",
-        );
+        let fetched = adapter.fetch_new_logs(&DeviceCursor::epoch()).await;
+        let fetched = fetched.unwrap();
+        assert_eq!(fetched.len(), 2);
+        assert_eq!(fetched[0].name, broken.name);
+        assert!(fetched[0].was_withheld());
+        assert_eq!(fetched[1], newer);
     }
 
     #[tokio::test]

@@ -19,7 +19,7 @@ use cal_core::sync_failure::{sync_failure, NOT_SENT};
 use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
-use host_core::sync_standing::{SyncStanding, SyncTone};
+use host_core::sync_standing::{SyncStanding, SyncTone, SyncWaitsFor};
 use host_core::sync_target::selected_account_id;
 use host_core::user_prefs::{self, UserPrefsRepo};
 use sync_core::{SyncError, SyncResult};
@@ -54,7 +54,7 @@ pub(crate) struct Rounds {
     pub outdated: AtomicBool,
     /// How the sync stood between the rounds, as was told last, and whether it then only
     /// fell short of sending everything.
-    settled: Mutex<Option<(SyncTone, bool)>>,
+    settled: Mutex<Option<(SyncTone, bool, Option<SyncWaitsFor>)>>,
 }
 
 impl Rounds {
@@ -80,9 +80,16 @@ impl Rounds {
         // What is said comes from the tone: a conflict that waits is none the newer for it.
         let falls_short = standing.tone == SyncTone::Error
             && standing.status.last_error_code.as_deref() == Some(NOT_SENT);
-        let stands = (standing.tone, falls_short);
+        let asks = standing.question.as_ref().map(|question| question.about);
         let mut settled = self.settled.lock().expect("settled tone poisoned");
-        settled.replace(stands) != Some(stands)
+        let before = settled.replace((standing.tone, falls_short, asks));
+        let (tone, fell_short, asked) = before
+            .map_or((None, false, None), |(tone, short, asked)| {
+                (Some(tone), short, asked)
+            });
+        // One that is answered says so with what it leads to.
+        let asks_anew = asks.is_some() && asks != asked;
+        asks_anew || (tone, fell_short) != (Some(standing.tone), falls_short)
     }
 
     /// This device syncs through another place from now on, or with other credentials: a

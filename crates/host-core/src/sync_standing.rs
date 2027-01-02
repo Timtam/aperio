@@ -2,7 +2,7 @@
 
 use cal_core::message::{key, Message, Slot};
 use cal_core::sync_failure::{sync_failure, NOT_SENT};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sync_engine::SyncStatus;
 
 /// What matters most of it. What needs somebody comes before what goes on by itself.
@@ -30,6 +30,73 @@ impl SyncTone {
     }
 }
 
+/// What the sync waits for somebody to say. Until then nothing of this device goes up, and
+/// nothing comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SyncWaitsFor {
+    /// This device was away for so long that it has to begin with the snapshot.
+    Snapshot,
+    /// The dataset is encrypted, and this device cannot open it.
+    Passphrase,
+    /// Another device switched the encryption off.
+    PlainText,
+    /// Another dataset lies where this device syncs.
+    Joining,
+}
+
+/// What is asked there, with the one way on.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct SyncQuestion {
+    pub about: SyncWaitsFor,
+    pub title: Message,
+    pub text: Message,
+    /// The name of the field for the passphrase, where one is needed.
+    pub passphrase: Option<Message>,
+    pub yes: Message,
+    /// On the button while it is done.
+    pub busy_label: Message,
+}
+
+impl SyncQuestion {
+    fn of(status: &SyncStatus) -> Option<Self> {
+        if !status.configured || status.schema_too_old {
+            return None;
+        }
+        let (about, words) = match status.refused.map(|refused| refused.code) {
+            Some("encryption_required") => (SyncWaitsFor::Passphrase, "passphrase"),
+            Some("encryption_key_mismatch") => (SyncWaitsFor::Passphrase, "otherKey"),
+            Some("encryption_off") => (SyncWaitsFor::PlainText, "plainText"),
+            Some("other_dataset") => (SyncWaitsFor::Joining, "joining"),
+            _ if status.stale_device_since.is_some() => (SyncWaitsFor::Snapshot, "snapshot"),
+            // Of a dataset that does not say itself which key is its own.
+            _ if status.last_error_code.as_deref() == Some("decryption_failed") => {
+                (SyncWaitsFor::Passphrase, "otherKey")
+            }
+            _ => return None,
+        };
+        // The other dataset may open with the key this device holds, and may not.
+        let is_locked = status.refused.is_some_and(|refused| refused.is_encrypted);
+        let opens = match about {
+            SyncWaitsFor::Passphrase => true,
+            SyncWaitsFor::Joining => is_locked,
+            SyncWaitsFor::Snapshot | SyncWaitsFor::PlainText => false,
+        };
+        let of = |word: &str| key(format!("syncQuestion.{words}.{word}")).into();
+        Some(Self {
+            about,
+            title: of("title"),
+            text: of("text"),
+            passphrase: opens
+                .then(|| key("dialogs.settings.sync.adoptRemoteE2ePassphraseLabel").into()),
+            yes: of("yes"),
+            busy_label: of("busy"),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncStanding {
@@ -46,16 +113,19 @@ pub struct SyncStanding {
     pub failure: Message,
     /// What to do where a newer Aperio wrote the dataset.
     pub outdated: Option<Message>,
+    /// What the sync waits for an answer to.
+    pub question: Option<SyncQuestion>,
 }
 
 impl SyncStanding {
     /// `failure` is what the last round said of what it could not do.
     pub fn new(status: SyncStatus, conflicts: u32, failure: Option<&str>) -> Self {
         let code = status.last_error_code.as_deref();
+        let question = SyncQuestion::of(&status);
         let tone = match () {
             () if status.schema_too_old => SyncTone::SchemaTooOld,
             () if conflicts > 0 => SyncTone::Conflict,
-            () if code.is_some() => SyncTone::Error,
+            () if code.is_some() || question.is_some() => SyncTone::Error,
             () if !status.configured => SyncTone::Off,
             () if status.in_flight => SyncTone::Uploading,
             () => SyncTone::Synced,
@@ -64,9 +134,7 @@ impl SyncStanding {
             (SyncTone::SchemaTooOld, _) => key("syncStatus.schemaTooOld"),
             (SyncTone::Conflict, _) => key("syncStatus.conflict").with("count", conflicts),
             (SyncTone::Error, Some("auth")) => key("syncStatus.authFailed"),
-            (SyncTone::Error, Some("encryption_required")) => {
-                key("syncStatus.adoptEncryptionRequired")
-            }
+            (SyncTone::Error, _) if question.is_some() => key("syncStatus.waitsForYou"),
             (SyncTone::Error, Some("host_key_changed")) => key("syncStatus.hostKeyChanged"),
             (SyncTone::Error, Some(NOT_SENT)) => key("syncStatus.notSent"),
             (SyncTone::Error, _) if status.sustained_failure => key("syncStatus.sustainedFailure"),
@@ -89,6 +157,7 @@ impl SyncStanding {
         });
         Self {
             outdated,
+            question,
             conflicts,
             tone,
             needs_you: tone.needs_you(),
@@ -100,6 +169,10 @@ impl SyncStanding {
 
     /// What is said once it stands so.
     pub fn announcement(&self) -> Message {
+        if self.question.is_some() {
+            // It comes before a conflict: until then nothing goes on.
+            return self.failure_said();
+        }
         let said = match self.tone {
             SyncTone::SchemaTooOld => key("syncStatus.announceSchemaTooOld"),
             SyncTone::Conflict => key("syncStatus.announceConflict").with("count", self.conflicts),
@@ -113,6 +186,11 @@ impl SyncStanding {
 
     /// What is said of what the last round could not do, whatever else there is.
     pub fn failure_said(&self) -> Message {
+        if let Some(question) = &self.question {
+            return key("syncStatus.announceQuestion")
+                .with("question", Slot::Message(question.title.clone()))
+                .into();
+        }
         match self.status.last_error_code.as_deref() {
             None => Message::default(),
             Some("auth") => key("syncStatus.announceAuthFailed").into(),
@@ -141,12 +219,20 @@ pub(crate) mod tests {
             sustained_failure: false,
             stale_device_since: None,
             last_error_code: None,
+            refused: None,
         }
     }
 
     fn failed(code: &str) -> SyncStatus {
         SyncStatus {
             last_error_code: Some(code.into()),
+            ..status()
+        }
+    }
+
+    fn refused(code: &'static str, is_encrypted: bool) -> SyncStatus {
+        SyncStatus {
+            refused: Some(sync_engine::Refused { code, is_encrypted }),
             ..status()
         }
     }
@@ -208,6 +294,88 @@ pub(crate) mod tests {
         );
         assert!(said.contains(&versions), "{said}");
         assert_eq!(SyncStanding::new(status(), 0, None).outdated, None);
+    }
+
+    /// What waits for an answer says so, and comes with everything to ask it with.
+    #[test]
+    fn what_waits_for_an_answer_is_asked() {
+        let stale = SyncStatus {
+            stale_device_since: Some("2027-01-02T10:00:00+00:00".into()),
+            ..failed("stale_device")
+        };
+        let locked = refused("other_dataset", true);
+        // Away for long, and the encryption was taken off: that is asked first, or nothing is
+        // read there.
+        let both = SyncStatus {
+            stale_device_since: stale.stale_device_since.clone(),
+            ..refused("encryption_off", false)
+        };
+        // The storage is out of reach by now. That answers nothing.
+        let unreachable = SyncStatus {
+            last_error_code: Some("network".into()),
+            ..refused("encryption_required", true)
+        };
+        for (status, about, opens) in [
+            (stale, SyncWaitsFor::Snapshot, false),
+            (unreachable, SyncWaitsFor::Passphrase, true),
+            (
+                refused("encryption_key_mismatch", true),
+                SyncWaitsFor::Passphrase,
+                true,
+            ),
+            (failed("decryption_failed"), SyncWaitsFor::Passphrase, true),
+            (
+                refused("encryption_off", false),
+                SyncWaitsFor::PlainText,
+                false,
+            ),
+            (both, SyncWaitsFor::PlainText, false),
+            (
+                refused("other_dataset", false),
+                SyncWaitsFor::Joining,
+                false,
+            ),
+            (locked, SyncWaitsFor::Joining, true),
+        ] {
+            // A conflict does not hide it: until it is answered nothing goes on.
+            let standing = SyncStanding::new(status.clone(), 1, None);
+            let question = standing.question.clone().expect("a question");
+            assert_eq!(question.about, about);
+            assert_eq!(question.passphrase.is_some(), opens);
+            assert_eq!(
+                SyncStanding::new(status.clone(), 0, None).tone,
+                SyncTone::Error
+            );
+            for language in ["de", "en"] {
+                let (title, text) = (
+                    say(language, &question.title),
+                    say(language, &question.text),
+                );
+                assert!(
+                    text.ends_with('.') && !title.contains("syncQuestion"),
+                    "{title}"
+                );
+                let buttons = [&question.yes, &question.busy_label].map(|it| say(language, it));
+                assert!(buttons.iter().all(|it| !it.contains("syncQuestion")));
+                let said = say(language, &standing.announcement());
+                assert!(said.contains(&title), "{said}");
+            }
+            // Updating Aperio comes first, and where nothing is opened nothing is asked.
+            let outdated = SyncStatus {
+                schema_too_old: true,
+                ..status.clone()
+            };
+            let closed = SyncStatus {
+                configured: false,
+                ..status
+            };
+            for status in [outdated, closed] {
+                assert!(SyncStanding::new(status, 0, None).question.is_none());
+            }
+        }
+        assert!(SyncStanding::new(failed("network"), 0, None)
+            .question
+            .is_none());
     }
 
     #[test]
@@ -274,10 +442,11 @@ pub(crate) mod tests {
         assert_eq!(lasting("network"), "Dauerhaft fehlgeschlagen");
         // What to do about it says more.
         assert_eq!(lasting("host_key_changed"), "Server-Schlüssel geändert");
-        assert_eq!(
-            lasting("encryption_required"),
-            "Verschlüsselung aktiviert — Passwort eingeben"
-        );
+        let asks = SyncStatus {
+            sustained_failure: true,
+            ..refused("encryption_required", true)
+        };
+        assert_eq!(told(asks, 0).0, "Wartet auf deine Antwort");
     }
 
     #[test]

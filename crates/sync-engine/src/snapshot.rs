@@ -46,7 +46,7 @@ use tracing::warn;
 use crate::whitelist::is_synced_key;
 #[cfg(test)]
 use crate::RowWrite;
-use crate::{Held, RowClock, SecretSlot, SecretStore, SyncStore};
+use crate::{FieldTimes, Held, RowClock, SecretSlot, SecretStore, SyncStore};
 
 /// The body of an Aperio snapshot. Lives between
 /// `serde_json::Value` (what `sync_core::Snapshot.body` carries) and
@@ -107,6 +107,25 @@ pub struct SnapshotRowClock {
     pub written: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<FieldTimes>,
+}
+
+impl From<&SnapshotRowClock> for RowClock {
+    fn from(clock: &SnapshotRowClock) -> Self {
+        Self {
+            changed: clock.changed,
+            written: clock.written,
+            deleted: clock.deleted,
+            // A known time here, whatever it was for the author:
+            // the taker's rows hold the snapshot's values now, so
+            // its own newer changes must be weighed against it,
+            // not held (review round 6 of #130). The author's
+            // changes on a seeded row are at or before the seed.
+            seeded: false,
+            fields: clock.fields.clone(),
+        }
+    }
 }
 
 /// One account secret carried in [`AperioSnapshotBody::credentials`].
@@ -258,6 +277,7 @@ impl SnapshotBuilder {
                 changed: clock.changed,
                 written: clock.written,
                 deleted: clock.deleted,
+                fields: clock.fields,
             })
             .collect();
         Ok(AperioSnapshotBody {
@@ -289,7 +309,7 @@ impl SnapshotBuilder {
         snapshot: &Snapshot,
         is_encrypted: bool,
     ) -> SyncResult<SnapshotApplyOutcome> {
-        let body = read_body(&snapshot.body)?;
+        let body = read_body(snapshot)?;
         let mut outcome = SnapshotApplyOutcome::default();
         let report = self
             .store
@@ -400,20 +420,7 @@ impl SnapshotBuilder {
                 if key.is_none() {
                     warn!(kind = %clock.kind, "snapshot row clock of an unknown kind; dropped");
                 }
-                Some((
-                    key?,
-                    RowClock {
-                        changed: clock.changed,
-                        written: clock.written,
-                        deleted: clock.deleted,
-                        // A known time here, whatever it was for the author:
-                        // the taker's rows hold the snapshot's values now, so
-                        // its own newer changes must be weighed against it,
-                        // not held (review round 6 of #130). The author's
-                        // changes on a seeded row are at or before the seed.
-                        seeded: false,
-                    },
-                ))
+                Some((key?, RowClock::from(clock)))
             })
             .collect();
         self.store
@@ -480,8 +487,13 @@ impl SnapshotBuilder {
 /// do (DESIGN-event-time-zone.md, T6). Read without it, the typed rule
 /// would drop the zone silently, and the envelopes that still carry it
 /// count as applied once the snapshot is.
-pub(crate) fn read_body(body: &serde_json::Value) -> SyncResult<AperioSnapshotBody> {
-    let mut body = body.clone();
+///
+/// One that is still encrypted would read as one without a row.
+pub(crate) fn read_body(snapshot: &Snapshot) -> SyncResult<AperioSnapshotBody> {
+    if snapshot.is_sealed() {
+        return Err(SyncError::protocol("the snapshot is still encrypted"));
+    }
+    let mut body = snapshot.body.clone();
     if let Some(events) = body
         .get_mut("events")
         .and_then(serde_json::Value::as_array_mut)
@@ -499,6 +511,16 @@ mod tests {
 
     fn builder(store: Arc<FakeStore>, secrets: Arc<FakeSecrets>) -> SnapshotBuilder {
         SnapshotBuilder::new(store, secrets, "1.0.0-test")
+    }
+
+    /// Its rows cannot be seen, and it is not taken for one that has none.
+    #[test]
+    fn an_encrypted_snapshot_is_not_an_empty_one() {
+        let body = serde_json::to_value(AperioSnapshotBody::default()).unwrap();
+        let snapshot = Snapshot::new(Utc::now(), "1.0.0", body);
+        assert!(read_body(&snapshot).is_ok());
+        let sealed = snapshot.seal(&[7; sync_core::KEY_LEN]).unwrap();
+        assert!(read_body(&sealed).is_err());
     }
 
     #[test]
@@ -601,7 +623,7 @@ mod tests {
                 "end_tzid": "America/New_York",
             })),
         ]);
-        let read = read_body(&body).expect("the body");
+        let read = read_body(&Snapshot::new(Utc::now(), "1.0.0", body)).expect("the body");
         let zones: Vec<_> = read
             .dump
             .events
@@ -648,7 +670,7 @@ mod tests {
 
         let taker = Arc::new(FakeStore::default());
         taker
-            .advance_row_clock(&label, at(9000), RowWrite::Fields)
+            .advance_row_clock(&label, at(9000), RowWrite::Fields(None))
             .unwrap();
         builder(Arc::clone(&taker), secrets).apply(&snap).unwrap();
 
@@ -660,6 +682,7 @@ mod tests {
                 written: Some(at(6000)),
                 deleted: false,
                 seeded: false,
+                fields: None,
             }),
         );
         assert_eq!(
@@ -669,6 +692,7 @@ mod tests {
                 written: Some(at(3000)),
                 deleted: false,
                 seeded: false,
+                fields: None,
             }),
             "its own newer change stays; the whole-row time comes",
         );
@@ -693,7 +717,7 @@ mod tests {
         let taker = Arc::new(FakeStore::default());
         builder(Arc::clone(&taker), secrets).apply(&snap).unwrap();
 
-        let clock = taker.row_clocks.lock().unwrap()[&setting_key()];
+        let clock = taker.row_clock(&setting_key()).unwrap().unwrap();
         assert_eq!(clock.changed, at(6000));
         assert!(!clock.seeded);
     }
@@ -717,6 +741,7 @@ mod tests {
                 changed: Utc::now(),
                 written: None,
                 deleted: false,
+                fields: None,
             }],
             ..Default::default()
         };
@@ -748,6 +773,7 @@ mod tests {
                 changed: Utc::now(),
                 written: None,
                 deleted: false,
+                fields: None,
             }],
             ..Default::default()
         };

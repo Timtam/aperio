@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 80;
+pub const CURRENT_SCHEMA_VERSION: u32 = 81;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -351,6 +351,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 80,
         sql: include_str!("sql/0080_unread_repeat_rewarm.sql"),
+    },
+    Migration {
+        target: 81,
+        sql: include_str!("sql/0081_sync_row_clock_fields.sql"),
     },
 ];
 

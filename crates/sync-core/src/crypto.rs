@@ -133,6 +133,10 @@ pub struct EncryptionParams {
     /// which never changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrapped_data_key: Option<String>,
+    /// Something the data key encrypted, by which a device tells whether it holds the right one
+    /// before it writes anything ([`Self::is_key`]). None in a dataset from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_check: Option<String>,
 }
 
 impl EncryptionParams {
@@ -150,7 +154,20 @@ impl EncryptionParams {
             t_cost: DEFAULT_T_COST,
             p_cost: DEFAULT_P_COST,
             wrapped_data_key: None,
+            key_check: None,
         }
+    }
+
+    /// Has the dataset tell its data key from others.
+    pub fn mark_key(&mut self, key: &[u8; KEY_LEN]) -> SyncResult<()> {
+        self.key_check = Some(BASE64.encode(encrypt(key, b"aperio")?));
+        Ok(())
+    }
+
+    /// Whether `key` is the data key of the dataset; none where that does not say.
+    pub fn is_key(&self, key: &[u8; KEY_LEN]) -> Option<bool> {
+        let check = BASE64.decode(self.key_check.as_ref()?).ok()?;
+        Some(decrypt(key, &check).is_ok())
     }
 
     /// Rotate the salt to a fresh random 16-byte value. Used by
@@ -321,6 +338,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let k1 = derive_key("hunter2", &params).unwrap();
         let k2 = derive_key("hunter2", &params).unwrap();
@@ -335,6 +353,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let k1 = derive_key("hunter2", &params).unwrap();
         let k2 = derive_key("hunter3", &params).unwrap();
@@ -349,6 +368,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let p2 = EncryptionParams {
             salt: BASE64.encode([9u8; SALT_LEN]),
@@ -356,6 +376,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let k1 = derive_key("same", &p1).unwrap();
         let k2 = derive_key("same", &p2).unwrap();
@@ -458,6 +479,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let s = serde_json::to_string(&p).unwrap();
         assert!(!s.contains("wrapped_data_key"));
@@ -502,6 +524,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let direct = derive_key("hunter2", &params).unwrap();
         let resolved = resolve_data_key("hunter2", &params).unwrap();
@@ -519,6 +542,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let kek = derive_key("hunter2", &params).unwrap();
         let dek = [42u8; KEY_LEN]; // independent random DEK
@@ -541,6 +565,7 @@ mod tests {
             t_cost: 1,
             p_cost: 1,
             wrapped_data_key: None,
+            key_check: None,
         };
         let kek = derive_key("right", &params).unwrap();
         let dek = [42u8; KEY_LEN];

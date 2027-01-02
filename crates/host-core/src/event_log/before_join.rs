@@ -737,7 +737,8 @@ mod tests {
         local.create_color_label("Own", "#112233").unwrap();
         let run = |sql: &str| db.shared().lock().unwrap().execute_batch(sql).unwrap();
         // An older version, and a migration that would stop what goes before it.
-        run("ALTER TABLE tasks DROP COLUMN moved_from;
+        run("ALTER TABLE sync_row_clock DROP COLUMN fields;
+             ALTER TABLE tasks DROP COLUMN moved_from;
              ALTER TABLE sync_conflicts DROP COLUMN remote_moved;
              DROP TABLE heeded_requests;
              PRAGMA user_version = 75;");

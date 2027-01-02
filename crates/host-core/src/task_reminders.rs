@@ -317,10 +317,7 @@ impl TaskReminders<'_> {
             return;
         }
         if let Ok(fields) = serde_json::to_value(row) {
-            let told = EventPayload {
-                id: row.sync_id(),
-                fields,
-            };
+            let told = EventPayload::new(row.sync_id(), fields);
             self.event_log
                 .append(SyncEvent::TaskLocalRemindersSet(told));
         }

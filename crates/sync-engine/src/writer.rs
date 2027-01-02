@@ -38,7 +38,7 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tracing::{debug, warn};
 
-use crate::SyncStore;
+use crate::{RowWrite, SyncStore};
 
 /// A message on the drain queue: an event to append, a request to roll over
 /// to a new session file, or one to answer once everything before it is on
@@ -179,7 +179,7 @@ impl EventLogWriter {
                 Ok(_) => {}
                 Err(err) => warn!(?err, kind = key.kind, "couldn't read the row's clock"),
             }
-            let write = crate::RowWrite::of(&envelope.event);
+            let write = RowWrite::of(&envelope.event);
             if let Err(err) = store.advance_row_clock(&key, envelope.timestamp, write) {
                 warn!(?err, kind = key.kind, "couldn't advance the row's clock");
             }
@@ -221,7 +221,7 @@ impl EventLogWriter {
         let Some(store) = self.row_clock.get() else {
             return;
         };
-        if let Err(err) = store.advance_row_clock(key, Utc::now(), crate::RowWrite::Whole) {
+        if let Err(err) = store.advance_row_clock(key, Utc::now(), RowWrite::Whole) {
             warn!(?err, kind = key.kind, "couldn't advance the row's clock");
         }
     }
@@ -463,10 +463,10 @@ mod tests {
             DeviceId::from_string("dev-test".into()),
         );
 
-        writer.append(SyncEvent::EventCreated(EventPayload {
-            id: "ev-1".into(),
-            fields: serde_json::json!({ "title": "hello" }),
-        }));
+        writer.append(SyncEvent::EventCreated(EventPayload::new(
+            "ev-1".into(),
+            serde_json::json!({ "title": "hello" }),
+        )));
         writer.append(SyncEvent::EventDeleted(IdPayload { id: "ev-1".into() }));
 
         assert!(writer.flush().await, "the drain task stopped");
@@ -569,14 +569,35 @@ mod tests {
             kind: "setting",
             id: "view.startOnToday".into(),
         };
-        let clock = store.row_clocks.lock().unwrap().get(&key).copied();
+        let clock = store.row_clocks.lock().unwrap().get(&key).cloned();
         // A setting is written whole: both times move.
         assert!(
-            clock.is_some_and(
+            clock.as_ref().is_some_and(
                 |clock| clock.changed >= before && clock.written == Some(clock.changed)
             ),
             "{clock:?}",
         );
+    }
+
+    /// Of a row nobody knew a time of, only what was changed has one: that is what the others
+    /// hear, and they would go on with an older change of another field.
+    #[tokio::test]
+    async fn an_edit_dates_what_it_names() {
+        let tmp = TempDir::new().unwrap();
+        let writer =
+            EventLogWriter::spawn(tmp.path().to_path_buf(), DeviceId::from_string("me".into()));
+        let store = Arc::new(crate::test_support::FakeStore::default());
+        writer.set_row_clock(store.clone());
+        let fields = serde_json::json!({ "name": "Work", "hex": "#112233" });
+        let renamed = SyncEvent::ColorLabelUpdated(sync_core::EventPayload {
+            changed: Some(vec!["name".into()]),
+            ..sync_core::EventPayload::new("label".into(), fields)
+        });
+        let key = renamed.row_key().unwrap();
+        writer.append(renamed);
+        let clock = store.row_clocks.lock().unwrap().get(&key).cloned().unwrap();
+        assert_eq!(clock.time_of("name"), clock.changed);
+        assert_eq!(clock.time_of("hex"), DateTime::UNIX_EPOCH);
     }
 
     #[tokio::test]
@@ -595,14 +616,14 @@ mod tests {
         };
         let ahead = Utc::now() + chrono::Duration::minutes(5);
         store
-            .advance_row_clock(&key, ahead, crate::RowWrite::Whole)
+            .advance_row_clock(&key, ahead, RowWrite::Whole)
             .unwrap();
         writer.append(SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
             key: "view.startOnToday".into(),
             value: serde_json::json!(false),
         }));
         let stamped = ahead + chrono::Duration::microseconds(1);
-        let clock = store.row_clocks.lock().unwrap().get(&key).copied().unwrap();
+        let clock = store.row_clocks.lock().unwrap().get(&key).cloned().unwrap();
         assert_eq!(clock.changed, stamped);
         // And that is the time the peers read in the file.
         assert!(writer.flush().await, "the drain task stopped");
@@ -627,7 +648,7 @@ mod tests {
                 value: serde_json::json!(true),
             });
             if let Some(at) = at {
-                let (key, whole) = (setting.row_key().unwrap(), crate::RowWrite::Whole);
+                let (key, whole) = (setting.row_key().unwrap(), RowWrite::Whole);
                 store.advance_row_clock(&key, at, whole).unwrap();
             }
             writer.repeat(setting);
@@ -701,10 +722,10 @@ mod tests {
     }
 
     fn pending(bytes: Vec<u8>) -> LogFile {
-        LogFile {
-            name: LogFileName::new(chrono::Utc::now(), DeviceId::from_string("dev-test".into())),
+        LogFile::new(
+            LogFileName::new(chrono::Utc::now(), DeviceId::from_string("dev-test".into())),
             bytes,
-        }
+        )
     }
 
     fn ids(lines: &[EventEnvelope]) -> Vec<String> {

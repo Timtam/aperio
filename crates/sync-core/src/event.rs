@@ -494,6 +494,18 @@ impl SyncEvent {
         )
     }
 
+    /// The fields this event speaks of ([`EventPayload::changed`]).
+    pub fn changed_fields(&self) -> Option<&[String]> {
+        match self {
+            SyncEvent::EventUpdated(row)
+            | SyncEvent::TaskUpdated(row)
+            | SyncEvent::TaskListUpdated(row)
+            | SyncEvent::CalendarUpdated(row)
+            | SyncEvent::ColorLabelUpdated(row) => row.changed.as_deref(),
+            _ => None,
+        }
+    }
+
     /// Whether this event merges into its row field by field, reporting a
     /// conflict where both sides changed a field, rather than writing the
     /// whole row. A delete does not lose to such a change: it cannot bring
@@ -525,13 +537,25 @@ pub struct EventPayload {
     /// happens in the applier where it has the target struct
     /// available.
     pub fields: serde_json::Value,
+    /// Of an `*.updated` event: which of `fields` it changed (§19.3). The others
+    /// are there for a device that lost the row, and may be old. None where it
+    /// speaks of all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<String>>,
 }
 
-/// Payload for `*.updated` events. Same shape as `EventPayload`
-/// but `fields` carries ONLY the touched columns — the applier
-/// merges them into the existing row. Untouched columns survive
-/// the merge intact, which is the foundation of the field-level
-/// auto-merge in §19.3.
+impl EventPayload {
+    /// A whole row.
+    pub fn new(id: String, fields: serde_json::Value) -> Self {
+        Self {
+            id,
+            fields,
+            changed: None,
+        }
+    }
+}
+
+/// Payload for `*.updated` events ([`EventPayload::changed`]).
 pub type PartialPayload = EventPayload;
 
 /// Payload for `*.deleted` events — only the id. We carry the id
@@ -694,13 +718,13 @@ mod tests {
             timestamp: chrono::DateTime::parse_from_rfc3339("2025-05-12T09:14:22.341Z")
                 .unwrap()
                 .with_timezone(&Utc),
-            event: SyncEvent::EventCreated(EventPayload {
-                id: "cal_evt_abc123".into(),
-                fields: serde_json::json!({
+            event: SyncEvent::EventCreated(EventPayload::new(
+                "cal_evt_abc123".into(),
+                serde_json::json!({
                     "title": "Teammeeting",
                     "start": "2025-05-15T10:00:00Z",
                 }),
-            }),
+            )),
         };
         let encoded = serde_json::to_string(&env).unwrap();
         // The serde flatten contract puts `type` at the top level.
@@ -713,11 +737,10 @@ mod tests {
     fn task_updated_carries_a_partial_diff() {
         let env = EventEnvelope::new(
             fixture_device_id(),
-            SyncEvent::TaskUpdated(EventPayload {
-                id: "task-1".into(),
-                // Only the touched fields.
-                fields: serde_json::json!({ "status": "completed" }),
-            }),
+            SyncEvent::TaskUpdated(EventPayload::new(
+                "task-1".into(),
+                serde_json::json!({ "status": "completed" }),
+            )),
         );
         let encoded = serde_json::to_string(&env).unwrap();
         assert!(encoded.contains(r#""type":"task.updated""#));
@@ -817,59 +840,23 @@ mod tests {
         // ones we don't otherwise exercise.
         let dev = fixture_device_id();
         let payloads: Vec<SyncEvent> = vec![
-            SyncEvent::EventCreated(EventPayload {
-                id: "1".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::EventUpdated(EventPayload {
-                id: "1".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::EventCreated(EventPayload::new("1".into(), serde_json::json!({}))),
+            SyncEvent::EventUpdated(EventPayload::new("1".into(), serde_json::json!({}))),
             SyncEvent::EventDeleted(IdPayload { id: "1".into() }),
-            SyncEvent::TaskCreated(EventPayload {
-                id: "2".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::TaskUpdated(EventPayload {
-                id: "2".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::TaskCreated(EventPayload::new("2".into(), serde_json::json!({}))),
+            SyncEvent::TaskUpdated(EventPayload::new("2".into(), serde_json::json!({}))),
             SyncEvent::TaskDeleted(IdPayload { id: "2".into() }),
-            SyncEvent::TaskListCreated(EventPayload {
-                id: "3".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::TaskListUpdated(EventPayload {
-                id: "3".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::TaskListCreated(EventPayload::new("3".into(), serde_json::json!({}))),
+            SyncEvent::TaskListUpdated(EventPayload::new("3".into(), serde_json::json!({}))),
             SyncEvent::TaskListDeleted(IdPayload { id: "3".into() }),
-            SyncEvent::SectionCreated(EventPayload {
-                id: "s1".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::SectionUpdated(EventPayload {
-                id: "s1".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::SectionCreated(EventPayload::new("s1".into(), serde_json::json!({}))),
+            SyncEvent::SectionUpdated(EventPayload::new("s1".into(), serde_json::json!({}))),
             SyncEvent::SectionDeleted(IdPayload { id: "s1".into() }),
-            SyncEvent::CalendarCreated(EventPayload {
-                id: "4".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::CalendarUpdated(EventPayload {
-                id: "4".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::CalendarCreated(EventPayload::new("4".into(), serde_json::json!({}))),
+            SyncEvent::CalendarUpdated(EventPayload::new("4".into(), serde_json::json!({}))),
             SyncEvent::CalendarDeleted(IdPayload { id: "4".into() }),
-            SyncEvent::ColorLabelCreated(EventPayload {
-                id: "5".into(),
-                fields: serde_json::json!({}),
-            }),
-            SyncEvent::ColorLabelUpdated(EventPayload {
-                id: "5".into(),
-                fields: serde_json::json!({}),
-            }),
+            SyncEvent::ColorLabelCreated(EventPayload::new("5".into(), serde_json::json!({}))),
+            SyncEvent::ColorLabelUpdated(EventPayload::new("5".into(), serde_json::json!({}))),
             SyncEvent::ColorLabelDeleted(IdPayload { id: "5".into() }),
             SyncEvent::PluginInstalled(PluginPayload {
                 id: "p".into(),
@@ -918,9 +905,9 @@ mod tests {
                 key: "k".into(),
                 value: serde_json::json!(42),
             }),
-            SyncEvent::EventLocalRemindersSet(EventPayload {
-                id: "cal-1 ev-1".into(),
-                fields: serde_json::json!({
+            SyncEvent::EventLocalRemindersSet(EventPayload::new(
+                "cal-1 ev-1".into(),
+                serde_json::json!({
                     "calendar_id": "cal-1",
                     "event_id": "ev-1",
                     "reminders": [{"kind": {"type": "relative", "minutes_before": 60}, "sound": null}],
@@ -928,16 +915,16 @@ mod tests {
                     "starts_at": "2026-06-15T09:00:00Z",
                     "updated_at": "2026-06-01T10:00:00Z",
                 }),
-            }),
-            SyncEvent::TaskLocalRemindersSet(EventPayload {
-                id: "list-1 t-1".into(),
-                fields: serde_json::json!({
+            )),
+            SyncEvent::TaskLocalRemindersSet(EventPayload::new(
+                "list-1 t-1".into(),
+                serde_json::json!({
                     "list_id": "list-1",
                     "task_id": "t-1",
                     "reminders": [],
                     "updated_at": "2027-01-01T10:00:00Z",
                 }),
-            }),
+            )),
         ];
         for payload in payloads {
             let env = EventEnvelope::new(dev.clone(), payload);

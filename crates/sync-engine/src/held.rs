@@ -18,13 +18,21 @@ use sync_core::{
 
 use crate::snapshot::{read_body, AperioSnapshotBody, SnapshotRowClock};
 use crate::whitelist::is_synced_key;
+use crate::RowClock;
 
-/// A row, as the change that writes or deletes it whole. `at` is when it changed last, where
-/// that is known.
+/// A row, as the change that writes or deletes it whole, and its clock where it has one.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldRow {
     pub change: SyncEvent,
-    pub at: Option<DateTime<Utc>>,
+    pub clock: Option<RowClock>,
+}
+
+impl HeldRow {
+    /// A row that says itself when it was written last, where it does.
+    fn new(change: SyncEvent, at: Option<DateTime<Utc>>) -> Self {
+        let clock = RowClock::stamped(None, at);
+        Self { change, clock }
+    }
 }
 
 /// The rows of a device, each before what is in it or names it, and what it deleted last.
@@ -38,7 +46,9 @@ impl Held {
         let mut there = HashSet::new();
         for row in &mut rows {
             if let Some(key) = row.change.row_key() {
-                row.at = row.at.max(clocks.get(&key).map(|clock| clock.changed));
+                let clock = clocks.get(&key).map(|clock| RowClock::from(*clock));
+                let written = row.clock.as_ref().map(|clock| clock.changed);
+                row.clock = RowClock::stamped(clock, written);
                 there.insert(key);
             }
         }
@@ -49,8 +59,7 @@ impl Held {
                 true => (key.deletion()?, clock.written.unwrap_or(clock.changed)),
                 false => (emptied(key, clock.changed)?, clock.changed),
             };
-            let at = Some(at);
-            Some(HeldRow { change, at })
+            Some(HeldRow::new(change, Some(at)))
         }));
         in_order(&mut rows);
         Ok(Self(rows))
@@ -97,7 +106,7 @@ fn emptied(key: &RowKey, at: DateTime<Utc>) -> Option<SyncEvent> {
         "day_log" => {
             let id = key.id.clone();
             let fields = serde_json::to_value(DayLog::empty(id.parse().ok()?, at)).ok()?;
-            Some(SyncEvent::DayLogSet(EventPayload { id, fields }))
+            Some(SyncEvent::DayLogSet(EventPayload::new(id, fields)))
         }
         "setting" if is_synced_key(&key.id) => Some(SyncEvent::SettingsUpdated(SettingsPayload {
             key: key.id.clone(),
@@ -110,7 +119,7 @@ fn emptied(key: &RowKey, at: DateTime<Utc>) -> Option<SyncEvent> {
 /// The changes that leave nothing of what `snapshot` says is empty, or deleted though this
 /// device `held` it and other rows go with it. Whatever else is deleted is weighed for itself.
 pub(crate) fn gone_in(snapshot: &Snapshot, held: &Held) -> SyncResult<Vec<SyncEvent>> {
-    let body = read_body(&snapshot.body)?;
+    let body = read_body(snapshot)?;
     let rows = rows_of(&body)?;
     let there = rows.iter().filter_map(|row| row.change.row_key());
     let there: HashSet<RowKey> = there.collect();
@@ -138,7 +147,7 @@ fn clocks_of(body: &AperioSnapshotBody) -> impl Iterator<Item = (RowKey, &Snapsh
 
 /// The rows `snapshot` says something of, those deleted among them.
 pub fn rows_named(snapshot: &Snapshot) -> SyncResult<HashSet<RowKey>> {
-    let body = read_body(&snapshot.body)?;
+    let body = read_body(snapshot)?;
     let clocks = clocks_of(&body).map(|(key, _)| key);
     let rows = rows_of(&body)?;
     let rows = rows.iter().filter_map(|row| row.change.row_key());
@@ -156,10 +165,7 @@ fn rows_of(body: &AperioSnapshotBody) -> SyncResult<Vec<HeldRow>> {
     ) -> SyncResult<()> {
         let fields = serde_json::to_value(row)?;
         let id = id.into();
-        rows.push(HeldRow {
-            change: change(EventPayload { id, fields }),
-            at,
-        });
+        rows.push(HeldRow::new(change(EventPayload::new(id, fields)), at));
         Ok(())
     }
     let written = |at: &str| {
@@ -211,20 +217,20 @@ fn rows_of(body: &AperioSnapshotBody) -> SyncResult<Vec<HeldRow>> {
         let at = written(&it.updated_at);
         row(all, SyncEvent::TaskLocalRemindersSet, it.sync_id(), it, at)?;
     }
-    all.extend(body.settings.iter().map(|(key, value)| HeldRow {
-        change: SyncEvent::SettingsUpdated(SettingsPayload::stored(key, value)),
-        at: None,
+    all.extend(body.settings.iter().map(|(key, value)| {
+        let change = SyncEvent::SettingsUpdated(SettingsPayload::stored(key, value));
+        HeldRow::new(change, None)
     }));
-    all.extend(body.accounts.iter().map(|it| HeldRow {
-        change: SyncEvent::AccountCreated(AccountPayload {
+    all.extend(body.accounts.iter().map(|it| {
+        let change = SyncEvent::AccountCreated(AccountPayload {
             id: it.id.clone(),
             adapter_kind: it.adapter_kind.clone(),
             display_name: it.display_name.clone(),
             config_json: it.config_json.clone(),
             created_at: it.created_at.clone(),
             updated_at: it.updated_at.clone(),
-        }),
-        at: None,
+        });
+        HeldRow::new(change, None)
     }));
     Ok(std::mem::take(all))
 }
@@ -241,8 +247,10 @@ pub(crate) struct Link {
 pub(crate) fn links_of(change: &SyncEvent) -> Vec<Link> {
     const LABEL: (&str, &str, bool) = ("color_label", "color_label", false);
     let (row, links): (_, &[(&'static str, &str, bool)]) = match change {
-        SyncEvent::EventCreated(row) => (row, &[("calendar_id", "calendar", true), LABEL]),
-        SyncEvent::TaskCreated(row) => {
+        SyncEvent::EventCreated(row) | SyncEvent::EventUpdated(row) => {
+            (row, &[("calendar_id", "calendar", true), LABEL])
+        }
+        SyncEvent::TaskCreated(row) | SyncEvent::TaskUpdated(row) => {
             let links = &[
                 ("list_id", "task_list", true),
                 ("parent_id", "task", true),
@@ -251,7 +259,7 @@ pub(crate) fn links_of(change: &SyncEvent) -> Vec<Link> {
             ];
             (row, links)
         }
-        SyncEvent::TaskListCreated(row) => {
+        SyncEvent::TaskListCreated(row) | SyncEvent::TaskListUpdated(row) => {
             let links = &[
                 ("embedded_in_calendar", "calendar", true),
                 ("parent_id", "task_list", false),
@@ -259,8 +267,12 @@ pub(crate) fn links_of(change: &SyncEvent) -> Vec<Link> {
             ];
             (row, links)
         }
-        SyncEvent::SectionCreated(row) => (row, &[("list_id", "task_list", true), LABEL]),
-        SyncEvent::CalendarCreated(row) | SyncEvent::DayMarkerWritten(row) => (row, &[LABEL]),
+        SyncEvent::SectionCreated(row) | SyncEvent::SectionUpdated(row) => {
+            (row, &[("list_id", "task_list", true), LABEL])
+        }
+        SyncEvent::CalendarCreated(row)
+        | SyncEvent::CalendarUpdated(row)
+        | SyncEvent::DayMarkerWritten(row) => (row, &[LABEL]),
         SyncEvent::EventLocalRemindersSet(row) => {
             let links = &[
                 ("calendar_id", "calendar", true),
@@ -288,16 +300,42 @@ pub(crate) fn links_of(change: &SyncEvent) -> Vec<Link> {
 
 /// Has `change` name nothing in `field`.
 pub(crate) fn unlink(change: &mut SyncEvent, field: &str) {
-    if let SyncEvent::EventCreated(row)
-    | SyncEvent::TaskCreated(row)
-    | SyncEvent::TaskListCreated(row)
-    | SyncEvent::SectionCreated(row)
-    | SyncEvent::CalendarCreated(row)
-    | SyncEvent::DayMarkerWritten(row) = change
-    {
+    if let Some(row) = row_in(change) {
         if let Some(fields) = row.fields.as_object_mut() {
             fields.insert(field.to_owned(), Value::Null);
         }
+    }
+}
+
+/// Has `change` leave `fields` as they are in the row that stands `here`.
+pub(crate) fn leave(change: &mut SyncEvent, fields: &[&str], here: &Value) {
+    let Some(row) = row_in(change) else { return };
+    if let Some(changed) = &mut row.changed {
+        changed.retain(|name| !fields.contains(&name.as_str()));
+    }
+    if let Some(told) = row.fields.as_object_mut() {
+        for field in fields {
+            let stays = here.get(field).cloned().unwrap_or(Value::Null);
+            told.insert((*field).to_owned(), stays);
+        }
+    }
+}
+
+/// The row a change that names others tells, whole or in part.
+fn row_in(change: &mut SyncEvent) -> Option<&mut EventPayload> {
+    match change {
+        SyncEvent::EventCreated(row)
+        | SyncEvent::EventUpdated(row)
+        | SyncEvent::TaskCreated(row)
+        | SyncEvent::TaskUpdated(row)
+        | SyncEvent::TaskListCreated(row)
+        | SyncEvent::TaskListUpdated(row)
+        | SyncEvent::SectionCreated(row)
+        | SyncEvent::SectionUpdated(row)
+        | SyncEvent::CalendarCreated(row)
+        | SyncEvent::CalendarUpdated(row)
+        | SyncEvent::DayMarkerWritten(row) => Some(row),
+        _ => None,
     }
 }
 
@@ -309,17 +347,18 @@ mod tests {
 
     fn row(minutes: i64, change: SyncEvent) -> HeldRow {
         let at = Some(DateTime::UNIX_EPOCH + Duration::minutes(minutes));
-        HeldRow { change, at }
+        HeldRow::new(change, at)
     }
 
     fn fields(id: &str, fields: Value) -> EventPayload {
         let id = id.into();
-        EventPayload { id, fields }
+        EventPayload::new(id, fields)
     }
 
     fn ids(held: &Held) -> Vec<(String, i64)> {
         let rows = held.0.iter().map(|row| {
-            let minutes = (row.at.unwrap() - DateTime::UNIX_EPOCH).num_minutes();
+            let at = row.clock.as_ref().unwrap().changed;
+            let minutes = (at - DateTime::UNIX_EPOCH).num_minutes();
             (row.change.row_key().unwrap().id, minutes)
         });
         rows.collect()

@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 mod applier;
+mod changed;
 mod compactor;
 // Cross-component round-trip tests (two orchestrator stacks over one
 // shared local-FS remote) — test-only, so a plain `mod tests` inside a
@@ -37,13 +38,16 @@ mod coverage_round_tests;
 mod growth_refetch_tests;
 mod held;
 mod orchestrator;
+mod own_dataset;
 pub mod pushed;
+mod row_clock;
 mod snapshot;
 mod writer;
 pub use applier::{
     conflict_still_genuine, lift_rule_zone, take_remote_event_field, take_remote_task_field,
     ApplyReport, EventLogApplier, HeldSecret, PassContext, WrittenOver,
 };
+pub use changed::{change_of, stays_of};
 pub use compactor::{
     CompactionReport, Compactor, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, DEFAULT_MAX_LOGS,
     PREF_BYTES_SINCE_SNAPSHOT, PREF_LOGS_SINCE_SNAPSHOT, PREF_MAX_AGE_DAYS, PREF_MAX_BYTES,
@@ -58,6 +62,8 @@ pub use orchestrator::{
     SYNC_LEFTOVERS_TRIED_AT_PREF_KEY, SYNC_LEFTOVER_TAILS_PREF_KEY, SYNC_OWN_NEWEST_LOG_PREF_KEY,
     SYNC_TORN_SEEN_PREF_KEY, SYNC_UNREADABLE_LOGS_PREF_KEY,
 };
+pub use own_dataset::{is_own_dataset, SYNC_DATASET_PREF_KEY, WITHOUT_ID};
+pub use row_clock::{FieldTimes, RowClock, RowWrite};
 pub use snapshot::{
     AperioSnapshotBody, SnapshotAccount, SnapshotApplyOutcome, SnapshotBuilder, SnapshotCredential,
     SnapshotRowClock,
@@ -158,6 +164,19 @@ pub struct SyncStatus {
     /// Decorated by the host; matches `sync_core::SyncError::code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error_code: Option<String>,
+    /// What the dataset was refused for when this device looked at it last, where somebody has to
+    /// answer to it. It stays while the storage cannot be reached.
+    #[serde(skip)]
+    pub refused: Option<Refused>,
+}
+
+/// Why this device does not go on with the dataset it found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    /// As [`sync_core::SyncError::code`].
+    pub code: &'static str,
+    /// Whether the dataset there is encrypted.
+    pub is_encrypted: bool,
 }
 
 // ─────────────────────────────────── secrets ───────────────────────────────
@@ -354,7 +373,9 @@ pub trait SyncStore: Send + Sync {
         key: &sync_core::RowKey,
         at: DateTime<Utc>,
         write: RowWrite,
-    ) -> Result<(), StoreError>;
+    ) -> Result<(), StoreError> {
+        self.advance_row_clocks(&[(key.clone(), RowClock::of(at, write))])
+    }
     /// As [`Self::advance_row_clock`] for a row of unknown time that holds a
     /// change this device had applied: the clock is marked
     /// [`RowClock::seeded`]. A clock already known stays known.
@@ -363,12 +384,18 @@ pub trait SyncStore: Send + Sync {
         key: &sync_core::RowKey,
         at: DateTime<Utc>,
         write: RowWrite,
-    ) -> Result<(), StoreError>;
+    ) -> Result<(), StoreError> {
+        let clock = RowClock {
+            seeded: true,
+            ..RowClock::of(at, write)
+        };
+        self.advance_row_clocks(&[(key.clone(), clock)])
+    }
     /// Every row's clock, for the snapshot. A kind this version does not
     /// know is left out.
     fn row_clocks(&self) -> Result<Vec<(sync_core::RowKey, RowClock)>, StoreError>;
-    /// Move many rows' clocks forward at once — a snapshot's, all or none;
-    /// each time never back.
+    /// Move rows' clocks forward, all or none: each is [joined](RowClock::joined) with
+    /// what is known of the row.
     fn advance_row_clocks(
         &self,
         clocks: &[(sync_core::RowKey, RowClock)],
@@ -437,52 +464,6 @@ impl ConflictKind {
             "calendar" => Some(ConflictKind::Calendar),
             "color_label" => Some(ConflictKind::ColorLabel),
             _ => None,
-        }
-    }
-}
-
-/// A synced row's clock (`sync_row_clock`, DESIGN-sync-snapshot-coverage.md):
-/// an older change does not win over a newer one, even when it arrives later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowClock {
-    /// The newest change the row has seen, of any kind.
-    pub changed: DateTime<Utc>,
-    /// The newest change that wrote the whole row — a create, a whole-row
-    /// update or a delete. `None` while only field merges touched it.
-    pub written: Option<DateTime<Utc>>,
-    /// That newest whole-row write was a delete. A row gone without one —
-    /// its list, calendar or parent task was deleted and took it along — is
-    /// not deleted itself, and an edit moving it elsewhere still applies
-    /// (review rounds 3 and 5 of #130).
-    pub deleted: bool,
-    /// Only seeded: a change this device had applied set it, on a row of
-    /// unknown time ([`SyncStore::seed_row_clock`]). The row holds that
-    /// change or a newer one, so the next catch-up holds an applied change
-    /// here too; the first newer change taken on the row makes its time
-    /// known (review round 5 of #130).
-    pub seeded: bool,
-}
-
-/// How a change writes its row, for the row's clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowWrite {
-    /// A field merge: the change time only.
-    Fields,
-    /// The whole row: a create or a whole-row update.
-    Whole,
-    /// A delete.
-    Delete,
-}
-
-impl RowWrite {
-    /// How `event` writes its row.
-    pub fn of(event: &sync_core::SyncEvent) -> Self {
-        if event.is_delete() {
-            RowWrite::Delete
-        } else if event.merges_fields() {
-            RowWrite::Fields
-        } else {
-            RowWrite::Whole
         }
     }
 }
