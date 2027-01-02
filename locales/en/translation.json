@@ -828,7 +828,7 @@
     "notSent": "Not everything uploaded",
     "authFailed": "Sign-in failed",
     "hostKeyChanged": "Server key changed",
-    "adoptEncryptionRequired": "Encryption set up — enter passphrase",
+    "waitsForYou": "Waiting for your answer",
     "sustainedFailure": "Repeatedly failing",
     "off": "Sync off",
     "schemaTooOld": "Update required",
@@ -838,16 +838,45 @@
     "announceConflict_one": "A new sync conflict needs your decision.",
     "announceConflict_other": "{{count}} sync conflicts need your decision.",
     "announceFailure": "Sync failed: {{message}}",
+    "announceQuestion": "Syncing is waiting for your answer: {{question}}.",
     "announceAuthFailed": "Sync sign-in failed. Please check your sync credentials in the settings.",
     "announceSchemaTooOld": "Update Aperio on this device: a newer one wrote the sync dataset.",
     "outdated": "Update Aperio on this device to sync again. The sync dataset needs version {{required}} or newer of Aperio's core; version {{running}} runs here. Until then you go on with the data of this device, and your changes stay on it."
   },
-  "syncStaleResume": {
-    "title": "This device was offline for a while",
-    "mergeHint": "Local changes you made while offline are kept in the local push queue and will be sent to the other devices on the next sync round.",
-    "actionContinue": "Continue",
-    "applying": "Downloading snapshot …",
-    "doneAnnouncement": "Snapshot applied: {{applied}} events updated locally."
+  "syncQuestion": {
+    "later": "Later",
+    "snapshot": {
+      "title": "This device was offline for a long time",
+      "text": "Aperio fetches the current state from the sync storage and merges it with what you changed here in the meantime. None of your changes are lost.",
+      "yes": "Continue",
+      "busy": "Fetching the current state …",
+      "done": "The current state is here: {{applied}} entries updated on this device."
+    },
+    "passphrase": {
+      "title": "The dataset is encrypted now",
+      "text": "Enter the passphrase of the dataset to go on syncing here. Until then your changes stay on this device.",
+      "yes": "Unlock and continue",
+      "busy": "Unlocking …"
+    },
+    "otherKey": {
+      "title": "This device cannot open the dataset",
+      "text": "The dataset is encrypted, and the key on this device does not fit it. Enter the passphrase of the dataset to go on syncing. Until then, your changes stay on this device.",
+      "yes": "Unlock and continue",
+      "busy": "Unlocking …"
+    },
+    "plainText": {
+      "title": "Encryption was switched off on another device",
+      "text": "If you switch it off here too, whatever this device syncs is readable in the sync storage. The credentials of your accounts are not part of that, they stay on this device. Until you decide, your changes stay here as well.",
+      "yes": "Switch it off here too",
+      "busy": "Switching off …",
+      "done": "Encryption switched off. Syncing continues."
+    },
+    "joining": {
+      "title": "The sync storage holds another dataset",
+      "text": "Maybe syncing was started over on another device, or the account now leads to another folder or server. Aperio changed nothing there, and your changes stay on this device. You can merge the data of this device with the dataset, or choose another account in the sync settings.",
+      "yes": "Merge …",
+      "busy": "Reading the dataset …"
+    }
   },
   "dialogs": {
     "sendInvitation": {
@@ -1350,6 +1379,8 @@
         "devicesGroupLabel": "Registered devices",
         "devicesSelectorLabel": "Registered devices",
         "devicesIntro": "Every device that has ever connected to this dataset is listed here. Entries left behind by reinstalls or test devices stay put and keep old log files alive — removing them clears up both.",
+        "filesUnread_one": "One file from “{{device}}” in the sync folder cannot be read. What it holds is missing on this device; Aperio goes on syncing everything else.",
+        "filesUnread_other": "{{count}} files from “{{device}}” in the sync folder cannot be read. What they hold is missing on this device; Aperio goes on syncing everything else.",
         "devicesStatusNone": "No device besides this one is registered.",
         "devicesStatus_one": "One other device is registered.",
         "devicesStatus_other": "{{count}} other devices are registered.",
@@ -1385,6 +1416,11 @@
         "errorKeyMismatch": "This device still holds an encryption key from an earlier setup — the system keychain keeps it even when Aperio's data folder is deleted — and it does not open this dataset. Nothing was changed.",
         "errorDecryption": "Wrong sync passphrase.",
         "errorAlreadyRunning": "A sync is already running.",
+        "errorForbidden": "The sync storage denies access. Check whether the account may read and write there.",
+        "errorBusy": "The sync storage is overloaded right now. Aperio tries again by itself.",
+        "errorStaleDevice": "This device was offline for a long time and needs the current state first.",
+        "errorOtherDataset": "The sync storage holds another dataset than the one this device syncs with.",
+        "errorEncryptionOff": "The dataset is no longer encrypted, but this device still encrypts.",
         "e2eActive": "🔒 End-to-end encryption active",
         "e2eInactive": "End-to-end encryption disabled",
         "credentialsSyncedNote": "Account credentials (passwords and tokens) sync end-to-end encrypted, so your accounts work on every device without re-entering them.",
@@ -1404,8 +1440,8 @@
         "passphraseChangeErrorAuth": "The current passphrase is not correct.",
         "disableE2eAction": "Disable encryption",
         "disableE2eRunning": "Disabling encryption …",
-        "disableE2eHint": "Disabling encryption rewrites every log and snapshot on the sync store as plaintext. Synced account credentials are removed from the sync store and kept only in this device's keychain. Other connected devices will need to be re-onboarded after this completes — their stored key won't match the new plaintext format.",
-        "disableE2eConfirm": "Disable end-to-end encryption on this dataset? Every log and snapshot is rewritten as plaintext, and your synced account credentials are removed from the sync store (they stay in this device's keychain). Other connected devices will need to be re-onboarded — their stored key no longer matches. This cannot be undone without re-enabling encryption from scratch.",
+        "disableE2eHint": "Disabling encryption rewrites every log and snapshot on the sync store as plaintext. Synced account credentials are removed from the sync store and kept only in this device's keychain. Your other devices ask afterwards whether encryption should be switched off there too, and wait with syncing until then.",
+        "disableE2eConfirm": "Disable end-to-end encryption on this dataset? Every log and snapshot is rewritten as plaintext, and your synced account credentials are removed from the sync store (they stay in this device's keychain). Your other devices ask afterwards whether encryption should be switched off there too, and wait with syncing until then. This cannot be undone without re-enabling encryption from scratch.",
         "disableE2eErrorNeedsPassphrase": "Please enter the current passphrase above first.",
         "disableE2eOkAnnouncement": "Encryption disabled. {{logs}} log files rewritten as plaintext.",
         "enableE2eTitle": "Enable end-to-end encryption",
@@ -1418,11 +1454,7 @@
         "enableE2eErrorNeedsPassphrase": "Please choose a passphrase first.",
         "enableE2eErrorConflict": "Another device just turned encryption on for this dataset. Enter the passphrase that device chose to continue syncing.",
         "enableE2eOkAnnouncement": "Encryption enabled. {{logs}} log files re-uploaded as ciphertext.",
-        "adoptRemoteE2eTitle": "Encryption was enabled on another device",
-        "adoptRemoteE2eHint": "Another device on this dataset has turned on end-to-end encryption. Enter the passphrase that device chose to continue syncing here.",
         "adoptRemoteE2ePassphraseLabel": "Dataset passphrase",
-        "adoptRemoteE2eAction": "Unlock and continue",
-        "adoptRemoteE2eRunning": "Unlocking …",
         "adoptRemoteE2eOk": "Encryption unlocked. Resuming sync.",
         "intervalMoved": "How often this device syncs is set by the refresh interval under General. It also covers calendars, tasks and contacts, with or without sync.",
         "beginAsk": {
@@ -1442,7 +1474,8 @@
           "neverCompacted": "never compacted",
           "devices_one": "device: {{names}}",
           "devices_other": "devices: {{names}}",
-          "both": "{{snapshot}}; {{devices}}"
+          "both": "{{snapshot}}; {{devices}}",
+          "readable": "This device encrypts, the dataset there is readable: what you sync here will be readable too."
         }
       },
       "dayMarkers": {

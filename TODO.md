@@ -139,47 +139,18 @@ Gebaut; Entscheidungen und Grenzen in
 
 ### B3 · Abgleich zwischen den Geräten (§19) `[~]`
 
-- [ ] **Eine einzige unlesbare Datei hält den ganzen Abgleich auf.** Lässt sich
-  eine Datei im Sync-Ordner nicht lesen oder (mit Verschlüsselung) nicht
-  entschlüsseln, scheitern Beitritt und Wiederaufnahme, das Nachholen versucht es
-  stündlich. Adapter sollten so eine Datei mit Warnung überspringen und
-  benennen (Prüfrunde 2, U5; `encrypting_adapter.rs`, `fetch_new_logs`).
-- [ ] **Ein Gerät mit altem Stand schreibt alte Felder als neu zurück.** Termine
-  und Aufgaben schicken in `*.updated` die ganze Zeile. Abhilfe: nur geänderte
-  Felder senden (Prüfrunde 2, U9).
-- [ ] **Ein Ereignis, das nie angewendet werden kann** (etwa eine Aufgabe in einer
-  inzwischen gelöschten Liste), wird nie als angewendet vermerkt: Seine Datei
-  bleibt für immer, und das Gerät nennt keine Kennungen mehr (Prüfrunde 2, K4).
-  Dauerhafte Fehler nach einigen Versuchen als gehalten führen?
-- [ ] **Der Datensatz braucht eine Kennung.** Fängt ein Gerät neu an, lädt ein
-  anderes, das weiterläuft, seine alten Ereignisse in den neuen Datensatz.
-  Abhilfe: eine Kennung in `meta.json`, bei Abweichung nichts hochladen bis zum
-  Neubeitritt. Dazu die Gegenrichtung der Verschlüsselung: Ein Gerät mit E2E in
-  einem Datensatz, den ein anderes wieder unverschlüsselt gemacht hat, lädt
-  Verschlüsseltes hinein, und während des Einschaltens kann ein unverschlüsseltes
-  Gerät noch einen lesbaren Schnappschuss schreiben. Braucht eine eigene Meldung
-  in beiden Oberflächen (neu beitreten oder E2E ausschalten).
+- [ ] **Eine ältere Kopie desselben Datensatzes** an einem anderen Ort trägt
+  dieselbe Kennung: Führt das Konto nach einer Bearbeitung dorthin, fragt Aperio
+  nicht, und was in der Kopie fehlt, fehlt dort weiter. Den Ort auf der Seite
+  des Abgleichs neu zu wählen führt beide ganz zusammen
+  (DESIGN-sync-robust.md, Abschnitt C).
+- [ ] **Lesbares in einem verschlüsselten Datensatz wird angenommen.** Ein
+  Schnappschuss, der dort unverschlüsselt liegt, wird gelesen und mit der
+  nächsten Runde verschlüsselt. Anders ginge das Einschalten nicht, solange der
+  Rest nachkommt. Wer in den Speicher schreiben kann, ohne die Passphrase zu
+  kennen, könnte so aber einen eigenen unterschieben. Ein Schnappschuss könnte
+  sagen, zu welcher Umstellung er gehört (DESIGN-sync-robust.md, Abschnitt D).
 - [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Gerät, das die August-Übernahme auf eine eigene Ordner-Zeile zeigen ließ, verliert diesen Ordner aber beim Trennen mit der Zeile (wie vorher) und kann danach ebenfalls keinen setzen. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
-- [~] **Am Konto, über das ein Gerät abgleicht, einen anderen Ordner oder Server
-  eintragen:** Es gilt ab dem nächsten Start, ohne Frage (Prüfrunde 2026-12-31).
-  Liegt dort kein Datensatz, sagt es die nächste Runde, und es entsteht keiner.
-  Liegt dort ein anderer, gilt das alte Lesezeichen weiter, und sein
-  Schnappschuss wird nicht geholt. Es müsste sein, als wähle man den Ort auf der
-  Seite des Abgleichs neu, mit derselben Frage, ob zusammengeführt werden soll:
-  beim Start mit dem gemerkten Ort (`sync.place`) vergleichen und dann wie
-  `SyncHost::select` vorgehen. Zwei Fälle ziehen sogar in der laufenden Sitzung
-  um: Wer sich am Konto als eine andere Person anmeldet (Google, Dropbox), und wer
-  nach dem Eintragen die Verschlüsselung ausschaltet.
-- [~] **Passwörter beim Mitgehen mit der Verschlüsselung eines anderen Geräts.**
-  `adopt_encryption` meldet sie mit der Uhrzeit von jetzt: Ein neueres Passwort im
-  Datensatz wird überschrieben (Prüfrunde 2026-12-30). Denselben Weg nehmen wie
-  das Wählen eines Datensatzes (`repeat_credentials_of`), das es seit 2027-01-01
-  richtig macht.
-- [~] **Der Abgleich liest „verboten“ als Anmeldung.** `sync_error`
-  (`crates/plugin-core/src/shim/sync.rs`) macht aus `FORBIDDEN` einen
-  Anmeldefehler, und der WebDAV-Adapter tut es mit 403 selbst. `SyncError` kennt
-  auch keine Auslastung: Sie kommt als Netzfehler an (Planung von PR 7,
-  2026-10-23).
 - [ ] Gruppe, eigene Erinnerungen und „nicht derselbe Termin“ gehen
   gleich nach dem Schreiben an die anderen Geräte; endet Aperio genau
   dazwischen, erfahren sie es nicht (§4.13).
@@ -5053,6 +5024,24 @@ Verschieben zusätzlich EXDATE auf die Quell-Serie (Create-then-exclude, kein Da
 
 #### B3 · Sync-Restpunkte (§19) — erledigte Punkte
 
+- [x] **Der Abgleich hält weniger leicht an und gerät nicht durcheinander**
+  (2027-01-02, DESIGN-sync-robust.md):
+  - Eine Datei, die sich nicht lesen oder entschlüsseln lässt, hält Beitritt,
+    Wiederaufnahme und Nachholen nicht mehr auf; die Seite des Abgleichs nennt
+    das Gerät, von dem sie stammt.
+  - Eine Änderung nennt ihre Felder, und die Uhr einer Zeile kennt jedes Feld:
+    Ein Gerät mit altem Stand überschreibt mit einem neuen Titel keinen neueren
+    Ort mehr.
+  - Der Datensatz hat eine Kennung. Wurde er neu begonnen, oder führt das Konto
+    jetzt zu einem anderen Ordner oder Server, hält das Gerät an und fragt, ob
+    zusammengeführt werden soll.
+  - Verschlüsselung: Hat ein anderes Gerät sie ausgeschaltet, fragt dieses
+    ebenfalls. Umgestellt ist sie mit `meta.json`, die Dateien folgen gleich und
+    mit den nächsten Runden. Beim Mitgehen gilt das neuere Passwort eines Kontos.
+  - „Meine behalten“ in einem Konflikt erreicht auch die anderen Geräte.
+  - Was in etwas Gelöschtem steckt und nie mehr passt, gilt als erledigt.
+  - „Verboten“ und „ausgelastet“ sind eigene Fehler und keine abgelehnte
+    Anmeldung.
 - [x] Schema-Versions-Nachlauf (§19.13): Der Compactor hebt `meta.json.schema_version` + `min_app_version` an, sobald diese App ein neueres **Sync-Wire-Format** schreibt (der frisch erzeugte Snapshot *ist* das migrierte Artefakt). **Klarstellung:** Der Audit hatte lokale SQLite-Migrationen (`db::CURRENT_SCHEMA_VERSION = 26`) mit dem Sync-Format (`sync_core::SCHEMA_VERSION = 1`) verwechselt — getrennte Dinge; die Versions-*Prüfung* (`ensure_compatible` beim Sync-Start) war bereits implementiert.
 - [x] **Ein Datensatz, der am Abgleichort verschwunden ist, ist ein Fehler** (2027-01-01, [aperio-cal/aperio#493](https://github.com/aperio-cal/aperio/pull/493)).
   ↳ Bis dahin lief die Runde durch und lud ihre Änderungen in einen leeren Ordner. Jetzt sagt Aperio, dass dort nichts mehr liegt, und fragt, ob dieses Gerät neu beginnen soll. Ein Beitritt führt beide Seiten Zeile für Zeile zusammen, die neuere gilt; scheitert er, steht alles wieder wie vorher, auch Passwörter und Schlüssel.

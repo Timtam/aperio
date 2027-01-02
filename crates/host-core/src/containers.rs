@@ -17,6 +17,7 @@ use cal_core::{
 };
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
+use sync_engine::{change_of, ConflictKind};
 
 use crate::cache::{CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope};
 use crate::db::DbHandle;
@@ -57,10 +58,7 @@ pub enum Renamed {
 
 /// `row` as the other devices are told of it.
 fn told<T: Serialize>(id: &str, row: &T) -> EventPayload {
-    EventPayload {
-        id: id.to_owned(),
-        fields: serde_json::to_value(row).unwrap_or_default(),
-    }
+    EventPayload::new(id.to_owned(), serde_json::to_value(row).unwrap_or_default())
 }
 
 impl ContainerHost<'_> {
@@ -124,9 +122,10 @@ impl ContainerHost<'_> {
                 break;
             }
         }
+        let before = self.local.get_task_list_by_id(id)?;
         let moved = self.local.reparent_task_list(id, parent)?;
-        self.event_log
-            .append(SyncEvent::TaskListUpdated(told(id, &moved)));
+        let change = change_of(ConflictKind::TaskList, id, before.as_ref(), &moved)?;
+        self.event_log.append(SyncEvent::TaskListUpdated(change));
         Ok(())
     }
 
@@ -452,15 +451,20 @@ impl ContainerHost<'_> {
         change: impl FnOnce(Container<'_>),
     ) -> Result<()> {
         let event = if kind == ContainerKind::Calendar {
-            let calendar = self.local.get_calendar_by_id(id)?;
-            let mut calendar = calendar.ok_or_else(|| calendar_not_routable(id))?;
+            let before = self.local.get_calendar_by_id(id)?;
+            let before = before.ok_or_else(|| calendar_not_routable(id))?;
+            let mut calendar = before.clone();
             change(Container::Calendar(&mut calendar));
-            SyncEvent::CalendarUpdated(told(id, &self.local.update_calendar(calendar)?))
+            let calendar = self.local.update_calendar(calendar)?;
+            let change = change_of(ConflictKind::Calendar, id, Some(&before), &calendar)?;
+            SyncEvent::CalendarUpdated(change)
         } else {
-            let list = self.local.get_task_list_by_id(id)?;
-            let mut list = list.ok_or_else(|| task_list_not_routable(id))?;
+            let before = self.local.get_task_list_by_id(id)?;
+            let before = before.ok_or_else(|| task_list_not_routable(id))?;
+            let mut list = before.clone();
             change(Container::TaskList(&mut list));
-            SyncEvent::TaskListUpdated(told(id, &self.local.update_task_list(list)?))
+            let list = self.local.update_task_list(list)?;
+            SyncEvent::TaskListUpdated(change_of(ConflictKind::TaskList, id, Some(&before), &list)?)
         };
         self.event_log.append(event);
         Ok(())

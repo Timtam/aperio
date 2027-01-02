@@ -828,7 +828,7 @@
     "notSent": "Nicht alles hochgeladen",
     "authFailed": "Anmeldung fehlgeschlagen",
     "hostKeyChanged": "Server-Schlüssel geändert",
-    "adoptEncryptionRequired": "Verschlüsselung aktiviert — Passwort eingeben",
+    "waitsForYou": "Wartet auf deine Antwort",
     "sustainedFailure": "Dauerhaft fehlgeschlagen",
     "off": "Sync deaktiviert",
     "schemaTooOld": "Update erforderlich",
@@ -838,16 +838,45 @@
     "announceConflict_one": "Ein neuer Sync-Konflikt benötigt deine Entscheidung.",
     "announceConflict_other": "{{count}} Sync-Konflikte benötigen deine Entscheidung.",
     "announceFailure": "Sync fehlgeschlagen: {{message}}",
+    "announceQuestion": "Der Abgleich wartet auf deine Antwort: {{question}}.",
     "announceAuthFailed": "Sync-Anmeldung fehlgeschlagen. Bitte prüfe die Zugangsdaten in den Sync-Einstellungen.",
     "announceSchemaTooOld": "Aktualisiere Aperio auf diesem Gerät: Den Sync-Datensatz hat ein neueres geschrieben.",
     "outdated": "Aktualisiere Aperio auf diesem Gerät, um wieder zu synchronisieren. Der Sync-Datensatz braucht den Kern von Aperio in Version {{required}} oder neuer, hier läuft Version {{running}}. Bis dahin arbeitest du mit den Daten dieses Geräts weiter, und deine Änderungen bleiben auf ihm."
   },
-  "syncStaleResume": {
-    "title": "Dieses Gerät war lange offline",
-    "mergeHint": "Lokale Änderungen, die du offline gemacht hast, bleiben in der Push-Warteschlange und werden beim nächsten Sync-Durchlauf an die anderen Geräte gesendet.",
-    "actionContinue": "Fortfahren",
-    "applying": "Snapshot wird heruntergeladen …",
-    "doneAnnouncement": "Snapshot angewendet: {{applied}} Einträge lokal aktualisiert."
+  "syncQuestion": {
+    "later": "Später",
+    "snapshot": {
+      "title": "Dieses Gerät war lange offline",
+      "text": "Aperio holt den aktuellen Stand aus dem Sync-Speicher und führt ihn mit dem zusammen, was du hier inzwischen geändert hast. Deine Änderungen gehen dabei nicht verloren.",
+      "yes": "Fortfahren",
+      "busy": "Der aktuelle Stand wird geholt …",
+      "done": "Der aktuelle Stand ist da: {{applied}} Einträge auf diesem Gerät aktualisiert."
+    },
+    "passphrase": {
+      "title": "Der Datensatz ist jetzt verschlüsselt",
+      "text": "Gib die Passphrase des Datensatzes ein, um hier weiter zu synchronisieren. Bis dahin bleiben deine Änderungen auf diesem Gerät.",
+      "yes": "Entsperren und fortfahren",
+      "busy": "Wird entsperrt …"
+    },
+    "otherKey": {
+      "title": "Dieses Gerät kann den Datensatz nicht öffnen",
+      "text": "Der Datensatz ist verschlüsselt, und der Schlüssel auf diesem Gerät passt nicht zu ihm. Gib die Passphrase des Datensatzes ein, um weiter zu synchronisieren. Bis dahin bleiben deine Änderungen auf diesem Gerät.",
+      "yes": "Entsperren und fortfahren",
+      "busy": "Wird entsperrt …"
+    },
+    "plainText": {
+      "title": "Die Verschlüsselung wurde auf einem anderen Gerät ausgeschaltet",
+      "text": "Schaltest du sie auch hier aus, liegt lesbar im Sync-Speicher, was dieses Gerät synchronisiert. Die Zugangsdaten deiner Konten gehören nicht dazu, sie bleiben auf diesem Gerät. Bis du dich entscheidest, bleiben auch deine Änderungen hier.",
+      "yes": "Auch hier ausschalten",
+      "busy": "Wird ausgeschaltet …",
+      "done": "Verschlüsselung ausgeschaltet. Synchronisation wird fortgesetzt."
+    },
+    "joining": {
+      "title": "Im Sync-Speicher liegt ein anderer Datensatz",
+      "text": "Vielleicht wurde der Abgleich auf einem anderen Gerät neu begonnen, oder das Konto führt jetzt zu einem anderen Ordner oder Server. Aperio hat dort nichts verändert, und deine Änderungen bleiben auf diesem Gerät. Du kannst die Daten dieses Geräts mit dem Datensatz zusammenführen oder in den Sync-Einstellungen ein anderes Konto wählen.",
+      "yes": "Zusammenführen …",
+      "busy": "Der Datensatz wird gelesen …"
+    }
   },
   "dialogs": {
     "sendInvitation": {
@@ -1348,6 +1377,8 @@
         "devicesGroupLabel": "Registrierte Geräte",
         "devicesSelectorLabel": "Registrierte Geräte",
         "devicesIntro": "Jedes Gerät, das sich je mit diesem Datensatz verbunden hat, steht hier. Einträge von Neuinstallationen oder Testgeräten bleiben stehen und halten alte Protokolldateien am Leben — sie zu entfernen räumt beides auf.",
+        "filesUnread_one": "Von „{{device}}“ lässt sich eine Datei im Sync-Ordner nicht lesen. Was darin steht, fehlt auf diesem Gerät; alles andere gleicht Aperio weiter ab.",
+        "filesUnread_other": "Von „{{device}}“ lassen sich {{count}} Dateien im Sync-Ordner nicht lesen. Was darin steht, fehlt auf diesem Gerät; alles andere gleicht Aperio weiter ab.",
         "devicesStatusNone": "Außer diesem Gerät ist kein weiteres registriert.",
         "devicesStatus_one": "Ein weiteres Gerät ist registriert.",
         "devicesStatus_other": "{{count}} weitere Geräte sind registriert.",
@@ -1383,6 +1414,11 @@
         "errorKeyMismatch": "Dieses Gerät hält noch einen Verschlüsselungsschlüssel aus einer früheren Einrichtung — der Anmeldeinformationsspeicher des Systems behält ihn auch dann, wenn Aperios Datenordner gelöscht wird — und er öffnet diesen Datensatz nicht. Es wurde nichts geändert.",
         "errorDecryption": "Falsche Sync-Passphrase.",
         "errorAlreadyRunning": "Es wird gerade schon synchronisiert.",
+        "errorForbidden": "Der Sync-Speicher verweigert den Zugriff. Prüfe, ob das Konto dort lesen und schreiben darf.",
+        "errorBusy": "Der Sync-Speicher ist gerade überlastet. Aperio versucht es von selbst wieder.",
+        "errorStaleDevice": "Dieses Gerät war lange offline und braucht zuerst den aktuellen Stand.",
+        "errorOtherDataset": "Im Sync-Speicher liegt ein anderer Datensatz als der, mit dem dieses Gerät synchronisiert.",
+        "errorEncryptionOff": "Der Datensatz ist nicht mehr verschlüsselt, dieses Gerät verschlüsselt noch.",
         "e2eActive": "🔒 Ende-zu-Ende-Verschlüsselung aktiv",
         "e2eInactive": "Ende-zu-Ende-Verschlüsselung deaktiviert",
         "credentialsSyncedNote": "Account-Zugangsdaten (Passwörter und Tokens) werden Ende-zu-Ende-verschlüsselt synchronisiert, damit deine Accounts auf jedem Gerät ohne erneute Eingabe funktionieren.",
@@ -1402,8 +1438,8 @@
         "passphraseChangeErrorAuth": "Die aktuelle Passphrase ist nicht korrekt.",
         "disableE2eAction": "Verschlüsselung deaktivieren",
         "disableE2eRunning": "Verschlüsselung wird deaktiviert …",
-        "disableE2eHint": "Beim Deaktivieren werden alle Logs und der Snapshot im Sync-Speicher als Klartext neu geschrieben. Synchronisierte Account-Zugangsdaten werden aus dem Sync-Speicher entfernt und bleiben nur im Keyring dieses Geräts. Andere verbundene Geräte müssen anschließend neu eingerichtet werden — ihr gespeicherter Schlüssel passt nicht mehr zum Klartext-Format.",
-        "disableE2eConfirm": "Ende-zu-Ende-Verschlüsselung für diesen Datensatz deaktivieren? Alle Logs und der Snapshot werden als Klartext neu geschrieben, und deine synchronisierten Account-Zugangsdaten werden aus dem Sync-Speicher entfernt (sie bleiben im Keyring dieses Geräts). Andere verbundene Geräte müssen neu eingerichtet werden — ihr gespeicherter Schlüssel passt nicht mehr. Dies kann nur durch erneutes Aktivieren von Grund auf rückgängig gemacht werden.",
+        "disableE2eHint": "Beim Deaktivieren werden alle Logs und der Snapshot im Sync-Speicher als Klartext neu geschrieben. Synchronisierte Account-Zugangsdaten werden aus dem Sync-Speicher entfernt und bleiben nur im Keyring dieses Geräts. Deine anderen Geräte fragen danach, ob die Verschlüsselung auch dort ausgeschaltet werden soll, und warten so lange mit dem Abgleich.",
+        "disableE2eConfirm": "Ende-zu-Ende-Verschlüsselung für diesen Datensatz deaktivieren? Alle Logs und der Snapshot werden als Klartext neu geschrieben, und deine synchronisierten Account-Zugangsdaten werden aus dem Sync-Speicher entfernt (sie bleiben im Keyring dieses Geräts). Deine anderen Geräte fragen danach, ob die Verschlüsselung auch dort ausgeschaltet werden soll, und warten so lange mit dem Abgleich. Dies kann nur durch erneutes Aktivieren von Grund auf rückgängig gemacht werden.",
         "disableE2eErrorNeedsPassphrase": "Bitte zuerst oben die aktuelle Passphrase eingeben.",
         "disableE2eOkAnnouncement": "Verschlüsselung deaktiviert. {{logs}} Log-Dateien als Klartext neu geschrieben.",
         "enableE2eTitle": "Ende-zu-Ende-Verschlüsselung aktivieren",
@@ -1416,11 +1452,7 @@
         "enableE2eErrorNeedsPassphrase": "Bitte zuerst eine Passphrase wählen.",
         "enableE2eErrorConflict": "Ein anderes Gerät hat soeben die Verschlüsselung für diesen Datensatz aktiviert. Bitte die dort gewählte Passphrase eingeben, um weiter zu synchronisieren.",
         "enableE2eOkAnnouncement": "Verschlüsselung aktiviert. {{logs}} Log-Dateien als verschlüsselte Daten neu hochgeladen.",
-        "adoptRemoteE2eTitle": "Verschlüsselung wurde auf einem anderen Gerät aktiviert",
-        "adoptRemoteE2eHint": "Ein anderes Gerät dieses Datensatzes hat die Ende-zu-Ende-Verschlüsselung aktiviert. Bitte die dort gewählte Passphrase eingeben, um hier weiter zu synchronisieren.",
         "adoptRemoteE2ePassphraseLabel": "Passphrase des Datensatzes",
-        "adoptRemoteE2eAction": "Entsperren und fortfahren",
-        "adoptRemoteE2eRunning": "Wird entsperrt …",
         "adoptRemoteE2eOk": "Verschlüsselung entsperrt. Synchronisation wird fortgesetzt.",
         "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation.",
         "beginAsk": {
@@ -1440,7 +1472,8 @@
           "neverCompacted": "noch nicht kompaktiert",
           "devices_one": "Gerät: {{names}}",
           "devices_other": "Geräte: {{names}}",
-          "both": "{{snapshot}}; {{devices}}"
+          "both": "{{snapshot}}; {{devices}}",
+          "readable": "Dieses Gerät verschlüsselt, der Datensatz dort ist lesbar: Was du hier synchronisierst, ist es dann auch."
         }
       },
       "dayMarkers": {

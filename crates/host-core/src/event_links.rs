@@ -468,10 +468,10 @@ impl<'a> EventLinks<'a> {
     fn tell_members(&self, group: &EventGroup) {
         if let Ok(fields) = serde_json::to_value(group) {
             self.event_log
-                .append(SyncEvent::EventGroupUpdated(EventPayload {
-                    id: group.id.clone(),
+                .append(SyncEvent::EventGroupUpdated(EventPayload::new(
+                    group.id.clone(),
                     fields,
-                }));
+                )));
         }
     }
 
@@ -492,10 +492,10 @@ impl<'a> EventLinks<'a> {
         {
             if let Ok(fields) = serde_json::to_value(decline) {
                 self.event_log
-                    .append(SyncEvent::EventGroupSuggestionDeclined(EventPayload {
-                        id: decline.sync_id(),
+                    .append(SyncEvent::EventGroupSuggestionDeclined(EventPayload::new(
+                        decline.sync_id(),
                         fields,
-                    }));
+                    )));
             }
         }
     }
@@ -506,10 +506,10 @@ impl<'a> EventLinks<'a> {
         }
         if let Ok(fields) = serde_json::to_value(row) {
             self.event_log
-                .append(SyncEvent::EventLocalRemindersSet(EventPayload {
-                    id: row.sync_id(),
+                .append(SyncEvent::EventLocalRemindersSet(EventPayload::new(
+                    row.sync_id(),
                     fields,
-                }));
+                )));
         }
     }
 }

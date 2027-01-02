@@ -4304,14 +4304,14 @@ sync/
 Audiodateien werden **inhaltsbasiert benannt** (SHA-256-Hash des Dateiinhalts). Das hat drei Vorteile:
 
 - Keine Duplikate: Dieselbe Datei wird nur einmal hochgeladen, egal unter welchem Namen der Nutzer sie gespeichert hat
-- Kein Überschreiben: Eine Datei mit demselben Hash existiert bereits → kein Upload nötig
-- Integritätsprüfung: Beim Download wird der Hash verifiziert
+- Ein Gerät lädt jede seiner Dateien einmal hoch und merkt sich das (`sync_assets_pushed`). Nach einer Umstellung der Verschlüsselung (§19.7) und nach einem Wechsel des Datensatzes vergisst es das und schickt sie in der neuen Form noch einmal
+- Integritätsprüfung: Vor dem Hochladen und nach dem Herunterladen muss der Inhalt zum Namen passen. Eine kaputte Datei geht nicht hinaus, sondern wird durch die des Datensatzes ersetzt
 
 Die Sound-Konfiguration referenziert Dateien über ihren Hash. Lokal legt die App die Datei unter dem ursprünglichen Nutzernamen ab; die Hash-Zuordnung wird in SQLite gespeichert.
 
 **Upload-Verhalten:**
 
-Beim Hinzufügen einer neuen Sound-Datei prüft die App, ob der Hash bereits im Sync-Speicher existiert (`assets/sounds/<hash>.mp3`). Nur wenn nicht, wird die Datei hochgeladen. Das `settings.updated`-Ereignis für die Sound-Konfiguration enthält den Hash, nicht den lokalen Dateipfad.
+Eine neue Sound-Datei geht mit der nächsten Runde hinaus (`assets/sounds/<hash>.mp3`). Das `settings.updated`-Ereignis für die Sound-Konfiguration enthält den Hash, nicht den lokalen Dateipfad.
 
 **Größenbeschränkung:**
 
@@ -4321,7 +4321,7 @@ Benutzerdefinierte Sound-Dateien sind auf **5 MB pro Datei** begrenzt, um den Sy
 
 Da zwei Geräte dasselbe Objekt gleichzeitig ändern können, wird folgende Strategie angewendet:
 
-**Automatische Zusammenführung** (wo möglich): Wenn zwei Geräte unterschiedliche Felder desselben Objekts (Termin, Aufgabe, Aufgabenliste, Kalender etc.) ändern – z.B. Gerät A ändert den Titel eines Termins, Gerät B ändert den Ort – werden beide Änderungen zusammengeführt; kein Konflikt.
+**Automatische Zusammenführung** (wo möglich): Wenn zwei Geräte unterschiedliche Felder desselben Objekts (Termin, Aufgabe, Aufgabenliste, Kalender etc.) ändern – z.B. Gerät A ändert den Titel eines Termins, Gerät B ändert den Ort – werden beide Änderungen zusammengeführt; kein Konflikt. Dafür nennt jede Änderung ihre Felder, und die Uhr einer Zeile kennt jedes Feld (DESIGN-sync-robust.md, Abschnitt B).
 
 **Nutzer-Entscheidung** (bei echtem Konflikt): Wenn zwei Geräte dasselbe Feld unterschiedlich ändern, wird ein Konflikt-Dialog angezeigt (Beispiel: Termin-Titel):
 
@@ -4411,6 +4411,7 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 - Schlüsselableitung: **Argon2id** aus dem Nutzer-Passwort
 - Implementierung: `aes-gcm` + `argon2` Rust-Crates
 - Der Schlüssel wird **niemals** auf dem Sync-Speicher abgelegt; er muss auf jedem Gerät separat eingegeben werden
+- `meta.json` enthält einen kurzen Text, der mit ihm verschlüsselt ist (`key_check`): Ein falscher Schlüssel fällt auf, bevor etwas geschrieben wird
 
 > **Hinweis:** Bei aktivierter E2E-Verschlüsselung ist eine Schlüsselwiederherstellung ohne das Passwort nicht möglich. Ein Hinweis darauf wird bei der Einrichtung prominent angezeigt.
 
@@ -4418,10 +4419,10 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 
 - **Single Chokepoint:** Genau eine Stelle (`credential_sync.rs`) verwandelt ein Secret in ein Ereignis, doppelt gegated (E2E muss an sein **und** der Slot muss syncbar sein).
 - **Syncbare Slots:** nur `password`, `refresh_token`, `api_token` und `oauth_client_secret`. Kurzlebige Access-Tokens (pro Gerät aus dem Refresh-Token neu ableitbar), die Passphrase eines Schlüssels (`key_passphrase`, die Schlüsseldatei liegt nur hier) und der E2E-Schlüssel selbst werden **nie** synchronisiert — sowohl beim Senden als auch beim Anwenden per Allowlist erzwungen.
-- **Neu angemeldet:** Kommt für ein Konto ein anderer Zugang an als der, der hier liegt, wird es nach der Runde neu geöffnet. Sonst würde es bis zum nächsten Start mit dem alten abgewiesen. Dasselbe gilt für das Konto, über das dieses Gerät abgleicht, auch wenn es hier neu angemeldet wird: Es läuft gleich eine Runde, und sie öffnet es neu. Nennen seine Einstellungen dagegen einen anderen Ordner oder Server, gilt das erst ab dem nächsten Start: Dort liegt ein anderer Datensatz, und die übrigen Geräte müssen vom Umzug noch am alten Ort erfahren.
-- **Übergänge:** E2E nachträglich aktivieren → alle bestehenden lokalen Zugangsdaten werden in den jetzt verschlüsselten Log gepusht. E2E deaktivieren → der lokale E2E-Pref wird **zuerst** gelöscht (das stoppt weitere Credential-Emits, gated die Kompaktierung, und der für den Downgrade gebaute Adapter ist dadurch echt unverschlüsselt), dann werden die Credential-Ereignisse aus den Logs **und** der `credentials`-Block aus dem Snapshot entfernt (Strip/Purge); lokal bleiben die Zugangsdaten im Keyring erhalten. Die lokalen, noch ausstehenden Dateien (`pending/`) tragen ihre Credential-Ereignisse weiter: Der Push lässt sie weg, solange E2E aus ist (`outgoing_log`, der eine Weg nach draußen), und der Compactor misst gegen dieselbe ausgehende Form (DESIGN-sync-snapshot-coverage.md, Prüfrunde 2).
+- **Neu angemeldet:** Kommt für ein Konto ein anderer Zugang an als der, der hier liegt, wird es nach der Runde neu geöffnet. Sonst würde es bis zum nächsten Start mit dem alten abgewiesen. Dasselbe gilt für das Konto, über das dieses Gerät abgleicht, auch wenn es hier neu angemeldet wird: Es läuft gleich eine Runde, und sie öffnet es neu. Nennen seine Einstellungen dagegen einen anderen Ordner oder Server, gilt das erst ab dem nächsten Start: Dort liegt ein anderer Datensatz, und die übrigen Geräte müssen vom Umzug noch am alten Ort erfahren. Dann fragt Aperio, ob es mit ihm weitergehen soll (DESIGN-sync-robust.md, Abschnitt C).
+- **Übergänge:** E2E nachträglich aktivieren → alle bestehenden lokalen Zugangsdaten werden in den jetzt verschlüsselten Log gepusht. E2E deaktivieren → der lokale E2E-Pref wird **zuerst** gelöscht (das stoppt weitere Credential-Emits), dann wird der Snapshot lesbar geschrieben, ohne seinen `credentials`-Block, dann `meta.json`, dann die Logs ohne ihre Credential-Ereignisse; lokal bleiben die Zugangsdaten im Keyring erhalten. Die lokalen, noch ausstehenden Dateien (`pending/`) tragen ihre Credential-Ereignisse weiter: Der Push lässt sie weg, solange E2E aus ist (`outgoing_log`, der eine Weg nach draußen), und der Compactor misst gegen dieselbe ausgehende Form (DESIGN-sync-snapshot-coverage.md, Prüfrunde 2).
 
-**Robustheit der Übergänge.** Der Deaktivieren-Vorgang ist **idempotent**: Wird er unterbrochen (z. B. Netzwerkabbruch, nachdem ein Teil der Logs bereits als Klartext neu geschrieben wurde), kann er gefahrlos erneut ausgeführt werden — bereits als Klartext vorliegende Logs werden beim erneuten Lauf toleriert (AES-GCM authentifiziert; ein Klartext-Blob scheitert an der Entschlüsselung und wird unverändert übernommen) statt einen Entschlüsselungsfehler auszulösen, der den Datensatz halb-konvertiert blockieren würde. Gleichzeitige, **gegenläufige** Übergänge auf zwei Geräten (eines aktiviert, eines deaktiviert) werden nur über `meta.json` koordiniert (Last-Write-Wins); da der Sync-Speicher keine atomare Vergleichs-und-Setze-Operation bietet, ist dieser seltene Fall nicht vollständig ausschließbar — das unterlegene Gerät erkennt die Diskrepanz beim nächsten Abgleich und richtet sich neu ein (kein Datenverlust und kein Klartext-Leak von Credentials, da deren Emit fest an den lokalen E2E-Pref gekoppelt ist).
+**Robustheit der Übergänge.** Umgestellt wird mit `meta.json`, damit die anderen Geräte sofort anhalten; die Logs folgen gleich danach. Was liegen bleibt, schreiben die nächsten Runden dieses Geräts um (`sync_target/rest.rs`), und so lange bleibt auch der Schlüssel hier. Eine Datei, die schon die neue Form hat, bleibt dabei, wie sie ist. Kommt `meta.json` nicht durch, gilt alles wie vorher. Hat ein anderes Gerät ein- oder ausgeschaltet, hält dieses an und fragt (DESIGN-sync-robust.md, Abschnitt D). Gleichzeitige, **gegenläufige** Übergänge auf zwei Geräten (eines aktiviert, eines deaktiviert) werden nur über `meta.json` koordiniert (Last-Write-Wins); da der Sync-Speicher keine atomare Vergleichs-und-Setze-Operation bietet, ist dieser seltene Fall nicht vollständig ausschließbar — das unterlegene Gerät erkennt die Diskrepanz beim nächsten Abgleich und fragt (kein Datenverlust und kein Klartext-Leak von Credentials, da deren Emit fest an den lokalen E2E-Pref gekoppelt ist).
 
 ### 19.8 Sync-Auslöser
 
@@ -4599,20 +4600,18 @@ dort hinterließ, wird einmal geordnet (DESIGN-sync-snapshot-coverage.md, C).
 
 #### Umgang mit veralteten Geräten ("stale")
 
-Wenn ein Gerät länger offline war als der Kompaktierungszeitraum, fehlen ihm Logs, die bereits gelöscht wurden. Beim nächsten Start erkennt es seinen `stale`-Status in `meta.json` und lädt automatisch den aktuellen Snapshot als neuen Ausgangspunkt:
+Wenn ein Gerät länger offline war als der Kompaktierungszeitraum, fehlen ihm Logs, die bereits gelöscht wurden. Beim nächsten Abgleich erkennt es seinen `stale`-Status in `meta.json`, hält an und fragt (eine der Fragen aus DESIGN-sync-robust.md); erst dann lädt es den aktuellen Snapshot als neuen Ausgangspunkt:
 
 ```
 ┌─────────────────────────────────────────────────────┐
 │  Dieses Gerät war lange offline                     │
 │                                                     │
-│  Einige Änderungen wurden kompaktiert. Der          │
-│  aktuelle Datenstand wird jetzt vollständig         │
-│  heruntergeladen (Snapshot vom 01.05.2025).         │
+│  Aperio holt den aktuellen Stand aus dem            │
+│  Sync-Speicher und führt ihn mit dem zusammen,      │
+│  was du hier inzwischen geändert hast. Deine        │
+│  Änderungen gehen dabei nicht verloren.             │
 │                                                     │
-│  Lokale Änderungen seit dem letzten Sync            │
-│  dieses Geräts werden zusammengeführt.              │
-│                                                     │
-│  [Fortfahren]                                       │
+│  [Fortfahren]  [Später]                             │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -4831,7 +4830,7 @@ Ist der Kern älter als `min_app_version`, wird der Sync blockiert. Was dann zu 
 - "Jetzt aktualisieren" öffnet die Seite der Releases im Browser, bis es ein Update in der App gibt (Abschnitt 21)
 - "Offline fortfahren" erlaubt die Nutzung der App ohne Sync – lokale Daten bleiben lesbar, kein Schreiben in den Sync-Speicher bis zum Update
 - Der Dialog ist vollständig per Tastatur und Screen Reader bedienbar
-- Auch „Jetzt kompaktieren“ und der schnelle Push nach einer Änderung (`push_now`) prüfen die Mindestversion und die Verschlüsselung des Datensatzes, bevor sie etwas hochladen oder löschen (ab 0.2.0; ein 0.1.0-Build prüft dort noch nicht, siehe `DESIGN-sync-snapshot-coverage.md`)
+- Was etwas hochlädt, löscht oder umstellt, geht durch dieselbe Tür (`SyncOrchestrator::admitted`): Sie prüft die Mindestversion, ob es noch derselbe Datensatz ist, und die Verschlüsselung, auch für „Jetzt kompaktieren“ und den schnellen Push nach einer Änderung (`push_now`; DESIGN-sync-robust.md, Abschnitt C)
 
 #### Schema-Migration
 

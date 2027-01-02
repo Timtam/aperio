@@ -17,10 +17,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use adapter_local::{LocalAdapter, SnapshotApplyReport, SnapshotDump};
-use chrono::Utc;
-use rusqlite::{params, OptionalExtension};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use sync_engine::whitelist::{is_synced_key, SYNC_WHITELIST};
-use sync_engine::{NewConflict, RowClock, RowWrite, SnapshotAccount, StoreError, SyncStore};
+use sync_engine::{FieldTimes, NewConflict, RowClock, SnapshotAccount, StoreError, SyncStore};
 
 use crate::account_setup::declared_schema;
 use crate::accounts::forget_another;
@@ -30,6 +31,63 @@ use crate::event_log::before_join;
 use crate::operations::give_up_account;
 use crate::remote_plugins::RemotePluginsRepo;
 use crate::user_prefs::UserPrefsRepo;
+
+/// What [`clock_in`] reads of a clock.
+const CLOCK_COLUMNS: &str = "changed_us, written_us, deleted, seeded, fields";
+
+/// [`FieldTimes`] as they are stored, in microseconds like the other times of a clock.
+#[derive(Serialize, Deserialize)]
+struct StoredTimes {
+    others: i64,
+    of: BTreeMap<String, i64>,
+}
+
+impl From<&FieldTimes> for StoredTimes {
+    fn from(times: &FieldTimes) -> Self {
+        let of = times.of.iter();
+        let of = of.map(|(name, at)| (name.clone(), at.timestamp_micros()));
+        Self {
+            others: times.others.timestamp_micros(),
+            of: of.collect(),
+        }
+    }
+}
+
+impl StoredTimes {
+    /// None where one of them is no time.
+    fn read(self) -> Option<FieldTimes> {
+        let at = DateTime::<Utc>::from_timestamp_micros;
+        let of = self.of.into_iter().map(|(name, us)| Some((name, at(us)?)));
+        Some(FieldTimes {
+            others: at(self.others)?,
+            of: of.collect::<Option<_>>()?,
+        })
+    }
+}
+
+/// The clock in `row`; none where its time does not read. Where those of its fields do not, each
+/// counts as changed last.
+fn clock_in(row: &Row<'_>) -> rusqlite::Result<Option<RowClock>> {
+    let at = DateTime::<Utc>::from_timestamp_micros;
+    let fields: Option<String> = row.get("fields")?;
+    let fields = fields.and_then(|json| serde_json::from_str::<StoredTimes>(&json).ok());
+    let written: Option<i64> = row.get("written_us")?;
+    let (deleted, seeded) = (row.get("deleted")?, row.get("seeded")?);
+    Ok(at(row.get("changed_us")?).map(|changed| RowClock {
+        changed,
+        written: written.and_then(at),
+        deleted,
+        seeded,
+        fields: fields.and_then(StoredTimes::read),
+    }))
+}
+
+fn stored_clock(conn: &Connection, key: &sync_core::RowKey) -> rusqlite::Result<Option<RowClock>> {
+    let sql = format!("SELECT {CLOCK_COLUMNS} FROM sync_row_clock WHERE kind = ? AND id = ?");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let clock = stmt.query_row(params![key.kind, key.id], clock_in);
+    Ok(clock.optional()?.flatten())
+}
 
 /// The desktop SQLite-backed [`SyncStore`].
 pub struct DesktopSyncStore {
@@ -288,100 +346,23 @@ impl SyncStore for DesktopSyncStore {
 
     fn row_clock(&self, key: &sync_core::RowKey) -> Result<Option<RowClock>, StoreError> {
         let conn = self.db.lock().expect("db mutex poisoned");
-        let stored: Option<(i64, Option<i64>, bool, bool)> = conn
-            .query_row(
-                "SELECT changed_us, written_us, deleted, seeded FROM sync_row_clock
-                 WHERE kind = ? AND id = ?",
-                params![key.kind, key.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .optional()
-            .map_err(|err| StoreError::Backend(format!("row_clock: {err}")))?;
-        let from_us = chrono::DateTime::<Utc>::from_timestamp_micros;
-        Ok(
-            stored.and_then(|(changed_us, written_us, deleted, seeded)| {
-                Some(RowClock {
-                    changed: from_us(changed_us)?,
-                    written: written_us.and_then(from_us),
-                    deleted,
-                    seeded,
-                })
-            }),
-        )
-    }
-
-    fn advance_row_clock(
-        &self,
-        key: &sync_core::RowKey,
-        at: chrono::DateTime<Utc>,
-        write: RowWrite,
-    ) -> Result<(), StoreError> {
-        self.advance_row_clocks(&[(
-            key.clone(),
-            RowClock {
-                changed: at,
-                written: (write != RowWrite::Fields).then_some(at),
-                deleted: write == RowWrite::Delete,
-                seeded: false,
-            },
-        )])
-    }
-
-    fn seed_row_clock(
-        &self,
-        key: &sync_core::RowKey,
-        at: chrono::DateTime<Utc>,
-        write: RowWrite,
-    ) -> Result<(), StoreError> {
-        self.advance_row_clocks(&[(
-            key.clone(),
-            RowClock {
-                changed: at,
-                written: (write != RowWrite::Fields).then_some(at),
-                deleted: write == RowWrite::Delete,
-                seeded: true,
-            },
-        )])
+        stored_clock(&conn, key).map_err(|err| StoreError::Backend(format!("row_clock: {err}")))
     }
 
     fn row_clocks(&self) -> Result<Vec<(sync_core::RowKey, RowClock)>, StoreError> {
         let conn = self.db.lock().expect("db mutex poisoned");
         let backend = |err: rusqlite::Error| StoreError::Backend(format!("row_clocks: {err}"));
-        let mut stmt = conn
-            .prepare("SELECT kind, id, changed_us, written_us, deleted, seeded FROM sync_row_clock")
-            .map_err(backend)?;
+        let sql = format!("SELECT {CLOCK_COLUMNS}, kind, id FROM sync_row_clock");
+        let mut stmt = conn.prepare(&sql).map_err(backend)?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, Option<i64>>(3)?,
-                    row.get::<_, bool>(4)?,
-                    row.get::<_, bool>(5)?,
-                ))
+                let (kind, id) = (row.get::<_, String>("kind")?, row.get("id")?);
+                let key = sync_core::RowKey::named(&kind, id);
+                Ok(key.zip(clock_in(row)?))
             })
             .map_err(backend)?;
-        let from_us = chrono::DateTime::<Utc>::from_timestamp_micros;
-        let mut clocks = Vec::new();
-        for row in rows {
-            let (kind, id, changed_us, written_us, deleted, seeded) = row.map_err(backend)?;
-            let (Some(key), Some(changed)) =
-                (sync_core::RowKey::named(&kind, id), from_us(changed_us))
-            else {
-                continue;
-            };
-            clocks.push((
-                key,
-                RowClock {
-                    changed,
-                    written: written_us.and_then(from_us),
-                    deleted,
-                    seeded,
-                },
-            ));
-        }
-        Ok(clocks)
+        let clocks = rows.filter_map(Result::transpose);
+        clocks.collect::<Result<_, _>>().map_err(backend)
     }
 
     fn advance_row_clocks(
@@ -392,41 +373,17 @@ impl SyncStore for DesktopSyncStore {
         let backend =
             |err: rusqlite::Error| StoreError::Backend(format!("advance_row_clocks: {err}"));
         let tx = conn.transaction().map_err(backend)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    // SQLite's MAX() is NULL when either side is: a missing
-                    // whole-row time takes the other side's. The delete flag
-                    // follows the newest whole-row write, the seeded flag the
-                    // newest change: an older change taken left the row as it
-                    // was. At the same time a seed takes over neither from a
-                    // real write, nor the delete flag from one seeded before:
-                    // a change held again keeps the first decision. Every
-                    // right-hand side reads the row as it was.
-                    "INSERT INTO sync_row_clock (kind, id, changed_us, written_us, deleted, seeded)
-                     VALUES (?, ?, ?, ?, ?, ?)
-                     ON CONFLICT(kind, id) DO UPDATE SET
-                         changed_us = MAX(changed_us, excluded.changed_us),
-                         seeded = CASE
-                             WHEN excluded.changed_us > changed_us THEN excluded.seeded
-                             WHEN excluded.changed_us = changed_us
-                             THEN MIN(seeded, excluded.seeded)
-                             ELSE seeded
-                         END,
-                         deleted = CASE
-                             WHEN excluded.written_us IS NOT NULL
-                                  AND (written_us IS NULL
-                                       OR excluded.written_us > written_us
-                                       OR (excluded.written_us = written_us
-                                           AND NOT excluded.seeded))
-                             THEN excluded.deleted
-                             ELSE deleted
-                         END,
-                         written_us = MAX(COALESCE(written_us, excluded.written_us),
-                                          COALESCE(excluded.written_us, written_us))",
-                )
-                .map_err(backend)?;
-            for (key, clock) in clocks {
+        for (key, next) in clocks {
+            let clock = stored_clock(&tx, key).map_err(backend)?;
+            let clock = clock.map_or_else(|| next.clone(), |clock| clock.joined(next));
+            let fields = clock.fields.as_ref().map(StoredTimes::from);
+            let fields = fields.and_then(|times| serde_json::to_string(&times).ok());
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO sync_row_clock
+                     (kind, id, changed_us, written_us, deleted, seeded, fields)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .and_then(|mut stmt| {
                 stmt.execute(params![
                     key.kind,
                     key.id,
@@ -434,9 +391,10 @@ impl SyncStore for DesktopSyncStore {
                     clock.written.map(|at| at.timestamp_micros()),
                     clock.deleted,
                     clock.seeded,
+                    fields,
                 ])
-                .map_err(backend)?;
-            }
+            })
+            .map_err(backend)?;
         }
         tx.commit().map_err(backend)
     }

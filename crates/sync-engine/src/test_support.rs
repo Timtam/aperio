@@ -8,14 +8,21 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 
-use chrono::{DateTime, Utc};
-
 use adapter_local::{SnapshotApplyReport, SnapshotDump};
 
 use crate::whitelist::is_synced_key;
 use crate::{
     NewConflict, SecretError, SecretSlot, SecretStore, SnapshotAccount, StoreError, SyncStore,
 };
+
+/// The `meta.json` of a dataset with no device yet, and without an id: every device takes it for
+/// its own, which most tests are not about.
+pub fn unnamed_meta(app_version: &str) -> sync_core::MetaJson {
+    sync_core::MetaJson {
+        dataset_id: None,
+        ..sync_core::MetaJson::fresh(app_version)
+    }
+}
 
 /// In-memory [`SyncStore`]. `prefs` backs `get_pref`/`set_pref` and the
 /// whitelisted-settings dump; `accounts` backs the account dump/upsert;
@@ -113,37 +120,7 @@ impl SyncStore for FakeStore {
     }
 
     fn row_clock(&self, key: &sync_core::RowKey) -> Result<Option<crate::RowClock>, StoreError> {
-        Ok(self.row_clocks.lock().unwrap().get(key).copied())
-    }
-
-    fn advance_row_clock(
-        &self,
-        key: &sync_core::RowKey,
-        at: DateTime<Utc>,
-        write: crate::RowWrite,
-    ) -> Result<(), StoreError> {
-        let theirs = crate::RowClock {
-            changed: at,
-            written: (write != crate::RowWrite::Fields).then_some(at),
-            deleted: write == crate::RowWrite::Delete,
-            seeded: false,
-        };
-        self.advance_row_clocks(&[(key.clone(), theirs)])
-    }
-
-    fn seed_row_clock(
-        &self,
-        key: &sync_core::RowKey,
-        at: DateTime<Utc>,
-        write: crate::RowWrite,
-    ) -> Result<(), StoreError> {
-        let theirs = crate::RowClock {
-            changed: at,
-            written: (write != crate::RowWrite::Fields).then_some(at),
-            deleted: write == crate::RowWrite::Delete,
-            seeded: true,
-        };
-        self.advance_row_clocks(&[(key.clone(), theirs)])
+        Ok(self.row_clocks.lock().unwrap().get(key).cloned())
     }
 
     fn row_clocks(&self) -> Result<Vec<(sync_core::RowKey, crate::RowClock)>, StoreError> {
@@ -152,7 +129,7 @@ impl SyncStore for FakeStore {
             .lock()
             .unwrap()
             .iter()
-            .map(|(key, clock)| (key.clone(), *clock))
+            .map(|(key, clock)| (key.clone(), clock.clone()))
             .collect())
     }
 
@@ -161,25 +138,9 @@ impl SyncStore for FakeStore {
         clocks: &[(sync_core::RowKey, crate::RowClock)],
     ) -> Result<(), StoreError> {
         let mut table = self.row_clocks.lock().unwrap();
-        for (key, theirs) in clocks {
-            let clock = table.entry(key.clone()).or_insert(*theirs);
-            // As the desktop store: the delete flag follows the newest
-            // whole-row write and the seeded flag the newest change; at the
-            // same time a seed takes over neither.
-            if let Some(at) = theirs.written {
-                let newer = clock.written.is_none_or(|ours| at > ours);
-                let same = clock.written == Some(at);
-                if newer || (same && !theirs.seeded) {
-                    clock.deleted = theirs.deleted;
-                }
-            }
-            if theirs.changed > clock.changed {
-                clock.seeded = theirs.seeded;
-            } else if theirs.changed == clock.changed {
-                clock.seeded = clock.seeded && theirs.seeded;
-            }
-            clock.changed = clock.changed.max(theirs.changed);
-            clock.written = clock.written.max(theirs.written);
+        for (key, next) in clocks {
+            let joined = table.get(key).map(|clock| clock.joined(next));
+            table.insert(key.clone(), joined.unwrap_or_else(|| next.clone()));
         }
         Ok(())
     }

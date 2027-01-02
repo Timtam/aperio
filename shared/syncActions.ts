@@ -11,6 +11,7 @@ import type { SyncPlace } from './generated/SyncPlace';
 import type { SyncPlaceChosen } from './generated/SyncPlaceChosen';
 import type { SyncPlaceGroup } from './generated/SyncPlaceGroup';
 import type { SyncPlaceRow } from './generated/SyncPlaceRow';
+import type { SyncWaitsFor } from './generated/SyncWaitsFor';
 import { hostCall } from './hostCall';
 import type { Asker } from './steps';
 
@@ -24,6 +25,7 @@ export type {
   SyncPlaceChosen,
   SyncPlaceGroup,
   SyncPlaceRow,
+  SyncWaitsFor,
 };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -45,11 +47,14 @@ export interface SyncActions {
   encrypt(passphrase: string, asker: Asker): Promise<Became | null>;
   decrypt(passphrase: string, asker: Asker): Promise<Became | null>;
   changePassphrase(old: string, next: string): Promise<Became>;
-  /** Go along with an encryption another device switched on. */
-  goAlong(passphrase: string): Promise<Became>;
+  /** Say yes to what the sync waits for (`SyncStanding.question`), with the passphrase where
+   *  it asks for one. Another dataset is asked about once more, after a look at it. */
+  answer(
+    about: SyncWaitsFor,
+    passphrase: string,
+    asker: Asker,
+  ): Promise<Became<SyncPlaceChosen> | null>;
   compact(): Promise<Became>;
-  /** Bring a device up to date that was away for too long. */
-  resume(): Promise<Became>;
   /** Call this device something else, or nothing. */
   nameDevice(name: string): Promise<Became>;
   /** Take a device off the list; `name` as it stands there. */
@@ -77,10 +82,12 @@ export function syncActions(t: Translate, language: string): SyncActions {
       asked<Outcome>((said) => hostCall('disable_sync_encryption', { passphrase, said }), asker),
     changePassphrase: (old, next) =>
       done<Outcome>(hostCall('change_sync_passphrase', { old, new: next })),
-    goAlong: (passphrase) =>
-      done<Outcome>(hostCall('adopt_remote_encryption', { passphrase })),
+    answer: (about, passphrase, asker) =>
+      asked<SyncPlaceChosen>(
+        (said) => hostCall('answer_sync_question', { about, passphrase, said, lang }),
+        asker,
+      ),
     compact: () => done<Outcome>(hostCall('compact_now')),
-    resume: () => done<Outcome>(hostCall('resume_stale_device')),
     nameDevice: (name) => done<Outcome>(hostCall('set_sync_device_name', { name })),
     forgetDevice: (id, name, asker) =>
       asked<Outcome>(

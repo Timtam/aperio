@@ -38,7 +38,7 @@
 //!   debug line and change nothing, so a dataset from a later Aperio does not
 //!   break this one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
@@ -54,10 +54,11 @@ use tracing::{debug, warn};
 use cal_core::spawn::{note_moves, note_other_side};
 use cal_core::task_diff::TaskField;
 
-use crate::held::{gone_in, links_of, unlink, Held, HeldRow};
+use crate::changed::{changed, together};
+use crate::held::{gone_in, leave, links_of, unlink, Held, HeldRow};
 use crate::{
-    ConflictKind, NewConflict, RowWrite, SecretSlot, SecretStore, SnapshotAccount, StoreError,
-    SyncStore,
+    ConflictKind, NewConflict, RowClock, RowWrite, SecretSlot, SecretStore, SnapshotAccount,
+    StoreError, SyncStore,
 };
 
 /// Fields the merge path treats as metadata — never user-surfaced
@@ -67,7 +68,10 @@ use crate::{
 /// from their `etag`" dialog would be noise. An event's `ical_uid` is set
 /// once at the create and nobody edits it: a row that lacks it here takes the
 /// one another device sends, and that is never a question for the user.
-const METADATA_FIELDS: &[&str] = &["updated_at", "created_at", "etag", "ical_uid"];
+pub(crate) const METADATA_FIELDS: &[&str] = &["updated_at", "created_at", "etag", "ical_uid"];
+
+/// The field of a task that holds where its days were moved from.
+pub(crate) const MOVED_FROM: &str = "moved_from";
 
 /// Round-trip a `recurrence` field value through its typed model so two
 /// semantically-identical recurrences that serialize differently compare equal.
@@ -323,6 +327,10 @@ pub struct ApplyReport {
     /// rediscover unresolved conflicts by checking the status
     /// indicator after a quiet sync.
     pub conflicts: usize,
+    /// Whether an edit brought a row back that had gone with what it was in: it came with the
+    /// values the other device had, and newer ones may have been through here before. Only a
+    /// catch-up puts them in again.
+    pub brought_older: bool,
 }
 
 /// What [`EventLogApplier::without_deleted`] leaves of a change.
@@ -394,7 +402,16 @@ impl EventLogApplier {
     /// (timestamp, id) before dispatching, so the same input set
     /// produces the same final state regardless of source order.
     pub fn apply_envelopes(&self, envelopes: Vec<EventEnvelope>) -> SyncResult<ApplyReport> {
-        self.apply_envelopes_inner(envelopes, false, &PassContext::default())
+        self.apply_round(envelopes, &PassContext::default())
+    }
+
+    /// [`Self::apply_envelopes`] for a pass more is known of.
+    pub fn apply_round(
+        &self,
+        envelopes: Vec<EventEnvelope>,
+        context: &PassContext,
+    ) -> SyncResult<ApplyReport> {
+        self.apply_envelopes_inner(envelopes, false, context)
     }
 
     /// The catch-up (DESIGN-sync-snapshot-coverage.md, Toni 2026-10-30): a
@@ -431,16 +448,16 @@ impl EventLogApplier {
         };
         for event in gone_in(snapshot, held)? {
             let envelope = EventEnvelope::new(self.local_device_id.clone(), event);
-            self.apply_one(&envelope, merge)?;
+            self.apply_one(&envelope, &merge)?;
         }
         Ok(())
     }
 
     /// Weighs what this device `held` against the dataset it took in since, of which `known`
-    /// are the rows. What changed here later stands here again, what was deleted there later is
-    /// deleted here, and the answer is what the other devices are to hear: that, and what the
-    /// dataset knows nothing of, each dated as it changed. Where nobody knows when a row
-    /// changed here, the dataset's stays.
+    /// are the rows. What changed here later stands here again, field by field where the others
+    /// take it so, what was deleted there later is deleted here, and the answer is what the other
+    /// devices are to hear: that, and what the dataset knows nothing of, each dated as it
+    /// changed. Where nobody knows when a row changed here, the dataset's stays.
     ///
     /// Everything told is taken in here too, so this device holds what the others will.
     pub fn weigh_held(
@@ -451,7 +468,8 @@ impl EventLogApplier {
         let mut told = Vec::new();
         // What is there again, with the time it was gone since.
         let mut back: HashMap<RowKey, DateTime<Utc>> = HashMap::new();
-        for HeldRow { mut change, at } in held.0 {
+        for HeldRow { mut change, clock } in held.0 {
+            let at = clock.as_ref().map(|clock| clock.changed);
             let key = change.row_key();
             let is_known = key.as_ref().is_some_and(|key| known.contains(key));
             let is_gone = change.is_delete();
@@ -459,6 +477,12 @@ impl EventLogApplier {
                 continue;
             }
             let time = self.row_time(key.as_ref(), &change)?;
+            if is_known && !time.deleted {
+                if let Some(fields) = self.weigh_fields(&change, clock, time.clock.as_ref())? {
+                    told.extend(fields);
+                    continue;
+                }
+            }
             let is_there = match &change {
                 SyncEvent::SectionCreated(row) => self.section_exists(&row.id)?,
                 _ => time.present,
@@ -496,8 +520,7 @@ impl EventLogApplier {
                 continue;
             }
             // What does not fit in here, in something that went along, would not there either.
-            let unpushed = HashSet::from([envelope.id.clone()]);
-            let context = PassContext { unpushed };
+            let context = PassContext::of_unpushed([envelope.id.clone()]);
             let weighed = self.catch_up_envelopes(vec![envelope.clone()], &context)?;
             if weighed.applied == 0 {
                 continue;
@@ -511,13 +534,124 @@ impl EventLogApplier {
         Ok(told)
     }
 
+    /// Weighs a row this device held, as `change` makes it, against the one the dataset has, and
+    /// answers what the others are to hear of it. None where that has none, or where such a row
+    /// goes over another as a whole.
+    fn weigh_fields(
+        &self,
+        change: &SyncEvent,
+        ours: Option<RowClock>,
+        theirs: Option<&RowClock>,
+    ) -> SyncResult<Option<Vec<EventEnvelope>>> {
+        let (kind, updated): (_, fn(EventPayload) -> SyncEvent) = match change {
+            SyncEvent::EventCreated(_) => (ConflictKind::Event, SyncEvent::EventUpdated),
+            SyncEvent::TaskCreated(_) => (ConflictKind::Task, SyncEvent::TaskUpdated),
+            SyncEvent::TaskListCreated(_) => (ConflictKind::TaskList, SyncEvent::TaskListUpdated),
+            SyncEvent::CalendarCreated(_) => (ConflictKind::Calendar, SyncEvent::CalendarUpdated),
+            SyncEvent::ColorLabelCreated(_) => {
+                (ConflictKind::ColorLabel, SyncEvent::ColorLabelUpdated)
+            }
+            _ => return Ok(None),
+        };
+        let mut change = change.clone();
+        let mut left_out = vec!["id", MOVED_FROM];
+        left_out.extend(METADATA_FIELDS);
+        for link in links_of(&change) {
+            let clock = self.store.row_clock(&link.row).map_err(store_to_sync)?;
+            if !clock.is_some_and(|clock| clock.deleted) {
+                continue;
+            }
+            match link.goes_along {
+                // The dataset's stands somewhere else, and stays there.
+                true => left_out.extend(together(kind, link.field)),
+                false => unlink(&mut change, link.field),
+            }
+        }
+        let (SyncEvent::EventCreated(held)
+        | SyncEvent::TaskCreated(held)
+        | SyncEvent::TaskListCreated(held)
+        | SyncEvent::CalendarCreated(held)
+        | SyncEvent::ColorLabelCreated(held)) = change
+        else {
+            return Ok(None);
+        };
+        let there = self.row_of(kind, &held.id)?;
+        let (Some(Value::Object(there)), Value::Object(here)) = (there, &held.fields) else {
+            return Ok(None);
+        };
+        // Of a row without a time every change anybody knows of is newer.
+        let Some(ours) = ours else {
+            return Ok(Some(Vec::new()));
+        };
+        let names: BTreeSet<&String> = here.keys().chain(there.keys()).collect();
+        let mut later: BTreeMap<DateTime<Utc>, Vec<String>> = BTreeMap::new();
+        for name in names {
+            let at = ours.time_of(name);
+            // Of a field nobody here knows the time of, the dataset's stays as well.
+            let is_newer =
+                at > DateTime::UNIX_EPOCH && theirs.is_none_or(|theirs| at > theirs.time_of(name));
+            if is_newer && !left_out.contains(&name.as_str()) {
+                later.entry(at).or_default().push(name.clone());
+            }
+        }
+        let differs = changed(kind, &there, here);
+        let mut told = Vec::new();
+        for (at, names) in later {
+            if !names.iter().any(|name| differs.contains(name)) {
+                continue;
+            }
+            let row = |mut fields: Value| {
+                // The stamp of the row is that of its newest change, which may be another one: it
+                // would pass for the time of every field.
+                if let Some(stamp) = fields.get_mut("updated_at") {
+                    let written = serde_json::from_value::<DateTime<Utc>>(stamp.clone());
+                    if written.is_ok_and(|written| written > at) {
+                        *stamp = serde_json::json!(at);
+                    }
+                }
+                let changed = Some(names.clone());
+                let row = EventPayload::new(held.id.clone(), fields);
+                updated(EventPayload { changed, ..row })
+            };
+            let event = row(held.fields.clone());
+            let mut envelope = EventEnvelope::new(self.local_device_id.clone(), event);
+            envelope.timestamp = at;
+            let context = PassContext::of_unpushed([envelope.id.clone()]);
+            let weighed = self.catch_up_envelopes(vec![envelope.clone()], &context)?;
+            if weighed.applied == 0 {
+                continue;
+            }
+            // The rest of it as it stands now.
+            if let Some(now) = self.row_of(kind, &held.id)? {
+                envelope.event = row(now);
+            }
+            told.push(envelope);
+        }
+        Ok(Some(told))
+    }
+
+    /// The row as it is told, where there is one.
+    fn row_of(&self, kind: ConflictKind, id: &str) -> SyncResult<Option<Value>> {
+        fn told<R: Serialize>(row: cal_core::Result<Option<R>>) -> SyncResult<Option<Value>> {
+            let row = row.map_err(core_to_sync)?;
+            Ok(row.as_ref().map(serde_json::to_value).transpose()?)
+        }
+        match kind {
+            ConflictKind::Event => told(self.adapter.get_event_by_id(id)),
+            ConflictKind::Task => told(self.adapter.get_task_by_id(id)),
+            ConflictKind::TaskList => told(self.adapter.get_task_list_by_id(id)),
+            ConflictKind::Calendar => told(self.adapter.get_calendar_by_id(id)),
+            ConflictKind::ColorLabel => told(self.adapter.get_color_label_by_id(id)),
+        }
+    }
+
     /// The secrets of this device's accounts of which it knows when they changed, to weigh
     /// beside what it [holds](Held).
     pub fn held_secrets(&self) -> SyncResult<Vec<HeldSecret>> {
         let clocks = self.store.row_clocks().map_err(store_to_sync)?;
         let held = clocks.into_iter().filter_map(|(key, clock)| {
             let (account, slot) = match key.kind {
-                "credential" => key.id.rsplit_once('/')?,
+                "credential" if clock.changed > DateTime::UNIX_EPOCH => key.id.rsplit_once('/')?,
                 _ => return None,
             };
             let (account, slot) = (account.to_owned(), SecretSlot::syncable_from_wire(slot)?);
@@ -579,7 +713,7 @@ impl EventLogApplier {
             clock: None,
             quiet: true,
         };
-        self.apply_one(&deletion, merge).map(|_| ())
+        self.apply_one(&deletion, &merge).map(|_| ())
     }
 
     /// Takes out of `change` what it names and the dataset deleted.
@@ -590,13 +724,27 @@ impl EventLogApplier {
             if !clock.is_some_and(|clock| clock.deleted) {
                 continue;
             }
-            if link.goes_along {
-                return Ok(Left::Nothing);
+            match (link.goes_along, self.edited_here(change)?) {
+                (false, _) => unlink(change, link.field),
+                (true, None) => return Ok(Left::Nothing),
+                // It was moved there, and stands somewhere else here. It stays where it is, with
+                // what else was changed of it.
+                (true, Some((kind, here))) => leave(change, &together(kind, link.field), &here),
             }
-            unlink(change, link.field);
             left = Left::Less;
         }
         Ok(left)
+    }
+
+    /// The row that is here, of a `change` that edits it field by field.
+    fn edited_here(&self, change: &SyncEvent) -> SyncResult<Option<(ConflictKind, Value)>> {
+        let (kind, row) = match change {
+            SyncEvent::EventUpdated(row) => (ConflictKind::Event, row),
+            SyncEvent::TaskUpdated(row) => (ConflictKind::Task, row),
+            SyncEvent::TaskListUpdated(row) => (ConflictKind::TaskList, row),
+            _ => return Ok(None),
+        };
+        Ok(self.row_of(kind, &row.id)?.map(|here| (kind, here)))
     }
 
     fn apply_envelopes_inner(
@@ -633,15 +781,25 @@ impl EventLogApplier {
                 fits_better |= self.without_deleted(&mut env.event)? == Left::Less;
             }
             if failed.is_empty() || failed.len() == before && !fits_better {
-                for (env, err) in &failed {
+                for (mut env, err) in failed {
+                    // What it is in was deleted, and nobody can bring it in any more: the device
+                    // that brings that back tells anew of everything in it. So this counts as
+                    // taken, or its file would stay for good. Not where a file did not read: that
+                    // may have brought it back.
+                    let gone = self.without_deleted(&mut env.event)? == Left::Nothing;
+                    if gone && !context.has_gaps {
+                        report.skipped_older += 1;
+                        self.mark_applied(&env.id)?;
+                        continue;
+                    }
                     warn!(
                         event_id = %env.id,
                         device_id = %env.device_id,
                         ?err,
                         "failed to apply envelope; skipping",
                     );
+                    report.failed += 1;
                 }
-                report.failed += failed.len();
                 break;
             }
             envelopes = failed.into_iter().map(|(env, _)| env).collect();
@@ -699,6 +857,7 @@ impl EventLogApplier {
         // back on the device that deleted it.
         let key = env.event.row_key();
         let RowTime {
+            clock,
             changed,
             written,
             deleted,
@@ -715,7 +874,7 @@ impl EventLogApplier {
             }
         };
         let write = RowWrite::of(&env.event);
-        let whole = write != RowWrite::Fields;
+        let whole = !matches!(write, RowWrite::Fields(_));
         // A row whose clock is only seeded is still of unknown time, in
         // this pass and in a later one (review round 5 of #130).
         if applied && (changed.is_none() || seeded) {
@@ -728,7 +887,9 @@ impl EventLogApplier {
             // task or appointment whose list, calendar or parent task is
             // gone too may have been taken along: not deleted itself, so
             // an edit moving it elsewhere still applies (review round 5).
-            if let Some(key) = key {
+            // One said again without a time ([`EventLogWriter::repeat`]) tells
+            // none of the row either: the next one like it is no older.
+            if let Some(key) = key.filter(|_| env.timestamp > DateTime::UNIX_EPOCH) {
                 let seed = match (present, write) {
                     (false, RowWrite::Delete) => RowWrite::Delete,
                     (false, _) if container_gone => RowWrite::Whole,
@@ -744,6 +905,7 @@ impl EventLogApplier {
             report.skipped_already_applied += 1;
             return Ok(());
         }
+        // Which of its fields are older, the merge says.
         let older = if env.event.is_delete() {
             written.is_some_and(|at| at > env.timestamp)
         } else if whole {
@@ -762,14 +924,20 @@ impl EventLogApplier {
 
         match self.apply_one(
             env,
-            Merge {
-                clock: changed,
+            &Merge {
+                clock: clock.clone(),
                 quiet: catch_up,
             },
         ) {
             Ok(true) => {
-                if let Some(key) = &key {
-                    if let Err(err) = self.store.advance_row_clock(key, env.timestamp, write) {
+                if let Some(key) = key {
+                    let next = RowClock::of(env.timestamp, write);
+                    let next = clock.filter(|_| !whole).map_or_else(
+                        || next.clone(),
+                        // What the row's own stamp says of the other fields, no clock may know.
+                        |clock| clock.joined(&next),
+                    );
+                    if let Err(err) = self.store.advance_row_clocks(&[(key, next)]) {
                         warn!(event_id = %env.id, ?err, "couldn't advance the row's clock");
                     }
                 }
@@ -788,6 +956,7 @@ impl EventLogApplier {
                     report.failed += 1;
                 } else {
                     report.applied += 1;
+                    report.brought_older |= absent;
                     // Remember the key of a settings write. Collected
                     // here rather than inside the handler so the dispatch
                     // keeps its plain `Ok(bool)` shape, and only for
@@ -824,7 +993,7 @@ impl EventLogApplier {
     /// `Ok(true)` when something was actually applied,
     /// `Ok(false)` when the variant is one we don't handle
     /// (shortcut.*), `Err` on a real failure.
-    fn apply_one(&self, env: &EventEnvelope, merge: Merge) -> SyncResult<bool> {
+    fn apply_one(&self, env: &EventEnvelope, merge: &Merge) -> SyncResult<bool> {
         match &env.event {
             SyncEvent::EventCreated(payload) => {
                 self.apply_event_upsert(payload)?;
@@ -1186,7 +1355,7 @@ impl EventLogApplier {
         &self,
         payload: &EventPayload,
         env: &EventEnvelope,
-        merge: Merge,
+        merge: &Merge,
     ) -> SyncResult<()> {
         let local = self
             .adapter
@@ -1200,9 +1369,8 @@ impl EventLogApplier {
         let merged = self.merge_fields(
             &local,
             &fields,
-            merge.row_time(Some(local.updated_at), env),
+            merge,
             env,
-            merge.quiet,
             ConflictKind::Event,
             &payload.id,
         )?;
@@ -1219,7 +1387,7 @@ impl EventLogApplier {
         &self,
         payload: &EventPayload,
         env: &EventEnvelope,
-        merge: Merge,
+        merge: &Merge,
     ) -> SyncResult<()> {
         let local = self
             .adapter
@@ -1231,9 +1399,8 @@ impl EventLogApplier {
         let merged = self.merge_fields(
             &local,
             &payload.fields,
-            merge.row_time(Some(local.updated_at), env),
+            merge,
             env,
-            merge.quiet,
             ConflictKind::Task,
             &payload.id,
         )?;
@@ -1250,7 +1417,7 @@ impl EventLogApplier {
         &self,
         payload: &EventPayload,
         env: &EventEnvelope,
-        merge: Merge,
+        merge: &Merge,
     ) -> SyncResult<()> {
         let local = self
             .adapter
@@ -1259,17 +1426,11 @@ impl EventLogApplier {
         let Some(local) = local else {
             return self.apply_task_list_upsert(payload);
         };
-        // TaskList has no `updated_at` column. The merge still runs
-        // — auto-merge for fields only one side changed — but
-        // conflict detection falls back to "value differs" without
-        // a temporal anchor. That over-flags on rare TaskList
-        // edits; acceptable trade-off for v1.
         let merged = self.merge_fields(
             &local,
             &payload.fields,
-            merge.row_time(None, env),
+            merge,
             env,
-            merge.quiet,
             ConflictKind::TaskList,
             &payload.id,
         )?;
@@ -1286,7 +1447,7 @@ impl EventLogApplier {
         &self,
         payload: &EventPayload,
         env: &EventEnvelope,
-        merge: Merge,
+        merge: &Merge,
     ) -> SyncResult<()> {
         let local = self
             .adapter
@@ -1298,9 +1459,8 @@ impl EventLogApplier {
         let merged = self.merge_fields(
             &local,
             &payload.fields,
-            merge.row_time(None, env),
+            merge,
             env,
-            merge.quiet,
             ConflictKind::Calendar,
             &payload.id,
         )?;
@@ -1317,7 +1477,7 @@ impl EventLogApplier {
         &self,
         payload: &EventPayload,
         env: &EventEnvelope,
-        merge: Merge,
+        merge: &Merge,
     ) -> SyncResult<()> {
         // Try to extract the id from the payload — color labels use
         // the wire id from the payload directly since `EventPayload`
@@ -1326,15 +1486,14 @@ impl EventLogApplier {
             .adapter
             .get_color_label_by_id(&payload.id)
             .map_err(core_to_sync)?;
-        let Some(local) = local else {
+        let Some(local) = local.filter(is_named) else {
             return self.apply_color_label_upsert(payload);
         };
         let merged = self.merge_fields(
             &local,
             &payload.fields,
-            merge.row_time(None, env),
+            merge,
             env,
-            merge.quiet,
             ConflictKind::ColorLabel,
             &payload.id,
         )?;
@@ -1346,21 +1505,15 @@ impl EventLogApplier {
             .map_err(core_to_sync)
     }
 
-    /// Compute a field-level merge of `patch` over the serialised
-    /// `local` row. Returns the merged JSON; side-effect records
-    /// conflicts to the `sync_conflicts` table.
-    ///
-    /// The `local_updated_at` argument is the live row's
-    /// `updated_at` (or a stand-in like `env.timestamp` for tables
-    /// without one). It steers the per-field "did local change
-    /// after the remote?" decision.
+    /// The row `local` with the fields of `patch` that `env` changed, each where it is newer than
+    /// what stands here. A newer one stands, and where both sides changed it, that is recorded as
+    /// a conflict, or kept `quiet`.
     fn merge_fields<L: Serialize>(
         &self,
         local: &L,
         patch: &Value,
-        local_updated_at: DateTime<Utc>,
+        merge: &Merge,
         env: &EventEnvelope,
-        quiet: bool,
         kind: ConflictKind,
         row_id: &str,
     ) -> SyncResult<Value> {
@@ -1374,15 +1527,57 @@ impl EventLogApplier {
             return Ok(patch.clone());
         };
         let mut merged = local_val.as_object().cloned().unwrap_or_default();
-        for (field, patch_val) in patch_obj {
-            // Skip the row id — it's pinned by the envelope and the
+        let changed = env.event.changed_fields();
+        let touches = |field: &str| changed.is_none_or(|all| all.iter().any(|it| it == field));
+        // Where a task was moved from goes with the day it was moved to, and says nothing beside
+        // another: nobody has to choose.
+        if kind == ConflictKind::Task {
+            let days = [
+                ("scheduled", "scheduled_date"),
+                ("deadline", "deadline_date"),
+            ];
+            for (part, day) in days {
+                let theirs = patch_obj.get(MOVED_FROM).and_then(|moved| moved.get(part));
+                let ours = merged.get_mut(MOVED_FROM).and_then(Value::as_object_mut);
+                if let (Some(ours), true) = (ours, touches(day) && !merge.is_newer(day, env)) {
+                    ours.insert(part.to_owned(), theirs.cloned().unwrap_or(Value::Null));
+                }
+            }
+        }
+        // A field may be left out where it holds nothing.
+        let names = patch_obj.keys().chain(changed.into_iter().flatten());
+        for field in names.collect::<BTreeSet<_>>() {
+            // The row id is pinned by the envelope and the
             // upsert helper overrides any payload-side value.
-            if field == "id" {
+            if field == "id" || kind == ConflictKind::Task && field == MOVED_FROM {
                 continue;
             }
+            let theirs = patch_obj.get(field);
+            let patch_val = theirs.unwrap_or(&Value::Null);
             let local_field = merged.get(field).cloned().unwrap_or(Value::Null);
             if local_field == *patch_val {
                 continue; // already aligned, no-op
+            }
+            let mut take = || match theirs {
+                Some(theirs) => merged.insert(field.clone(), theirs.clone()),
+                None => merged.remove(field),
+            };
+            // Metadata fields (`updated_at`, `created_at`, `etag`) are
+            // bookkeeping — silently take the remote so the merged
+            // row is consistent. They're never user-surfaced as
+            // conflicts.
+            if METADATA_FIELDS.contains(&field.as_str()) {
+                // `updated_at` only from a patch at least as new as the row:
+                // an older one would lower the row's time, and the next older
+                // change would win over it (review round 2 of #130).
+                if theirs.is_some() && (field != "updated_at" || !merge.is_newer_row(env)) {
+                    take();
+                }
+                continue;
+            }
+            // The rest of the row, for a device that lost it.
+            if !touches(field) {
+                continue;
             }
             // The `recurrence` field carries `#[serde(default)]` axes
             // (anchor/placement/fixed_dates, §9.12) that the CURRENT model always
@@ -1397,14 +1592,6 @@ impl EventLogApplier {
             {
                 continue;
             }
-            // Where a task was moved from goes with the days it has, and says nothing beside
-            // others: nobody has to choose.
-            if kind == ConflictKind::Task && field == "moved_from" {
-                if local_updated_at <= env.timestamp {
-                    merged.insert(field.clone(), patch_val.clone());
-                }
-                continue;
-            }
             // An event's zone is compared by the clock it names.
             if kind == ConflictKind::Event
                 && ZONE_FIELDS.contains(&field.as_str())
@@ -1412,26 +1599,11 @@ impl EventLogApplier {
             {
                 continue;
             }
-            // Metadata fields (`updated_at`, `created_at`, `etag`) are
-            // bookkeeping — silently take the remote so the merged
-            // row is consistent. They're never user-surfaced as
-            // conflicts.
-            if METADATA_FIELDS.contains(&field.as_str()) {
-                // `updated_at` only from a patch at least as new as the row:
-                // an older one would lower the row's time, and the next older
-                // change would win over it (review round 2 of #130).
-                if field != "updated_at" || local_updated_at <= env.timestamp {
-                    merged.insert(field.clone(), patch_val.clone());
-                }
-                continue;
-            }
-            if local_updated_at > env.timestamp && quiet {
-                // The catch-up: the row already holds this change or a
-                // newer one. Keep it, say nothing.
-            } else if local_updated_at > env.timestamp {
-                // Local was edited AFTER the remote envelope was
-                // minted — divergent timelines on this field.
-                // Record a conflict, keep local value.
+            if !merge.is_newer(field, env) {
+                take();
+            } else if !merge.quiet {
+                // It changed here AFTER the remote envelope was minted — divergent
+                // timelines on this field. Record a conflict, keep the local value.
                 let new_conflict = NewConflict {
                     row_kind: kind,
                     row_id: row_id.to_string(),
@@ -1450,22 +1622,13 @@ impl EventLogApplier {
                         self.pending_conflicts
                             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
-                    Err(err) => {
-                        warn!(
-                            field = %field,
-                            ?err,
-                            "couldn't persist sync conflict; falling back to last-write-wins for this field",
-                        );
-                        // Don't let a conflict-table write failure
-                        // block the merge — better to apply silently
-                        // than to stall the sync. The local row stays
-                        // as it was.
-                    }
+                    // Better to keep the local value silently than to stall the sync.
+                    Err(err) => warn!(
+                        field = %field,
+                        ?err,
+                        "couldn't persist sync conflict; the local value of this field stays",
+                    ),
                 }
-                // Keep local value (merged already holds it).
-            } else {
-                // Auto-merge: remote is newer for this field.
-                merged.insert(field.clone(), patch_val.clone());
             }
         }
         Ok(Value::Object(merged))
@@ -1707,14 +1870,20 @@ impl EventLogApplier {
             SyncEvent::ColorLabelDeleted(payload) => (self.color_label_exists(&payload.id)?, None),
             _ => (true, None),
         };
+        let (written, deleted, seeded) = match &clock {
+            Some(clock) => (clock.written, clock.deleted, clock.seeded),
+            None => (None, false, false),
+        };
+        let clock = RowClock::stamped(clock, updated_at);
         Ok(RowTime {
-            changed: clock.map(|clock| clock.changed).max(updated_at),
-            written: clock.and_then(|clock| clock.written),
-            deleted: clock.is_some_and(|clock| clock.deleted),
+            changed: clock.as_ref().map(|clock| clock.changed),
+            clock,
+            written,
+            deleted,
             present,
             absent: event.merges_fields() && !present,
             container_gone,
-            seeded: clock.is_some_and(|clock| clock.seeded),
+            seeded,
         })
     }
 
@@ -1744,8 +1913,14 @@ impl EventLogApplier {
             .adapter
             .get_color_label_by_id(id)
             .map_err(core_to_sync)?
-            .is_some())
+            .is_some_and(|label| is_named(&label)))
     }
+}
+
+/// Whether `label` is one, and not what keeps the place of one that a row names and nobody told
+/// of yet.
+fn is_named(label: &cal_core::ColorLabel) -> bool {
+    !(label.name.is_empty() && label.hex.is_empty())
 }
 
 /// A secret that is in this device's keychain, and when it changed.
@@ -1774,10 +1949,24 @@ pub struct PassContext {
     /// catch-up): the peers will take them, so they are weighed as the
     /// peers will weigh them, never held.
     pub unpushed: HashSet<String>,
+    /// Whether a file of the pass did not read: what does not fit in may need what it holds.
+    pub has_gaps: bool,
+}
+
+impl PassContext {
+    /// Of a pass every file was read for, with these own changes that are not on the remote yet.
+    pub fn of_unpushed(unpushed: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            unpushed: unpushed.into_iter().collect(),
+            has_gaps: false,
+        }
+    }
 }
 
 /// A row's time as the pass weighs it ([`EventLogApplier::row_time`]).
 struct RowTime {
+    clock: Option<RowClock>,
+    /// Its newest change.
     changed: Option<DateTime<Utc>>,
     written: Option<DateTime<Utc>>,
     /// The newest whole-row write was a delete.
@@ -1793,26 +1982,24 @@ struct RowTime {
     seeded: bool,
 }
 
-/// What a field merge weighs besides the row: the row's time, and whether a
-/// newer row is kept quietly.
-#[derive(Debug, Clone, Copy)]
+/// What a field merge weighs besides the row: when its fields changed, and
+/// whether a newer one is kept quietly. Of a row without a clock every change is newer.
 struct Merge {
-    clock: Option<DateTime<Utc>>,
+    clock: Option<RowClock>,
     quiet: bool,
 }
 
 impl Merge {
-    /// The row's time for the merge: the newer of its own `updated_at` and
-    /// its clock. A kind with no `updated_at` of its own (lists, calendars,
-    /// colour labels) and no clock yet keeps the old stand-in, the
-    /// envelope's time — the remote wins, as before.
-    fn row_time(&self, updated_at: Option<DateTime<Utc>>, env: &EventEnvelope) -> DateTime<Utc> {
-        match (updated_at, self.clock) {
-            (Some(row), Some(clock)) => row.max(clock),
-            (Some(row), None) => row,
-            (None, Some(clock)) => clock,
-            (None, None) => env.timestamp,
-        }
+    /// Whether `field` changed here after `env`.
+    fn is_newer(&self, field: &str, env: &EventEnvelope) -> bool {
+        let clock = self.clock.as_ref();
+        clock.is_some_and(|clock| clock.time_of(field) > env.timestamp)
+    }
+
+    /// Whether anything of the row changed here after `env`.
+    fn is_newer_row(&self, env: &EventEnvelope) -> bool {
+        let clock = self.clock.as_ref();
+        clock.is_some_and(|clock| clock.changed > env.timestamp)
     }
 }
 

@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sync_core::{EventPayload, SyncEvent};
+use sync_engine::{change_of, stays_of};
 use thiserror::Error;
 
 use crate::db::SharedConn;
@@ -235,9 +236,9 @@ impl<'a> ConflictsRepo<'a> {
 
     /// Settle conflict `id` as the user chose. Keeping the local value changes no
     /// row: the merge kept it already. Taking the other device's writes its value
-    /// into the row and tells the other devices, under a new time, so that a patch
-    /// still on its way does not raise the same conflict again. Answers what kind of
-    /// row it was about.
+    /// into the row. Either way the other devices are told, under a new time: they
+    /// may hold the other value, and a patch still on its way does not raise the
+    /// same conflict again. Answers what kind of row it was about.
     pub fn resolve(
         &self,
         id: i64,
@@ -246,8 +247,14 @@ impl<'a> ConflictsRepo<'a> {
         log: &EventLogWriter,
     ) -> cal_core::Result<ConflictKind> {
         let record = self.get(id)?;
-        if choice == ResolutionChoice::TakeRemote {
-            log.append(take_remote(store, &record)?);
+        match choice {
+            ResolutionChoice::TakeRemote => log.append(take_remote(store, &record)?),
+            // Nothing is left to keep of a row that is gone.
+            ResolutionChoice::KeepLocal => {
+                if let Some(kept) = kept_local(store, &record)? {
+                    log.append(kept);
+                }
+            }
         }
         self.mark_resolved(id, choice)?;
         Ok(record.row_kind)
@@ -283,6 +290,46 @@ impl<'a> ConflictsRepo<'a> {
     }
 }
 
+/// What to tell the other devices of the value that stays: the field as the row has it now. None
+/// where the row is gone.
+fn kept_local(
+    store: &LocalAdapter,
+    record: &ConflictRecord,
+) -> cal_core::Result<Option<SyncEvent>> {
+    fn told<R: Serialize>(
+        row: Option<R>,
+        record: &ConflictRecord,
+        change: fn(EventPayload) -> SyncEvent,
+    ) -> cal_core::Result<Option<SyncEvent>> {
+        let (kind, id) = (record.row_kind, record.row_id.as_str());
+        let row = row.map(|row| stays_of(kind, id, &record.field, &row));
+        Ok(row.transpose()?.map(change))
+    }
+    let id = record.row_id.as_str();
+    match record.row_kind {
+        ConflictKind::Event => {
+            let row = store.get_event_by_id(id)?;
+            told(row, record, SyncEvent::EventUpdated)
+        }
+        ConflictKind::Task => {
+            let row = store.get_task_by_id(id)?;
+            told(row, record, SyncEvent::TaskUpdated)
+        }
+        ConflictKind::TaskList => {
+            let row = store.get_task_list_by_id(id)?;
+            told(row, record, SyncEvent::TaskListUpdated)
+        }
+        ConflictKind::Calendar => {
+            let row = store.get_calendar_by_id(id)?;
+            told(row, record, SyncEvent::CalendarUpdated)
+        }
+        ConflictKind::ColorLabel => {
+            let row = store.get_color_label_by_id(id)?;
+            told(row, record, SyncEvent::ColorLabelUpdated)
+        }
+    }
+}
+
 /// Write the other device's value into the row the conflict is about, and say
 /// what to tell the other devices of it.
 fn take_remote(store: &LocalAdapter, record: &ConflictRecord) -> cal_core::Result<SyncEvent> {
@@ -292,50 +339,45 @@ fn take_remote(store: &LocalAdapter, record: &ConflictRecord) -> cal_core::Resul
         None => Value::Null,
     };
     let (id, field) = (record.row_id.as_str(), record.field.as_str());
-    match record.row_kind {
+    let kind = record.row_kind;
+    Ok(match kind {
         ConflictKind::Event => {
-            let row = there(store.get_event_by_id(id)?, "event")?;
+            let before = there(store.get_event_by_id(id)?, "event")?;
             let mine = record.local_value.as_deref();
-            let mut row = sync_engine::take_remote_event_field(&row, field, mine, &value)
+            let mut row = sync_engine::take_remote_event_field(&before, field, mine, &value)
                 .map_err(unreadable)?;
             row.updated_at = Utc::now();
             store.upsert_event_from_sync(&row)?;
-            Ok(SyncEvent::EventUpdated(told(id, &row)))
+            SyncEvent::EventUpdated(change_of(kind, id, Some(&before), &row)?)
         }
         ConflictKind::Task => {
-            let row = there(store.get_task_by_id(id)?, "task")?;
+            let before = there(store.get_task_by_id(id)?, "task")?;
             let moved = record.remote_moved.as_deref();
-            let mut row = sync_engine::take_remote_task_field(&row, field, &value, moved)
+            let mut row = sync_engine::take_remote_task_field(&before, field, &value, moved)
                 .map_err(unreadable)?;
             row.updated_at = Utc::now();
             store.upsert_task_from_sync(&row)?;
-            Ok(SyncEvent::TaskUpdated(told(id, &row)))
+            SyncEvent::TaskUpdated(change_of(kind, id, Some(&before), &row)?)
         }
         ConflictKind::TaskList => {
-            let row = patched(
-                &there(store.get_task_list_by_id(id)?, "task list")?,
-                field,
-                value,
-            )?;
+            let before = there(store.get_task_list_by_id(id)?, "task list")?;
+            let row = patched(&before, field, value)?;
             store.upsert_task_list_from_sync(&row)?;
-            Ok(SyncEvent::TaskListUpdated(told(id, &row)))
+            SyncEvent::TaskListUpdated(change_of(kind, id, Some(&before), &row)?)
         }
         ConflictKind::Calendar => {
-            let row = patched(
-                &there(store.get_calendar_by_id(id)?, "calendar")?,
-                field,
-                value,
-            )?;
+            let before = there(store.get_calendar_by_id(id)?, "calendar")?;
+            let row = patched(&before, field, value)?;
             store.upsert_calendar_from_sync(&row)?;
-            Ok(SyncEvent::CalendarUpdated(told(id, &row)))
+            SyncEvent::CalendarUpdated(change_of(kind, id, Some(&before), &row)?)
         }
         ConflictKind::ColorLabel => {
-            let label = store.get_color_label_by_id(id)?;
-            let row = patched(&there(label, "color label")?, field, value)?;
+            let before = there(store.get_color_label_by_id(id)?, "color label")?;
+            let row = patched(&before, field, value)?;
             store.upsert_color_label_from_sync(&row)?;
-            Ok(SyncEvent::ColorLabelUpdated(told(id, &row)))
+            SyncEvent::ColorLabelUpdated(change_of(kind, id, Some(&before), &row)?)
         }
-    }
+    })
 }
 
 fn there<T>(row: Option<T>, what: &str) -> cal_core::Result<T> {
@@ -346,13 +388,6 @@ fn there<T>(row: Option<T>, what: &str) -> cal_core::Result<T> {
 
 fn unreadable(err: impl std::fmt::Display) -> cal_core::Error {
     cal_core::Error::internal(format!("the other device's value: {err}"))
-}
-
-fn told<T: Serialize>(id: &str, row: &T) -> EventPayload {
-    EventPayload {
-        id: id.to_owned(),
-        fields: serde_json::to_value(row).unwrap_or_default(),
-    }
 }
 
 /// `row` with one field of its JSON form replaced.

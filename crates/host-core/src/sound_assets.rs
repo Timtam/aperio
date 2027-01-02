@@ -111,6 +111,9 @@ pub async fn sync_assets(
     adapter: &dyn SyncAdapter,
 ) -> SyncResult<SoundAssetReport> {
     let mut report = SoundAssetReport::default();
+    // Not what they are named after: a write that broke off, or what an older build took in
+    // though it could not decrypt it. They go nowhere, and the one of the dataset replaces them.
+    let mut broken = HashSet::new();
 
     // -- push half ----------------------------------------------------
     match list_local_sounds(sounds_dir) {
@@ -130,6 +133,11 @@ pub async fn sync_assets(
                         continue;
                     }
                 };
+                if hex_digest(&bytes) != hash {
+                    warn!(?path, "a local sound is not what its name says");
+                    broken.insert(hash);
+                    continue;
+                }
                 match adapter.push_sound_asset(&hash, &extension, &bytes).await {
                     Ok(()) => {
                         // The hash exists remotely now — lift any
@@ -178,7 +186,7 @@ pub async fn sync_assets(
         }
     };
     for hash in referenced {
-        if local_hash_present(sounds_dir, &hash).is_some() {
+        if !broken.contains(&hash) && local_hash_present(sounds_dir, &hash).is_some() {
             continue;
         }
         // Negative cache: a hash that probed missing recently is skipped —
@@ -192,7 +200,7 @@ pub async fn sync_assets(
         // Probe each candidate extension; accept the first hit.
         let mut found = false;
         for ext in FETCH_EXTENSION_CANDIDATES {
-            match adapter.fetch_sound_asset(&hash, ext).await {
+            match fetched(adapter, &hash, ext).await {
                 Ok(Some(bytes)) => {
                     if let Err(err) = write_local_sound(sounds_dir, &hash, ext, &bytes) {
                         warn!(
@@ -246,6 +254,19 @@ pub async fn sync_assets(
     Ok(report)
 }
 
+/// The sound `hash` of the dataset. One from before the encryption was switched has the other form
+/// there until a device that has it sends it again. Readable, it will do; encrypted, it is none.
+async fn fetched(adapter: &dyn SyncAdapter, hash: &str, ext: &str) -> SyncResult<Option<Vec<u8>>> {
+    let asked = adapter.fetch_sound_asset(hash, ext).await;
+    let asked = match (asked, adapter.unwrapped()) {
+        (Err(SyncError::DecryptionFailed(_)), Some(plain)) => {
+            plain.fetch_sound_asset(hash, ext).await
+        }
+        (asked, _) => asked,
+    };
+    Ok(asked?.filter(|bytes| hex_digest(bytes) == hash))
+}
+
 /// In-memory negative cache for remote-missing sound hashes: hash →
 /// when the last full probe came up empty. Process-wide and NOT
 /// persisted, so a restart re-probes once; a peer uploading the sound
@@ -276,8 +297,8 @@ pub fn reset_missing_cache() {
         .clear();
 }
 
-/// Nothing is known of the sounds of the dataset this device syncs with from now on: every one it
-/// has goes there.
+/// Nothing is known of the sounds of the dataset this device syncs with from now on, or of their
+/// form there: every one it has goes up.
 pub(crate) fn forget_dataset(db: &SharedConn) -> SyncResult<()> {
     reset_missing_cache();
     let conn = db.lock().expect("db mutex poisoned");
@@ -565,9 +586,12 @@ pub fn import_sound(sounds_dir: &Path, src: &Path) -> Result<ImportedSound, Impo
     std::fs::create_dir_all(sounds_dir)
         .map_err(|e| ImportSoundError::Io(format!("cannot create sounds dir: {e}")))?;
     // Content-addressed: if these exact bytes are already stored under any
-    // extension, don't write a second copy.
-    if local_sound_path(sounds_dir, &sha256).is_none() {
-        let dest = sounds_dir.join(format!("{sha256}.{ext}"));
+    // extension, don't write a second copy. One that broke off is written over.
+    let stored = local_sound_path(sounds_dir, &sha256);
+    let is_whole =
+        |path: &PathBuf| std::fs::read(path).is_ok_and(|bytes| hex_digest(&bytes) == sha256);
+    if !stored.as_ref().is_some_and(is_whole) {
+        let dest = stored.unwrap_or_else(|| sounds_dir.join(format!("{sha256}.{ext}")));
         std::fs::write(&dest, &bytes)
             .map_err(|e| ImportSoundError::Io(format!("cannot write sound: {e}")))?;
     }
@@ -849,6 +873,11 @@ mod tests {
         let again = import_sound(&sounds, &src2).unwrap();
         assert_eq!(again.sha256, imported.sha256);
         assert_eq!(list_local_sounds(&sounds).unwrap().len(), 1);
+        // One that broke off is written over.
+        let stored = sounds.join(format!("{}.mp3", imported.sha256));
+        std::fs::write(&stored, b"audio").unwrap();
+        import_sound(&sounds, &src2).unwrap();
+        assert_eq!(std::fs::read(stored).unwrap(), b"audio-bytes");
     }
 
     #[test]
@@ -905,7 +934,7 @@ mod tests {
         let adapter = LocalFsSyncAdapter::new(remote_dir.path().to_path_buf());
 
         // Pre-seed: one sound on disk locally (importer-equivalent).
-        let local_hash = "a".repeat(64);
+        let local_hash = hex_digest(b"local-audio");
         std::fs::write(
             local_sounds.path().join(format!("{local_hash}.mp3")),
             b"local-audio",
@@ -915,9 +944,9 @@ mod tests {
         // Pre-seed: one sound on the remote that local doesn't
         // have. Reference it from a calendar so the fetch half
         // picks it up.
-        let remote_hash = "b".repeat(64);
+        let remote_hash = hex_digest(b"audio of another device");
         adapter
-            .push_sound_asset(&remote_hash, "ogg", b"remote-audio")
+            .push_sound_asset(&remote_hash, "ogg", b"audio of another device")
             .await
             .unwrap();
         insert_calendar(
@@ -945,7 +974,7 @@ mod tests {
         assert!(fetched_path.exists());
         assert_eq!(
             std::fs::read(&fetched_path).unwrap(),
-            b"remote-audio".to_vec()
+            b"audio of another device".to_vec()
         );
 
         // `sync_assets_pushed` recorded the local hash so a
@@ -958,6 +987,71 @@ mod tests {
         assert_eq!(second.fetched, 0);
     }
 
+    /// Until a device that has it sends it again, a sound from before the encryption is readable,
+    /// and will do. One from before that was taken off is none for a device without the key.
+    #[tokio::test]
+    async fn a_sound_from_before_the_switch_comes_where_it_can_be_read() {
+        let (_tmp_db, db) = fresh_db();
+        let shared = db.shared();
+        let (sounds, remote) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let plain = adapter_local::LocalFsSyncAdapter::new(remote.path().to_path_buf());
+        let hash = hex_digest(b"remote-audio");
+        // What holds something else than its name says may be anybody's.
+        let other = "c".repeat(64);
+        for hash in [&hash, &other] {
+            let up = plain.push_sound_asset(hash, "ogg", b"remote-audio").await;
+            up.unwrap();
+            let sound =
+                format!(r#"{{"source":{{"type":"custom","sha256":"{hash}"}},"volume":80}}"#);
+            insert_calendar(&shared, hash, Some(&sound));
+        }
+        let plain: std::sync::Arc<dyn SyncAdapter> = std::sync::Arc::new(plain);
+        let adapter = sync_core::EncryptingAdapter::new(plain.clone(), [7; sync_core::KEY_LEN]);
+
+        let report = sync_assets(&shared, sounds.path(), &adapter).await.unwrap();
+
+        assert_eq!((report.fetched, report.missing_on_remote), (1, 1));
+        let here = sounds.path().join(format!("{hash}.ogg"));
+        assert_eq!(std::fs::read(&here).unwrap(), b"remote-audio");
+
+        std::fs::remove_file(&here).unwrap();
+        forget_dataset(&shared).unwrap();
+        let up = adapter.push_sound_asset(&hash, "ogg", b"remote-audio");
+        up.await.unwrap();
+        let report = sync_assets(&shared, sounds.path(), plain.as_ref());
+        let report = report.await.unwrap();
+        assert_eq!((report.fetched, report.missing_on_remote), (0, 2));
+        assert!(!here.exists());
+    }
+
+    /// A sound that is not what it is named after goes nowhere, and the whole one replaces it.
+    #[tokio::test]
+    async fn a_broken_sound_is_fetched_and_not_sent() {
+        use adapter_local::LocalFsSyncAdapter;
+        let (_tmp_db, db) = fresh_db();
+        let shared = db.shared();
+        let (sounds, remote) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let adapter = LocalFsSyncAdapter::new(remote.path().to_path_buf());
+        let hash = hex_digest(b"whole");
+        let here = sounds.path().join(format!("{hash}.ogg"));
+        std::fs::write(&here, b"who").unwrap();
+        let sound = format!(r#"{{"source":{{"type":"custom","sha256":"{hash}"}},"volume":80}}"#);
+        insert_calendar(&shared, "cal", Some(&sound));
+
+        let report = sync_assets(&shared, sounds.path(), &adapter).await.unwrap();
+        assert_eq!((report.pushed, report.missing_on_remote), (0, 1));
+        assert!(report.not_sent.is_none());
+        let there = adapter.fetch_sound_asset(&hash, "ogg").await.unwrap();
+        assert!(there.is_none());
+
+        let up = adapter.push_sound_asset(&hash, "ogg", b"whole").await;
+        up.unwrap();
+        clear_missing(&hash);
+        let report = sync_assets(&shared, sounds.path(), &adapter).await.unwrap();
+        assert_eq!((report.pushed, report.fetched), (0, 1));
+        assert_eq!(std::fs::read(here).unwrap(), b"whole");
+    }
+
     /// A sound the place does not take is not at the others: that is told, and it is tried
     /// again.
     #[tokio::test]
@@ -967,7 +1061,7 @@ mod tests {
         let shared = db.shared();
         let (sounds, remote) = (TempDir::new().unwrap(), TempDir::new().unwrap());
         let adapter = LocalFsSyncAdapter::new(remote.path().to_path_buf());
-        let hash = "c".repeat(64);
+        let hash = hex_digest(b"audio");
         std::fs::write(sounds.path().join(format!("{hash}.mp3")), b"audio").unwrap();
         // A file where the folder of the sounds belongs.
         let blocked = remote.path().join("assets");

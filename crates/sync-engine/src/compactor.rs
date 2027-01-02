@@ -77,6 +77,7 @@ use sync_core::{
 };
 use tracing::{debug, info, warn};
 
+use crate::own_dataset::{same_dataset, same_encryption};
 use crate::{
     AperioSnapshotBody, EventLogWriter, SnapshotApplyOutcome, SnapshotBuilder, SyncStore,
     PREF_DEVICE_NAME, SYNC_COVERAGE_EXACT_SINCE_PREF_KEY, SYNC_CURSOR_PREF_KEY,
@@ -158,8 +159,8 @@ struct Coverage {
     held: Vec<String>,
     /// False when a readable foreign event is neither own nor applied: this
     /// device cannot vouch for its record then, and the snapshot names
-    /// nothing. A file that does not parse is no gap: no device of this
-    /// version can apply it.
+    /// nothing. Nor can it for a file the storage withholds. One that does not
+    /// parse is no gap: no device of this version can apply it.
     complete: bool,
 }
 
@@ -175,6 +176,7 @@ impl Coverage {
         };
         for log in logs {
             let Ok(envelopes) = log.into_envelopes() else {
+                coverage.complete &= !log.was_withheld();
                 continue;
             };
             for envelope in envelopes {
@@ -405,12 +407,12 @@ impl Compactor {
         // A build the dataset locked out compacts nothing, by hand
         // neither (review round 4 of #130).
         sync_core::ensure_compatible(&existing, &self.app_version)?;
-        // The round's §19.7 gate, by hand too: a plaintext device would
+        // The round's other gates, by hand too: a plaintext device would
         // write its snapshot readable over the encrypted one (review
         // round 5 of #130).
-        if existing.e2e_enabled && !self.store.e2e_enabled() {
-            return Err(sync_core::SyncError::EncryptionRequired);
-        }
+        let store = self.store.as_ref();
+        same_dataset(store, &self.local_device_id, &existing)?;
+        same_encryption(store, adapter, &existing)?;
         // Flagged stale, it lacks what the GC deleted: its snapshot would
         // replace the one its own resume must take (review round 8 of
         // #130).
@@ -467,6 +469,11 @@ impl Compactor {
         let snapshot = self
             .builder
             .build_at(snapshot_ts, names.then(|| coverage.held.clone()))?;
+        // All that took a while: an encryption another device switched on or off meanwhile
+        // went over the old snapshot already, and this one would stay as it is.
+        let now = sync_core::dataset_meta(adapter).await?;
+        same_dataset(store, &self.local_device_id, &now)?;
+        same_encryption(store, adapter, &now)?;
         adapter.push_snapshot(&snapshot).await?;
 
         // The snapshot is now durable on the remote, so every LOCAL pending
@@ -517,16 +524,15 @@ impl Compactor {
 
         // 2. Load + update meta.
         let mut meta = sync_core::dataset_meta(adapter).await?;
+        same_dataset(store, &self.local_device_id, &meta)?;
         // §19.13: if this app writes a newer sync wire format than the dataset
         // currently records, the snapshot we just generated IS that migrated
         // artifact — bump schema_version and raise min_app_version so apps too
         // old to read the new format stop syncing (the "force snapshot + meta
         // update on schema upgrade" step). A no-op while SCHEMA_VERSION is
         // unchanged, which is the common case.
-        if meta.schema_version < sync_core::SCHEMA_VERSION {
-            meta.schema_version = sync_core::SCHEMA_VERSION;
-            meta.min_app_version = self.app_version.clone();
-        }
+        let held = self.store.get_pref(crate::SYNC_DATASET_PREF_KEY);
+        meta.take_format(&self.app_version, held.ok().flatten().as_deref());
         meta.snapshot_timestamp = snapshot_ts;
         let device_name = self.store.get_pref(PREF_DEVICE_NAME).ok().flatten();
         let own_pending = meta
@@ -816,7 +822,7 @@ impl Compactor {
             .iter()
             .map(|log| {
                 let filename = log.name.to_filename();
-                let len = log.bytes.len() as u64;
+                let len = log.size();
                 let since = before
                     .get(&filename)
                     .filter(|seen| seen.len == len)
@@ -988,13 +994,8 @@ async fn sweep_redundant_pending(
                 }
             };
             let empty = bytes.is_empty();
-            let outgoing = crate::orchestrator::outgoing_log(
-                LogFile {
-                    name: parsed,
-                    bytes,
-                },
-                e2e_enabled,
-            );
+            let outgoing =
+                crate::orchestrator::outgoing_log(LogFile::new(parsed, bytes), e2e_enabled);
             let uploaded = outgoing.is_ok_and(|log| {
                 remote_lengths
                     .get(name)
@@ -1017,7 +1018,7 @@ async fn sweep_redundant_pending(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeSecrets, FakeStore};
+    use crate::test_support::{unnamed_meta, FakeSecrets, FakeStore};
     use async_trait::async_trait;
     use std::sync::Mutex;
     use sync_core::{LogFile, LogFileName, MetaJson, Snapshot};
@@ -1048,7 +1049,7 @@ mod tests {
     impl FakeAdapter {
         fn new() -> Self {
             Self {
-                meta: Mutex::new(Some(MetaJson::fresh("1.0.0-test"))),
+                meta: Mutex::new(Some(unnamed_meta("1.0.0-test"))),
                 snapshot: Mutex::new(None),
                 logs: Mutex::new(Vec::new()),
                 pushed: Mutex::new(Vec::new()),
@@ -1236,7 +1237,7 @@ mod tests {
         // when we compact (the snapshot we just generated is the new format).
         let (_store, compactor) = build_compactor(); // app_version "1.0.0-test"
         let adapter = FakeAdapter::new();
-        let mut old = sync_core::MetaJson::fresh("0.9.0");
+        let mut old = unnamed_meta("0.9.0");
         old.schema_version = sync_core::SCHEMA_VERSION.saturating_sub(1);
         old.min_app_version = "0.9.0".into();
         *adapter.meta.lock().unwrap() = Some(old);
@@ -1260,7 +1261,7 @@ mod tests {
         );
         let (_store, compactor) = build_compactor();
         let adapter = FakeAdapter::new();
-        let mut before = sync_core::MetaJson::fresh("0.1.0");
+        let mut before = unnamed_meta("0.1.0");
         before.schema_version = 1;
         before.min_app_version = "0.1.0".into();
         *adapter.meta.lock().unwrap() = Some(before);
@@ -1279,7 +1280,7 @@ mod tests {
         // No schema upgrade → the existing min_app_version must NOT be raised.
         let (_store, compactor) = build_compactor();
         let adapter = FakeAdapter::new();
-        let mut current = sync_core::MetaJson::fresh("0.5.0");
+        let mut current = unnamed_meta("0.5.0");
         current.schema_version = sync_core::SCHEMA_VERSION;
         current.min_app_version = "0.5.0".into();
         *adapter.meta.lock().unwrap() = Some(current);
@@ -1301,7 +1302,7 @@ mod tests {
             .set_pref(SYNC_CURSOR_PREF_KEY, &Utc::now().to_rfc3339())
             .unwrap();
         let adapter = FakeAdapter::new();
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-this".into()),
             DeviceRecord {
@@ -1342,7 +1343,7 @@ mod tests {
             .set_pref(SYNC_CURSOR_PREF_KEY, &Utc::now().to_rfc3339())
             .unwrap();
         let adapter = FakeAdapter::new();
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-this".into()),
             DeviceRecord {
@@ -1394,7 +1395,7 @@ mod tests {
             .unwrap()
             .extend([held_log(&store, old_ts), held_log(&store, fresh_ts)]);
 
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-other".into()),
             DeviceRecord {
@@ -1445,7 +1446,7 @@ mod tests {
 
         // dev-other is 30 days offline — past the retention window, so it no
         // longer pins logs older than the window.
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-other".into()),
             DeviceRecord {
@@ -1498,7 +1499,7 @@ mod tests {
         let log_ts: DateTime<Utc> = Utc::now() - ChronoDuration::days(1);
         adapter.logs.lock().unwrap().push(held_log(&store, log_ts));
 
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-other".into()),
             DeviceRecord {
@@ -1579,10 +1580,10 @@ mod tests {
             .map(|i| {
                 let mut envelope = sync_core::EventEnvelope::new(
                     device_id.clone(),
-                    sync_core::SyncEvent::TaskUpdated(sync_core::EventPayload {
-                        id: format!("task-{i}"),
-                        fields: serde_json::json!({ "status": "completed" }),
-                    }),
+                    sync_core::SyncEvent::TaskUpdated(sync_core::EventPayload::new(
+                        format!("task-{i}"),
+                        serde_json::json!({ "status": "completed" }),
+                    )),
                 );
                 // Written at the file's time: the GC weighs what a file
                 // holds, not only its name.
@@ -1597,13 +1598,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n")
             .into_bytes();
-        (
-            LogFile {
-                name: LogFileName::new(ts, device_id),
-                bytes,
-            },
-            ids,
-        )
+        (LogFile::new(LogFileName::new(ts, device_id), bytes), ids)
     }
 
     fn body_of(adapter: &FakeAdapter) -> AperioSnapshotBody {
@@ -1614,7 +1609,7 @@ mod tests {
     /// A peer that has seen everything up to now, so the GC cutoff is not
     /// held back by it.
     fn meta_with_caught_up_peer() -> MetaJson {
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.upsert_device(
             &DeviceId::from_string("dev-other".into()),
             DeviceRecord {
@@ -1714,6 +1709,32 @@ mod tests {
         assert!(!report.snapshot_coverage);
     }
 
+    /// What a file holds that the storage does not give out, nobody knows: the snapshot names
+    /// nothing, and the file stays. One the key does not open is no gap.
+    #[tokio::test]
+    async fn names_nothing_while_the_storage_withholds_a_file() {
+        for (size, names) in [(None, false), (Some(12), true)] {
+            let (store, compactor) = build_compactor();
+            let adapter = FakeAdapter::new();
+            store
+                .set_pref(SYNC_CURSOR_PREF_KEY, &Utc::now().to_rfc3339())
+                .unwrap();
+            mark_exact(&store);
+            let name = LogFileName::new(
+                "2020-01-01T00:00:00Z".parse().unwrap(),
+                DeviceId::from_string("dev-other".into()),
+            );
+            let unread = LogFile::unread(name, "not now", size);
+            adapter.logs.lock().unwrap().push(unread);
+            *adapter.meta.lock().unwrap() = Some(meta_with_caught_up_peer());
+
+            let report = compactor.compact_now(&adapter).await.unwrap();
+
+            assert_eq!(report.snapshot_coverage, names, "{size:?}");
+            assert_eq!(report.deleted_logs, 0);
+        }
+    }
+
     #[tokio::test]
     async fn gc_keeps_a_file_named_before_the_cursor_whose_rest_was_never_applied() {
         // The laptop's case (Toni, 2026-10-27): a peer's session file named
@@ -1757,10 +1778,10 @@ mod tests {
 
     /// The first line of a log file: what was pushed before it grew.
     fn first_line(log: &LogFile) -> LogFile {
-        LogFile {
-            name: log.name.clone(),
-            bytes: log.bytes.split(|b| *b == b'\n').next().unwrap().to_vec(),
-        }
+        LogFile::new(
+            log.name.clone(),
+            log.bytes.split(|b| *b == b'\n').next().unwrap().to_vec(),
+        )
     }
 
     #[tokio::test]
@@ -1774,13 +1795,13 @@ mod tests {
             .unwrap();
         let old: DateTime<Utc> = "2020-01-01T00:00:00Z".parse().unwrap();
         for (secs, bytes) in [(0, Vec::new()), (60, b"{}".to_vec())] {
-            adapter.logs.lock().unwrap().push(LogFile {
-                name: LogFileName::new(
+            adapter.logs.lock().unwrap().push(LogFile::new(
+                LogFileName::new(
                     old + ChronoDuration::seconds(secs),
                     DeviceId::from_string("dev-other".into()),
                 ),
                 bytes,
-            });
+            ));
         }
         *adapter.meta.lock().unwrap() = Some(meta_with_caught_up_peer());
 
@@ -2014,10 +2035,11 @@ mod tests {
     fn pushed_by_the_round(adapter: &FakeAdapter, path: &Path) {
         let name =
             LogFileName::from_filename(&path.file_name().unwrap().to_string_lossy()).unwrap();
-        adapter.logs.lock().unwrap().push(LogFile {
-            name,
-            bytes: std::fs::read(path).unwrap(),
-        });
+        adapter
+            .logs
+            .lock()
+            .unwrap()
+            .push(LogFile::new(name, std::fs::read(path).unwrap()));
     }
 
     /// Every file on the remote, as this device's compactor first saw it at
@@ -2174,8 +2196,8 @@ mod tests {
         let adapter = FakeAdapter::new();
         *adapter.meta.lock().unwrap() = Some(meta_with_caught_up_peer());
         let record = serde_json::to_string(&crate::UnreadableLogs {
-            parser: 0,
             files: HashMap::from([("x.jsonl".to_string(), 1)]),
+            ..crate::UnreadableLogs::default()
         })
         .unwrap();
         store
@@ -2339,7 +2361,7 @@ mod tests {
             .set_pref(SYNC_CURSOR_PREF_KEY, &cursor_ts.to_rfc3339())
             .unwrap();
 
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = unnamed_meta("1.0.0-test");
         meta.snapshot_timestamp = gc;
         meta.gc_horizon = Some(gc);
         *adapter.meta.lock().unwrap() = Some(meta);

@@ -32,7 +32,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use sync_core::{
     DeviceCursor, DeviceId, DeviceRecord, EventEnvelope, LogFile, LogFileName, MetaJson, RowKey,
-    SyncAdapter, SyncError, SyncEvent, SyncResult,
+    SyncAdapter, SyncError, SyncEvent, SyncResult, ANY_LEN,
 };
 use tracing::{debug, info, warn};
 
@@ -43,7 +43,7 @@ use crate::event_log::{
 };
 use crate::sync_target::PREF_PLACE;
 use crate::user_prefs::UserPrefsRepo;
-use sync_engine::SYNC_UNREADABLE_LOGS_PREF_KEY;
+use sync_engine::{SYNC_DATASET_PREF_KEY, SYNC_UNREADABLE_LOGS_PREF_KEY};
 
 /// `user_prefs` key holding the user-chosen device name. Surfaces in
 /// other devices' "known devices" lists via `meta.json`. Optional —
@@ -91,6 +91,8 @@ pub enum SyncPreview {
         snapshot_timestamp: Option<String>,
         e2e_enabled: bool,
         devices: Vec<DeviceSummary>,
+        /// This device syncs with it already, so nothing is merged where it goes on with it.
+        is_own: bool,
         /// How the running build relates to the
         /// dataset's version requirements. `Ok` is the happy
         /// path; `AppTooOld` / `SchemaAhead` let the frontend
@@ -267,6 +269,7 @@ impl OnboardingService {
                     snapshot_timestamp: snapshot_ts_if_real(&meta),
                     e2e_enabled: meta.e2e_enabled,
                     devices: self.summarise_devices(&meta),
+                    is_own: self.takes_part(&meta),
                     compatibility,
                 }
             }
@@ -283,9 +286,59 @@ impl OnboardingService {
         Ok(self.summarise_devices(&sync_core::dataset_meta(adapter).await?))
     }
 
-    /// Whether this device has a record in the dataset of `meta`.
+    /// Whether the dataset of `meta` is the one this device syncs with, and has a record of it.
     pub fn takes_part(&self, meta: &MetaJson) -> bool {
+        let held = self.held_dataset().ok().flatten();
         meta.device(&self.local_device_id).is_some()
+            && sync_engine::is_own_dataset(held.as_deref(), meta, &self.local_device_id)
+    }
+
+    /// The id of the dataset this device syncs with.
+    fn held_dataset(&self) -> SyncResult<Option<String>> {
+        let held = UserPrefsRepo::new(&self.db).get(SYNC_DATASET_PREF_KEY);
+        held.map_err(|err| SyncError::internal(format!("read which dataset it is: {err}")))
+    }
+
+    /// The `meta.json` as it is now, of the dataset this device syncs with: another one may have
+    /// been begun there meanwhile. In the format of this build, as every write of it.
+    async fn own_meta(&self, adapter: &dyn SyncAdapter) -> SyncResult<(MetaJson, bool)> {
+        let mut meta = sync_core::dataset_meta(adapter).await?;
+        let held = self.held_dataset()?;
+        if !sync_engine::is_own_dataset(held.as_deref(), &meta, &self.local_device_id) {
+            return Err(SyncError::OtherDataset);
+        }
+        let had_format = meta.has_format();
+        meta.take_format(&self.app_version, held.as_deref());
+        Ok((meta, had_format))
+    }
+
+    /// Before this device turns to another dataset: one that has no id yet is told from it all
+    /// the same, should this device come back to it.
+    fn mark_dataset(&self) -> SyncResult<()> {
+        match self.held_dataset()? {
+            None => self.keep_dataset(Some(sync_engine::WITHOUT_ID)),
+            Some(_) => Ok(()),
+        }
+    }
+
+    /// What this device reads and writes from now on is the dataset `id`. One that got its id
+    /// with this device's own write is named only once it is read there
+    /// (`sync_engine::is_own_dataset`): another device may have given it one at the same time.
+    fn keep_dataset(&self, id: Option<&str>) -> SyncResult<()> {
+        let prefs = UserPrefsRepo::new(&self.db);
+        let kept = match id {
+            Some(id) => prefs.set(SYNC_DATASET_PREF_KEY, id),
+            None => prefs.delete(SYNC_DATASET_PREF_KEY),
+        };
+        kept.map_err(|err| SyncError::internal(format!("keep which dataset it is: {err}")))
+    }
+
+    /// Brings what a switch of the encryption left in the other form into the one the dataset
+    /// has now.
+    pub(crate) async fn go_over_the_rest(&self, adapter: &dyn SyncAdapter) -> SyncResult<()> {
+        let (secrets, device) = (self.applier.secrets(), &self.local_device_id);
+        let done = crate::sync_target::go_over_the_rest(&self.db, secrets, device, adapter);
+        done.await.map(drop)
     }
 
     /// Drop another device's registry entry.
@@ -450,6 +503,7 @@ impl OnboardingService {
         // round 3 of #130).
         let snapshot = adapter.fetch_snapshot().await?;
         let logs = self.fetch_every_log(adapter).await?;
+        self.mark_dataset()?;
         before_join::keep(&self.db)?;
         let held = self.snapshot_builder.held()?;
         let secrets = self.applier.held_secrets()?;
@@ -537,9 +591,16 @@ impl OnboardingService {
         // Persist + push the device registration — into a fresh copy: the
         // pass above took a while, and a compaction meanwhile may have raised
         // the GC horizon or locked older builds out (review round 4 of #130).
+        let began = meta.dataset_id;
         let mut meta = sync_core::dataset_meta(adapter).await?;
+        if began.is_some() && began != meta.dataset_id {
+            // Begun anew meanwhile: what came is none of it.
+            return Err(SyncError::OtherDataset);
+        }
+        let id = meta.dataset_id.clone();
         self.register_self_in_meta(&mut meta, device_name).await;
         adapter.push_meta(&meta).await?;
+        self.keep_dataset(id.as_deref())?;
         report.device_count = meta.devices.len();
         // Only once the join stands: one that fails leaves the device with
         // the dataset it had, and its cutoff (review round 10 of #130).
@@ -667,15 +728,14 @@ impl OnboardingService {
         // `last_seen_log` so other devices see us as current.
         // This is the bit that lets a future compactor round
         // include our cursor in its retention math. On a fresh copy:
-        // the pass above took a while, and a peer may have pushed since.
-        let mut meta = sync_core::dataset_meta(adapter).await?;
+        // the pass above took a while, and a peer may have pushed since. A
+        // write of this build, as every other (review round 7 of #130).
+        let (mut meta, _) = self.own_meta(adapter).await?;
         if let Some(entry) = meta.devices.get_mut(self.local_device_id.as_str()) {
             entry.stale = false;
             entry.last_seen_log = cursor;
             entry.exact = pass.complete;
         }
-        // A write of this build, as every other (review round 7 of #130).
-        lock_out_older_builds(&mut meta, &self.app_version);
         adapter.push_meta(&meta).await?;
         report.device_count = meta.devices.len();
 
@@ -759,8 +819,10 @@ impl OnboardingService {
         holds: Option<SnapshotHolds>,
         own: OwnPending,
     ) -> SyncResult<Pass> {
-        let unreadable_before = self.read_unreadable_logs();
+        let before = self.read_unreadable_logs();
+        let unreadable_before = before.files;
         let mut unreadable: HashMap<String, u64> = HashMap::new();
+        let mut empty: HashSet<String> = HashSet::new();
         let mut envelopes = Vec::new();
         let mut on_remote: HashSet<String> = HashSet::new();
         // This device's own remote files that read.
@@ -768,6 +830,9 @@ impl OnboardingService {
         let mut lengths: Vec<(String, u64)> = Vec::new();
         let mut newest_foreign: Option<DateTime<Utc>> = None;
         let mut complete = true;
+        // Whether a file holds changes that may still come, and whether one of them is waited for
+        // once.
+        let (mut has_gaps, mut is_short) = (false, false);
         for log in &logs {
             let foreign = log.name.device_id != self.local_device_id;
             if foreign {
@@ -776,14 +841,37 @@ impl OnboardingService {
             }
             match log.into_envelopes() {
                 Ok(mut parsed) => {
-                    if !foreign {
+                    let filename = log.name.to_filename();
+                    // It may be being written, and is waited for once. Or an upload broke off, or
+                    // all it held were secrets, which the end of an encryption took out.
+                    if foreign && log.bytes.is_empty() {
+                        if !before.empty.contains(&filename) {
+                            (complete, is_short) = (false, true);
+                        }
+                        empty.insert(filename.clone());
+                    }
+                    if foreign {
+                        lengths.push((filename, log.bytes.len() as u64));
+                    } else {
                         on_remote.extend(parsed.iter().map(|envelope| envelope.id.clone()));
-                        own_read.insert(log.name.to_filename());
+                        own_read.insert(filename);
                     }
                     envelopes.append(&mut parsed);
+                }
+                // Every round asks for it again, whichever way this pass ends and also where it
+                // read before, and the device catches up once more when it does. No round looks at this device's own,
+                // which may hold what the snapshot reverted: the next catch-up does, once.
+                Err(err) if log.was_withheld() => {
+                    let filename = log.name.to_filename();
+                    warn!(log = %filename, ?err, "the storage does not give out a file");
+                    report.apply_failures += 1;
                     if foreign {
-                        lengths.push((log.name.to_filename(), log.bytes.len() as u64));
+                        lengths.push((filename.clone(), ANY_LEN));
+                    } else {
+                        complete &= unreadable_before.get(&filename) == Some(&0);
                     }
+                    unreadable.insert(filename, 0);
+                    has_gaps = true;
                 }
                 Err(err) => {
                     // A torn read of a file being written: not recorded, and
@@ -795,11 +883,16 @@ impl OnboardingService {
                     // no torn read either, at any size: nothing here can
                     // apply it, and it keeps no device from being exact; its
                     // length is recorded, and an update that changed the
-                    // parser reads it again (review round 5).
+                    // parser reads it again (review round 5). So it is with
+                    // one the key does not open: another key has it asked for
+                    // again. No round looks at this device's own, though.
                     let filename = log.name.to_filename();
-                    let len = log.bytes.len() as u64;
+                    let len = log.size();
                     report.apply_failures += 1;
-                    if !log.is_torn() || unreadable_before.get(&filename) == Some(&len) {
+                    let is_new = unreadable_before.get(&filename) != Some(&len);
+                    let is_locked = log.unread.is_some();
+                    is_short |= is_new && (log.is_torn() || is_locked);
+                    if !is_new || !(log.is_torn() || is_locked && !foreign) {
                         warn!(
                             log = %filename,
                             ?err,
@@ -884,15 +977,29 @@ impl OnboardingService {
         // A pending file may already be uploaded: each change once.
         let mut seen = HashSet::new();
         envelopes.retain(|envelope| seen.insert(envelope.id.clone()));
-        let applied = self
+        let context = sync_engine::PassContext {
+            unpushed,
+            has_gaps: has_gaps || is_short,
+        };
+        let mut applied = self
             .applier
-            .catch_up_envelopes(envelopes, &sync_engine::PassContext { unpushed })?;
+            .catch_up_envelopes(envelopes.clone(), &context)?;
+        // What came back came with older values, and the newer ones may have been weighed before.
+        if applied.brought_older {
+            applied.failed = self.applier.catch_up_envelopes(envelopes, &context)?.failed;
+        }
+        complete &= applied.failed == 0 || !is_short;
         report.detail = applied.clone();
         report.merge_apply(applied);
         // Named first: a file this build cannot read whose name did not keep
         // gets no length, and the pass is not complete, so the next one
         // reads and names it again (review round 10 of #130).
-        if !self.save_unreadable_logs(&unreadable) {
+        let record = sync_engine::UnreadableLogs {
+            parser: sync_core::PARSER_FINGERPRINT,
+            files: unreadable.clone(),
+            empty,
+        };
+        if !self.save_unreadable_logs(&record) {
             lengths.retain(|(name, _)| !unreadable.contains_key(name));
             complete = false;
         }
@@ -939,8 +1046,8 @@ impl OnboardingService {
         let files = merged_pending(files, Vec::new());
         let lines = files.into_values().flatten();
         let lines: Vec<_> = lines.filter(|line| !is_credential(line)).collect();
-        let unpushed = lines.iter().map(|line| line.id.clone()).collect();
-        let pass = sync_engine::PassContext { unpushed };
+        let unpushed = lines.iter().map(|line| line.id.clone());
+        let pass = sync_engine::PassContext::of_unpushed(unpushed);
         self.applier.catch_up_envelopes(lines, &pass).map(|_| ())
     }
 
@@ -995,14 +1102,12 @@ impl OnboardingService {
     /// parser tried: another one may read what that one could not. A record
     /// that does not read is empty. Either way every unreadable file then
     /// counts as a first sighting.
-    fn read_unreadable_logs(&self) -> HashMap<String, u64> {
+    fn read_unreadable_logs(&self) -> sync_engine::UnreadableLogs {
         let raw = UserPrefsRepo::new(&self.db)
             .get(SYNC_UNREADABLE_LOGS_PREF_KEY)
             .ok()
             .flatten();
-        sync_engine::UnreadableLogs::of_this_parser(raw.as_deref())
-            .map(|record| record.files)
-            .unwrap_or_default()
+        sync_engine::UnreadableLogs::of_this_parser(raw.as_deref()).unwrap_or_default()
     }
 
     /// What of this device's own pending files went up, for a pass over every
@@ -1110,16 +1215,12 @@ impl OnboardingService {
     }
 
     /// Whether the record was saved.
-    fn save_unreadable_logs(&self, unreadable: &HashMap<String, u64>) -> bool {
+    fn save_unreadable_logs(&self, record: &sync_engine::UnreadableLogs) -> bool {
         let prefs = UserPrefsRepo::new(&self.db);
-        let saved = if unreadable.is_empty() {
+        let saved = if record.files.is_empty() && record.empty.is_empty() {
             prefs.delete(SYNC_UNREADABLE_LOGS_PREF_KEY)
         } else {
-            let record = sync_engine::UnreadableLogs {
-                parser: sync_core::PARSER_FINGERPRINT,
-                files: unreadable.clone(),
-            };
-            match serde_json::to_string(&record) {
+            match serde_json::to_string(record) {
                 Ok(raw) => prefs.set(SYNC_UNREADABLE_LOGS_PREF_KEY, &raw),
                 Err(err) => {
                     warn!(?err, "couldn't encode the unreadable log files");
@@ -1198,10 +1299,7 @@ impl OnboardingService {
                 }
             };
             files += 1;
-            logs.push(LogFile {
-                name: parsed,
-                bytes,
-            });
+            logs.push(LogFile::new(parsed, bytes));
         }
         debug!(files, "read our own pending logs");
         (logs, all_read)
@@ -1223,6 +1321,7 @@ impl OnboardingService {
     ) -> SyncResult<OnboardingReport> {
         self.give_up().await?;
         adapter.test_connection().await?;
+        self.mark_dataset()?;
         before_join::keep(&self.db)?;
         let begun = self.begin(adapter, device_name, e2e_params).await;
         if begun.is_err() {
@@ -1291,6 +1390,7 @@ impl OnboardingService {
         }
         self.register_self_in_meta(&mut meta, device_name).await;
         adapter.push_meta(&meta).await?;
+        self.keep_dataset(meta.dataset_id.as_deref())?;
 
         if let Some(name) = device_name {
             self.save_device_name(name)?;
@@ -1376,19 +1476,17 @@ impl OnboardingService {
         // A dataset still on an older format is locked out for older builds
         // at this build's first write (review round 6 of #130): from then on
         // no compactor deletes by name, ignoring what devices name pending.
-        let locked_out = |meta: &MetaJson| meta.schema_version >= sync_core::SCHEMA_VERSION;
-        if round_meta.is_some_and(|meta| locked_out(meta) && is_current(meta)) {
+        if round_meta.is_some_and(|meta| meta.has_format() && is_current(meta)) {
             debug!("heartbeat_meta: device record already current; skipping push");
             return Ok(());
         }
-        let mut meta = sync_core::dataset_meta(adapter).await?;
+        let (mut meta, had_format) = self.own_meta(adapter).await?;
         // The fresh copy can already carry the update (a fast concurrent
         // round of our own, or the round-start copy was merely stale) —
         // re-check before writing.
-        if locked_out(&meta) && is_current(&meta) {
+        if had_format && is_current(&meta) {
             return Ok(());
         }
-        lock_out_older_builds(&mut meta, &self.app_version);
         // A flag a peer set stands: only a resume clears it, once it took the
         // snapshot (review round 7 of #130). A push between rounds names its
         // files here too.
@@ -1421,7 +1519,8 @@ impl OnboardingService {
     }
 
     async fn register_self_in_meta(&self, meta: &mut MetaJson, device_name: Option<&str>) {
-        lock_out_older_builds(meta, &self.app_version);
+        // One it gets now is no other's.
+        meta.take_format(&self.app_version, None);
         let pending = self.pending_names().await.unwrap_or_default();
         let name = device_name.map(str::to_string).or_else(|| {
             UserPrefsRepo::new(&self.db)
@@ -1603,15 +1702,6 @@ fn snapshot_ts_if_real(meta: &MetaJson) -> Option<String> {
         Some(meta.snapshot_timestamp.to_rfc3339())
     } else {
         None
-    }
-}
-
-/// Lock builds before this format out of `meta` (review round 6 of #130):
-/// they delete by name and ignore what devices name pending.
-fn lock_out_older_builds(meta: &mut MetaJson, app_version: &str) {
-    if meta.schema_version < sync_core::SCHEMA_VERSION {
-        meta.schema_version = sync_core::SCHEMA_VERSION;
-        meta.min_app_version = app_version.to_string();
     }
 }
 
@@ -2213,7 +2303,7 @@ mod tests {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
-        adapter.install_meta(MetaJson::fresh("1.0.0"));
+        install_own(&db, &adapter, MetaJson::fresh("1.0.0"));
         let now = Utc::now();
         svc.heartbeat_meta(&adapter, now, None).await.unwrap();
         assert!(!after_self(&adapter).await.exact);
@@ -2239,6 +2329,26 @@ mod tests {
         svc.accept_remote(&adapter, None).await.unwrap();
 
         assert!(after_self(&adapter).await.exact);
+    }
+
+    /// Begun anew while a round ran, or a resume: nothing is written into that one, whatever the
+    /// round had read before.
+    #[tokio::test]
+    async fn another_dataset_gets_no_record_of_this_device() {
+        let (_tmp, db) = fresh_db();
+        let svc = build_service(db.shared());
+        let adapter = FakeAdapter::new();
+        let own = MetaJson::fresh("1.0.0");
+        install_own(&db, &adapter, own.clone());
+        adapter.install_meta(MetaJson::fresh("1.0.0"));
+
+        let beat = svc.heartbeat_meta(&adapter, Utc::now(), Some(&own)).await;
+        assert_eq!(beat.unwrap_err().code(), "other_dataset");
+        let resumed = svc.resume_from_stale(&adapter).await;
+        assert_eq!(resumed.unwrap_err().code(), "other_dataset");
+
+        let meta = adapter.fetch_meta().await.unwrap().unwrap();
+        assert!(meta.device(svc.device_id()).is_none());
     }
 
     /// Only choosing a place begins a dataset.
@@ -2744,10 +2854,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n")
             .into_bytes();
-        let log = LogFile {
-            name: LogFileName::new(start, peer),
-            bytes,
-        };
+        let log = LogFile::new(LogFileName::new(start, peer), bytes);
         (log, start + chrono::Duration::hours(1), held.id)
     }
 
@@ -2852,15 +2959,15 @@ mod tests {
         named: DateTime<Utc>,
         envelopes: &[&sync_core::EventEnvelope],
     ) -> LogFile {
-        LogFile {
-            name: LogFileName::new(named, DeviceId::from_string(device.into())),
-            bytes: envelopes
+        LogFile::new(
+            LogFileName::new(named, DeviceId::from_string(device.into())),
+            envelopes
                 .iter()
                 .map(|e| serde_json::to_string(e).unwrap())
                 .collect::<Vec<_>>()
                 .join("\n")
                 .into_bytes(),
-        }
+        )
     }
 
     fn set_interval(value: &str) -> sync_core::SyncEvent {
@@ -2899,10 +3006,10 @@ mod tests {
             "ev-label",
             "dev-other",
             minutes(5),
-            sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload {
-                id: "lbl-1".into(),
-                fields: serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
-            }),
+            sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload::new(
+                "lbl-1".into(),
+                serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
+            )),
         );
         let thirty = envelope("ev-30", "dev-other", minutes(10), set_interval("30"));
         let forty_five = envelope("ev-45", "dev-other", minutes(120), set_interval("45"));
@@ -2925,7 +3032,7 @@ mod tests {
         )]);
         let mut meta = MetaJson::fresh("1.0.0");
         meta.snapshot_timestamp = snapshot_ts;
-        adapter.install_meta(meta);
+        install_own(db, &adapter, meta);
         let body = sync_engine::AperioSnapshotBody {
             settings: std::collections::BTreeMap::from([(
                 "sync.intervalMinutes".to_string(),
@@ -2947,6 +3054,15 @@ mod tests {
             serde_json::to_value(body).unwrap(),
         ));
         (svc, adapter, snapshot_ts)
+    }
+
+    /// The dataset of `meta` is at `adapter`, and this device's own.
+    fn install_own(db: &DbHandle, adapter: &FakeAdapter, meta: MetaJson) {
+        let prefs = db.shared();
+        UserPrefsRepo::new(&prefs)
+            .set(SYNC_DATASET_PREF_KEY, meta.dataset_id.as_deref().unwrap())
+            .unwrap();
+        adapter.install_meta(meta);
     }
 
     fn no_pending() -> PathBuf {
@@ -2987,13 +3103,13 @@ mod tests {
         // it later outside the catch-up's rules. The next catch-up takes it.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        let torn = LogFile {
-            name: LogFileName::new(
+        let torn = LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"{\"id\":".to_vec(),
-        };
+            b"{\"id\":".to_vec(),
+        );
         let torn_name = torn.name.to_filename();
         adapter.logs.lock().unwrap().push(torn);
 
@@ -3010,6 +3126,35 @@ mod tests {
             .unwrap()
             .unwrap_or_default();
         assert!(!lengths.contains(&torn_name));
+    }
+
+    /// A file nobody can read holds up no catch-up: the device is exact, names it, and its
+    /// rounds ask for one the storage withholds again.
+    #[tokio::test]
+    async fn a_catch_up_goes_past_a_file_nobody_can_read() {
+        for (size, known) in [(None, ANY_LEN), (Some(12), 12)] {
+            let (_tmp, db) = fresh_db();
+            let (svc, adapter, snapshot_ts) =
+                laptop_before_catch_up(&db, no_pending(), false).await;
+            let name = LogFileName::new(
+                snapshot_ts + chrono::Duration::minutes(10),
+                DeviceId::from_string("dev-other".into()),
+            );
+            let unread = LogFile::unread(name.clone(), "not now", size);
+            adapter.logs.lock().unwrap().push(unread);
+
+            svc.catch_up(&adapter).await.unwrap();
+
+            assert_eq!(interval(&db).as_deref(), Some("45"));
+            assert!(exact_since(&db).is_some());
+            assert_eq!(svc.unreadable_names(), [name.to_filename()]);
+            let lengths = UserPrefsRepo::new(&db.shared())
+                .get(sync_engine::SYNC_APPLIED_LOG_LENGTHS_PREF_KEY)
+                .unwrap()
+                .unwrap_or_default();
+            let lengths: HashMap<String, u64> = serde_json::from_str(&lengths).unwrap();
+            assert_eq!(lengths.get(&name.to_filename()), Some(&known), "{size:?}");
+        }
     }
 
     #[tokio::test]
@@ -3080,13 +3225,13 @@ mod tests {
         // the catch-up ran every hour.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        let broken = LogFile {
-            name: LogFileName::new(
+        let broken = LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"not json".to_vec(),
-        };
+            b"not json".to_vec(),
+        );
         let broken_name = broken.name.to_filename();
         adapter.logs.lock().unwrap().push(broken);
 
@@ -3117,13 +3262,13 @@ mod tests {
                 &snapshot_ts.to_rfc3339(),
             )
             .unwrap();
-        adapter.logs.lock().unwrap().push(LogFile {
-            name: LogFileName::new(
+        adapter.logs.lock().unwrap().push(LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"{\"id\":".to_vec(),
-        });
+            b"{\"id\":".to_vec(),
+        ));
 
         svc.resume_from_stale(&adapter).await.unwrap();
 
@@ -3136,16 +3281,16 @@ mod tests {
         // unreadable says nothing about this one, which may read it.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        let broken = LogFile {
-            name: LogFileName::new(
+        let broken = LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"not json".to_vec(),
-        };
+            b"not json".to_vec(),
+        );
         let record = sync_engine::UnreadableLogs {
-            parser: 0,
             files: HashMap::from([(broken.name.to_filename(), broken.bytes.len() as u64)]),
+            ..Default::default()
         };
         UserPrefsRepo::new(&db.shared())
             .set(
@@ -3167,8 +3312,8 @@ mod tests {
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let adapter = FakeAdapter::new();
-        adapter.install_meta(MetaJson::fresh("0.2.0"));
         let mut compacted = MetaJson::fresh("0.2.0");
+        adapter.install_meta(compacted.clone());
         compacted.min_app_version = "0.2.0".into();
         compacted.gc_horizon = Some("2026-10-05T16:07:24Z".parse().unwrap());
         *adapter.meta_while_fetching.lock().unwrap() = Some(compacted.clone());
@@ -3179,6 +3324,16 @@ mod tests {
         assert_eq!(meta.gc_horizon, compacted.gc_horizon);
         assert_eq!(meta.min_app_version, "0.2.0");
         assert!(meta.device(svc.device_id()).is_some());
+
+        // Begun anew meanwhile, it is another one, and what was read is none of it.
+        let anew = MetaJson::fresh("0.2.0");
+        *adapter.meta_while_fetching.lock().unwrap() = Some(anew.clone());
+        let refused = svc.accept_remote(&adapter, None).await;
+        assert!(
+            matches!(refused, Err(SyncError::OtherDataset)),
+            "{refused:?}"
+        );
+        assert_eq!(adapter.fetch_meta().await.unwrap(), Some(anew));
     }
 
     #[tokio::test]
@@ -3189,13 +3344,13 @@ mod tests {
         // exact, and names the file in meta.json, so no compactor deletes it.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        let newer = LogFile {
-            name: LogFileName::new(
+        let newer = LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"{\"from\":\"a newer build\"}\n".to_vec(),
-        };
+            b"{\"from\":\"a newer build\"}\n".to_vec(),
+        );
         let filename = newer.name.to_filename();
         adapter.logs.lock().unwrap().push(newer);
 
@@ -3263,13 +3418,13 @@ mod tests {
         // kept its device from ever being exact.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        adapter.logs.lock().unwrap().push(LogFile {
-            name: LogFileName::new(
+        adapter.logs.lock().unwrap().push(LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-this".into()),
             ),
-            bytes: b"{\"id\":\"ev".to_vec(),
-        });
+            b"{\"id\":\"ev".to_vec(),
+        ));
 
         svc.catch_up(&adapter).await.unwrap();
         assert!(exact_since(&db).is_none(), "maybe a torn read: once more");
@@ -3286,13 +3441,13 @@ mod tests {
         // for good, as no ordinary round reads an own file.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        adapter.logs.lock().unwrap().push(LogFile {
-            name: LogFileName::new(
+        adapter.logs.lock().unwrap().push(LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-this".into()),
             ),
-            bytes: b"{\"from\":\"a newer build\"}\n".to_vec(),
-        });
+            b"{\"from\":\"a newer build\"}\n".to_vec(),
+        ));
 
         svc.catch_up(&adapter).await.unwrap();
 
@@ -3440,10 +3595,10 @@ mod tests {
             );
             FakeAdapter::with_logs(vec![file_of("dev-this", change_at, &[&earlier])])
         } else if case.own_remote_empty {
-            FakeAdapter::with_logs(vec![LogFile {
-                name: LogFileName::new(change_at, DeviceId::from_string("dev-this".into())),
-                bytes: Vec::new(),
-            }])
+            FakeAdapter::with_logs(vec![LogFile::new(
+                LogFileName::new(change_at, DeviceId::from_string("dev-this".into())),
+                Vec::new(),
+            )])
         } else {
             FakeAdapter::new()
         };
@@ -4091,10 +4246,7 @@ mod tests {
                 &frozen(Some(round)),
             )
             .unwrap();
-        let adapter = FakeAdapter::with_logs(vec![LogFile {
-            name: leftover.name.clone(),
-            bytes: Vec::new(),
-        }]);
+        let adapter = FakeAdapter::with_logs(vec![LogFile::new(leftover.name.clone(), Vec::new())]);
         let mut meta = MetaJson::fresh("1.0.0");
         meta.snapshot_timestamp = at;
         meta.upsert_device(
@@ -4194,13 +4346,13 @@ mod tests {
         // or named again, and the device was exact without it.
         let (_tmp, db) = fresh_db();
         let (svc, adapter, snapshot_ts) = laptop_before_catch_up(&db, no_pending(), false).await;
-        let newer = LogFile {
-            name: LogFileName::new(
+        let newer = LogFile::new(
+            LogFileName::new(
                 snapshot_ts + chrono::Duration::minutes(10),
                 DeviceId::from_string("dev-other".into()),
             ),
-            bytes: b"{\"from\":\"a newer build\"}\n".to_vec(),
-        };
+            b"{\"from\":\"a newer build\"}\n".to_vec(),
+        );
         let name = newer.name.to_filename();
         adapter.logs.lock().unwrap().push(newer);
         db.shared()
@@ -4258,7 +4410,7 @@ mod tests {
         let mut meta = MetaJson::fresh("0.1.0");
         meta.schema_version = 1;
         meta.min_app_version = "0.1.0".into();
-        adapter.install_meta(meta);
+        install_own(&db, &adapter, meta);
 
         svc.heartbeat_meta(&adapter, Utc::now(), None)
             .await
@@ -4288,7 +4440,7 @@ mod tests {
         );
         std::fs::write(pending.path().join(stub.to_filename()), b"").unwrap();
         let adapter = FakeAdapter::new();
-        adapter.install_meta(MetaJson::fresh("1.0.0"));
+        install_own(&db, &adapter, MetaJson::fresh("1.0.0"));
 
         svc.heartbeat_meta(&adapter, at, None).await.unwrap();
 
@@ -4400,13 +4552,14 @@ mod tests {
                 changed: later,
                 written: Some(later),
                 deleted: false,
+                fields: None,
             }],
             ..Default::default()
         };
         let adapter = FakeAdapter::with_logs(Vec::new());
         let mut meta = MetaJson::fresh("1.0.0");
         meta.snapshot_timestamp = later;
-        adapter.install_meta(meta);
+        install_own(&db, &adapter, meta);
         adapter.install_snapshot(Snapshot::new(
             later,
             "1.0.0",
@@ -4427,10 +4580,10 @@ mod tests {
         let far: DateTime<Utc> = "2030-01-01T00:00:00Z".parse().unwrap();
         stamp_clock(&db, "color_label", "lbl-1", far);
         let at: DateTime<Utc> = "2026-10-19T07:58:29Z".parse().unwrap();
-        let label = sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload {
-            id: "lbl-1".into(),
-            fields: serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
-        });
+        let label = sync_core::SyncEvent::ColorLabelCreated(sync_core::EventPayload::new(
+            "lbl-1".into(),
+            serde_json::json!({ "id": "lbl-1", "name": "Rot", "hex": "#e53935" }),
+        ));
         let change = envelope("ev-label", "dev-other", at, label);
         let adapter = FakeAdapter::with_logs(vec![file_of("dev-other", at, &[&change])]);
         adapter.install_meta(MetaJson::fresh("1.0.0"));

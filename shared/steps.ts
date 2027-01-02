@@ -27,15 +27,22 @@ export interface Asker {
   done(): void;
 }
 
-/**
- * Lets one run of questions ask at a time. What it answers takes the asker of a run, and
- * gives `null` while another one is on, also before its first question is up.
- */
-export function oneRunAtATime(): (asker: Asker) => Asker | null {
+/** Begins a run of questions. */
+export interface TakeTurn {
+  /** `null` while another one is on, also before its first question is up. */
+  (asker: Asker): Asker | null;
+  /** For what asks by itself: its first question waits until no other run is on. */
+  (asker: Asker, once: 'free'): Asker;
+}
+
+/** Lets one run of questions ask at a time. */
+export function oneRunAtATime(): TakeTurn {
   let running: Asker | null = null;
   let waiting: (() => void)[] = [];
-  return (asker) => {
-    if (running !== null) return null;
+  function begin(asker: Asker): Asker | null;
+  function begin(asker: Asker, once: 'free'): Asker;
+  function begin(asker: Asker, once?: 'free'): Asker | null {
+    if (running !== null && once === undefined) return null;
     const run: Asker = {
       async ask(question) {
         // The core may ask again after `done`: where the event has changed meanwhile, or once
@@ -55,9 +62,10 @@ export function oneRunAtATime(): (asker: Asker) => Asker | null {
         next.forEach((goOn) => goOn());
       },
     };
-    running = run;
+    if (once === undefined) running = run;
     return run;
-  };
+  }
+  return begin;
 }
 
 /** Asks in a run that `begin` starts only once there is something to ask: for what is stored

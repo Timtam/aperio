@@ -11,11 +11,14 @@ use adapter_local::LocalAdapter;
 use async_trait::async_trait;
 use chrono::Utc;
 use sync_core::{
-    DeviceId, EventPayload, IdPayload, LogFile, LogFileName, SettingsPayload, Snapshot, SyncEvent,
-    SyncResult,
+    DeviceId, EventEnvelope, EventPayload, IdPayload, LogFile, LogFileName, SettingsPayload,
+    Snapshot, SyncEvent, SyncResult,
 };
 use sync_engine::test_support::FakeSecrets;
-use sync_engine::SecretError;
+use sync_engine::{
+    change_of, ConflictKind, SecretError, UnreadableLogs, SYNC_CATCH_UP_TRIED_AT_PREF_KEY,
+    SYNC_COVERAGE_EXACT_SINCE_PREF_KEY, SYNC_UNREADABLE_LOGS_PREF_KEY,
+};
 use tokio::sync::Notify;
 
 use super::*;
@@ -26,6 +29,12 @@ use crate::overrides::{ContainerKind, OverridesRepo};
 use crate::startup::{open, Opened};
 
 const PASSPHRASE: &str = "correct horse battery";
+
+/// Yes to whatever is asked before a dataset is gone on with.
+const AGREED: Agreed = Agreed {
+    joins: true,
+    opens_up: true,
+};
 
 struct Device {
     parts: Opened,
@@ -96,6 +105,21 @@ impl Device {
         labels.iter().any(|label| label.name == name)
     }
 
+    fn pref(&self, key: &str) -> Option<String> {
+        UserPrefsRepo::new(&self.shared).get(key).unwrap()
+    }
+
+    /// Its next round looks at every file.
+    fn catches_up(&self) {
+        let prefs = UserPrefsRepo::new(&self.shared);
+        for key in [
+            SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
+            SYNC_CATCH_UP_TRIED_AT_PREF_KEY,
+        ] {
+            prefs.delete(key).unwrap();
+        }
+    }
+
     async fn round(&self) -> SyncResult<()> {
         self.parts.sync.writer.flush().await;
         self.parts.sync.orchestrator.sync_now().await.map(|_| ())
@@ -109,7 +133,8 @@ impl Device {
 
     async fn joins(&self, folder: &Path, passphrase: Option<&str>) -> Result<(), &'static str> {
         let values = form(folder);
-        let joined = self.host().accept(at(&values), None, passphrase).await;
+        let host = self.host();
+        let joined = host.accept(at(&values), None, passphrase, AGREED).await;
         joined.map(|_| ()).map_err(|refusal| refusal.code)
     }
 
@@ -125,7 +150,11 @@ impl Device {
 
     /// Whether a dataset came with it.
     async fn selects(&self, passphrase: Option<&str>) -> Result<bool, &'static str> {
-        let selected = self.host().select("local", passphrase, false).await;
+        let agreed = Agreed {
+            joins: false,
+            ..AGREED
+        };
+        let selected = self.host().select("local", passphrase, agreed).await;
         selected
             .map(|came| came.is_some())
             .map_err(|refusal| refusal.code)
@@ -145,7 +174,7 @@ impl Device {
     fn tells(&self, change: fn(EventPayload) -> SyncEvent, id: &str, row: &impl serde::Serialize) {
         let (id, fields) = (id.to_owned(), serde_json::to_value(row).unwrap());
         let writer = &self.parts.sync.writer;
-        writer.append(change(EventPayload { id, fields }));
+        writer.append(change(EventPayload::new(id, fields)));
     }
 
     /// Makes a list with a heading. Answers their ids.
@@ -174,10 +203,42 @@ impl Device {
     }
 
     fn renames(&self, from: &str, to: &str) {
-        let mut label = self.label(from);
-        label.name = to.to_owned();
-        self.local().update_color_label(label.clone()).unwrap();
-        self.tells(SyncEvent::ColorLabelUpdated, label.id.as_str(), &label);
+        self.changes(from, |label| label.name = to.to_owned());
+    }
+
+    fn changes(&self, name: &str, change: impl FnOnce(&mut cal_core::ColorLabel)) {
+        let before = self.label(name);
+        let mut label = before.clone();
+        change(&mut label);
+        let label = self.local().update_color_label(label).unwrap();
+        let (kind, id) = (ConflictKind::ColorLabel, label.id.as_str());
+        let change = change_of(kind, id, Some(&before), &label).unwrap();
+        let writer = &self.parts.sync.writer;
+        writer.append(SyncEvent::ColorLabelUpdated(change));
+    }
+
+    /// Changes the task `id`, and tells the others.
+    fn edits(&self, id: &str, edit: impl FnOnce(&mut cal_core::Task)) {
+        let before = self.task(id).unwrap();
+        let mut task = before.clone();
+        edit(&mut task);
+        task.updated_at = Utc::now();
+        self.local().upsert_task_from_sync(&task).unwrap();
+        let change = change_of(ConflictKind::Task, id, Some(&before), &task).unwrap();
+        let writer = &self.parts.sync.writer;
+        writer.append(SyncEvent::TaskUpdated(change));
+    }
+
+    /// As a device from before datasets had an id.
+    fn forgets_dataset(&self) {
+        let prefs = UserPrefsRepo::new(&self.shared);
+        prefs.delete(sync_engine::SYNC_DATASET_PREF_KEY).unwrap();
+    }
+
+    /// As a row from before the clocks: nobody knows when anything changed.
+    fn forgets_times(&self) {
+        let conn = self.shared.lock().unwrap();
+        conn.execute("DELETE FROM sync_row_clock", []).unwrap();
     }
 
     fn deletes(&self, name: &str) {
@@ -356,14 +417,15 @@ async fn an_account_is_chosen_by_its_id() {
         // Its folder is not set on this device.
         ("local", "invalid_input"),
     ] {
-        assert_eq!(code(host.select(id, None, false).await), refusal, "{id}");
+        let refused = host.select(id, None, Agreed::default()).await;
+        assert_eq!(code(refused), refusal, "{id}");
         assert_eq!(code(host.preview(id, None).await), refusal, "{id}");
         assert_eq!(device.state(), (false, false));
     }
     let made = AccountsRepo::new(&device.shared).create("vault".into(), "NAS", "{}");
     let sftp = made.unwrap().id;
     assert_eq!(
-        code(host.select(&sftp, None, false).await),
+        code(host.select(&sftp, None, Agreed::default()).await),
         "plugin_missing"
     );
     assert_eq!(code(host.host_key_of(&sftp).await), "plugin_missing");
@@ -406,9 +468,14 @@ async fn a_key_of_another_dataset_is_told() {
     assert_eq!(looks(None).await, Err("encryption_required"));
     assert_eq!(device.selects(None).await, Err("encryption_required"));
     let other = fresh_data_key();
-    for by_logs in [false, true] {
-        if by_logs {
-            std::fs::remove_file(folder.path().join("snapshot.json")).unwrap();
+    for by in ["its word", "the snapshot", "the logs"] {
+        match by {
+            "its word" => {}
+            "the snapshot" => forgets_its_key(folder.path()),
+            _ => {
+                forgets_its_key(folder.path());
+                std::fs::remove_file(folder.path().join("snapshot.json")).unwrap();
+            }
         }
         device.host().keep_key(&other).unwrap();
         for (passphrase, refusal) in [
@@ -416,8 +483,8 @@ async fn a_key_of_another_dataset_is_told() {
             (Some(" "), "encryption_key_mismatch"),
             (Some("another"), "decryption_failed"),
         ] {
-            assert_eq!(looks(passphrase).await, Err(refusal), "{by_logs}");
-            assert_eq!(device.selects(passphrase).await, Err(refusal), "{by_logs}");
+            assert_eq!(looks(passphrase).await, Err(refusal), "{by}");
+            assert_eq!(device.selects(passphrase).await, Err(refusal), "{by}");
             assert_eq!(device.state(), (false, false));
             assert_eq!(device.key(), Some(other));
         }
@@ -455,6 +522,15 @@ async fn an_encrypted_dataset_is_chosen_with_its_passphrase() {
     assert!(device.has("Secret"));
 }
 
+/// A dataset from before does not say which key is its own.
+fn forgets_its_key(folder: &Path) {
+    let path = folder.join("meta.json");
+    let mut meta: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let params = meta["e2e_params"].as_object_mut().unwrap();
+    params.remove("key_check");
+    std::fs::write(path, meta.to_string()).unwrap();
+}
+
 /// What could not be read says nothing about the key. Neither does a dataset that holds
 /// nothing yet, which is accepted.
 #[tokio::test]
@@ -464,6 +540,7 @@ async fn a_failed_look_is_no_wrong_key() {
     let device = Device::new();
     device.knows(folder.path());
     device.host().keep_key(&fresh_data_key()).unwrap();
+    forgets_its_key(folder.path());
 
     let snapshot = folder.path().join("snapshot.json");
     std::fs::remove_file(&snapshot).unwrap();
@@ -708,6 +785,129 @@ async fn the_newer_side_stands_after_a_merge() {
     }
 }
 
+/// What both changed of one row stands, each at its own time, and is told.
+#[tokio::test]
+async fn both_halves_of_a_row_stand_after_a_merge() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(before.path(), None).await;
+    first.makes("Work");
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+
+    first.moves(after.path()).await;
+    second.changes("Work", |label| label.hex = "#123456".into());
+    first.renames("Work", "Office");
+    first.round().await.unwrap();
+
+    assert!(second.moves(after.path()).await);
+    for device in [&second, &first] {
+        device.round().await.unwrap();
+        let label = device.label("Office");
+        assert_eq!(label.hex, "#123456");
+    }
+}
+
+/// Each of several changes of a task stands at its own time: the last one does not pass for the
+/// time of them all.
+#[tokio::test]
+async fn every_change_of_a_task_stands_after_a_merge() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(before.path(), None).await;
+    let [list, _] = first.makes_list("List");
+    let task = first.task_in(&list, None, None);
+    first.tells(SyncEvent::TaskCreated, &task, &first.task(&task).unwrap());
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    first.moves(after.path()).await;
+    let later = || tokio::time::sleep(Duration::from_millis(20));
+    second.edits(&task, |task| task.title = "Renamed".into());
+    later().await;
+    second.edits(&task, |task| task.description = Some("Described".into()));
+    later().await;
+    first.edits(&task, |task| task.deadline_date = "2027-01-05".parse().ok());
+    later().await;
+    second.edits(&task, |task| {
+        task.scheduled_date = "2027-01-04".parse().ok()
+    });
+    first.round().await.unwrap();
+
+    assert!(second.moves(after.path()).await);
+    for device in [&second, &first] {
+        device.round().await.unwrap();
+        let task = device.task(&task).unwrap();
+        assert_eq!(task.title, "Renamed");
+        assert_eq!(task.description.as_deref(), Some("Described"));
+        assert_eq!(task.deadline_date, "2027-01-05".parse().ok());
+        assert_eq!(task.scheduled_date, "2027-01-04".parse().ok());
+    }
+}
+
+/// Of a row only one change is known of here. What else differs in the dataset may be newer, and
+/// stays.
+#[tokio::test]
+async fn what_nobody_knows_the_time_of_stays_after_a_merge() {
+    let (before, after) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(before.path(), None).await;
+    first.makes("Work");
+    first.round().await.unwrap();
+    second.joins(before.path(), None).await.unwrap();
+    second.forgets_times();
+    first.renames("Work", "Office");
+    first.round().await.unwrap();
+    second.round().await.unwrap();
+
+    let mut label = first.label("Office");
+    label.hex = "#123456".into();
+    first.local().update_color_label(label).unwrap();
+    first.forgets_times();
+    first.moves(after.path()).await;
+    assert!(second.moves(after.path()).await);
+    for device in [&second, &first] {
+        device.round().await.unwrap();
+        assert_eq!(device.label("Office").hex, "#123456");
+    }
+}
+
+/// What somebody decided to keep is told: another device may have changed it once more.
+#[tokio::test]
+async fn what_is_kept_in_a_conflict_is_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(folder.path(), None).await;
+    first.makes("Work");
+    first.round().await.unwrap();
+    second.joins(folder.path(), None).await.unwrap();
+    let to = |hex: &str| {
+        let hex = hex.to_owned();
+        move |label: &mut cal_core::ColorLabel| label.hex = hex
+    };
+    second.changes("Work", to("#123456"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    first.changes("Work", to("#654321"));
+    for device in [&second, &first] {
+        device.round().await.unwrap();
+    }
+    second.changes("Work", to("#abcdef"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let repo = crate::conflicts::ConflictsRepo::new(&first.shared);
+    let asked = repo.list_unresolved().unwrap();
+    assert_eq!((asked.len(), asked[0].field.as_str()), (1, "hex"));
+
+    let keeps = crate::conflicts::ResolutionChoice::KeepLocal;
+    let writer = &first.parts.sync.writer;
+    repo.resolve(asked[0].id, keeps, &first.local(), writer)
+        .unwrap();
+    for device in [&second, &first, &second] {
+        device.round().await.unwrap();
+    }
+    for device in [&first, &second] {
+        assert_eq!(device.label("Work").hex, "#654321");
+    }
+}
+
 /// What one device put into a list and under a heading another device deleted: the list takes it
 /// along, without the heading it only stands in none.
 #[tokio::test]
@@ -757,6 +957,50 @@ async fn what_was_deleted_meanwhile_takes_along_what_is_in_it() {
     // Nobody is told what nobody could take.
     for gone in [&in_it, &below, &deeper] {
         assert!(!readable(after.path(), gone));
+    }
+}
+
+/// A task went with its list where it was renamed, and another device had moved it away meanwhile:
+/// it is back with its new name, whichever of the two was first.
+#[tokio::test]
+async fn what_comes_back_has_its_newest_values() {
+    for moved_first in [true, false] {
+        let folder = tempfile::tempdir().unwrap();
+        let (first, second) = (Device::new(), Device::new());
+        first.starts(folder.path(), None).await;
+        let [goes, _] = first.makes_list("Goes");
+        let [stays, _] = first.makes_list("Stays");
+        let task = first.task_in(&goes, None, None);
+        first.tells(SyncEvent::TaskCreated, &task, &first.task(&task).unwrap());
+        first.round().await.unwrap();
+        second.joins(folder.path(), None).await.unwrap();
+
+        let renames = || first.edits(&task, |it| it.title = "Renamed".into());
+        let moves = || second.edits(&task, |it| it.list_id = stays.clone());
+        if moved_first {
+            moves();
+            renames();
+        } else {
+            renames();
+            moves();
+        }
+        first.local().delete_task_list(&goes).unwrap();
+        let gone = SyncEvent::TaskListDeleted(IdPayload { id: goes });
+        first.parts.sync.writer.append(gone);
+        first.round().await.unwrap();
+        assert!(first.task(&task).is_none());
+        second.round().await.unwrap();
+        // It comes back with the first, and with the next every change is weighed together.
+        for _ in 0..2 {
+            first.round().await.unwrap();
+        }
+        for device in [&first, &second] {
+            let task = device.task(&task).expect("it was moved away");
+            assert_eq!(
+                (task.list_id, task.title.as_str()),
+                (stays.clone(), "Renamed")
+            );
+        }
     }
 }
 
@@ -921,13 +1165,13 @@ async fn the_newer_password_stands() {
         stays.round().await.unwrap();
         assert!(leaves.moves(plain.path()).await);
         let target = Stubborn::at(&stays);
-        target.refuses.store(true, Ordering::SeqCst);
+        target.refuses(true);
         let onboarding = leaves.host().onboarding;
         let refused = onboarding.accept_remote(target.as_ref(), None).await;
         refused.unwrap_err();
         let own = leaves.secrets.retrieve(&work, SecretSlot::Password);
         assert_eq!(own.unwrap(), "here");
-        target.refuses.store(false, Ordering::SeqCst);
+        target.refuses(false);
         leaves.knows(home.path());
         assert_eq!(leaves.selects(Some(PASSPHRASE)).await, Ok(true));
         leaves.round().await.unwrap();
@@ -937,6 +1181,32 @@ async fn the_newer_password_stands() {
             let held = device.secrets.retrieve(&work, SecretSlot::Password);
             assert_eq!(held.unwrap(), newer);
         }
+    }
+}
+
+/// Where nobody knows when a password changed, the one of the dataset stands: its provider may
+/// have renewed it there since, and the one this device has is worth nothing any more.
+#[tokio::test]
+async fn a_password_of_unknown_time_gives_way_to_the_one_of_the_dataset() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (Device::new(), Device::new());
+    let accounts = AccountsRepo::new(&first.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let (work, slot) = (work.unwrap().id, SecretSlot::RefreshToken);
+    first.secrets.store(&work, slot, "before").unwrap();
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    first.round().await.unwrap();
+    let joins = || second.joins(folder.path(), Some(PASSPHRASE));
+    joins().await.unwrap();
+    assert_eq!(second.secrets.retrieve(&work, slot).unwrap(), "before");
+
+    first.secrets.store(&work, slot, "renewed").unwrap();
+    first.host().compact().await.unwrap();
+    joins().await.unwrap();
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    for device in [&first, &second] {
+        assert_eq!(device.secrets.retrieve(&work, slot).unwrap(), "renewed");
     }
 }
 
@@ -965,7 +1235,7 @@ async fn a_join_that_was_given_up_says_nothing_of_the_other_dataset() {
         other.round().await.unwrap();
 
         let target = Stubborn::at(&other);
-        target.refuses.store(!comes, Ordering::SeqCst);
+        target.refuses(!comes);
         let onboarding = leaves.host().onboarding;
         let joined = onboarding.accept_remote(target.as_ref(), None).await;
         assert_eq!(joined.is_ok(), comes);
@@ -1018,7 +1288,7 @@ async fn a_dataset_that_cannot_be_written_down_goes_again() {
         let (host, place, passphrase) = (leaves.host(), at(&values), Some("another one"));
         let refused = match begins {
             true => host.adopt(place, None, passphrase).await,
-            false => host.accept(place, None, passphrase).await,
+            false => host.accept(place, None, passphrase, AGREED).await,
         };
         assert_eq!(code(refused), "internal");
         run("DROP TRIGGER refuses");
@@ -1052,7 +1322,7 @@ async fn a_dataset_that_did_not_begin_is_taken_back() {
     let before = settings();
 
     let target = Stubborn::at(&other);
-    target.refuses.store(true, Ordering::SeqCst);
+    target.refuses(true);
     let onboarding = device.host().onboarding;
     let begun = onboarding.adopt_local(target.as_ref(), Some("New"), None);
     begun.await.unwrap_err();
@@ -1214,7 +1484,7 @@ async fn a_key_that_came_too_early_goes_again() {
     leaves.starts(home.path(), Some(PASSPHRASE)).await;
     other.starts(elsewhere.path(), Some("another one")).await;
     let target = Stubborn::at(&other);
-    target.refuses.store(false, Ordering::SeqCst);
+    target.refuses(false);
     let onboarding = leaves.host().onboarding;
     onboarding
         .accept_remote(target.as_ref(), None)
@@ -1256,19 +1526,69 @@ async fn sounds_go_where_the_device_goes() {
     let [home, there, empty] = &places;
     Device::new().starts(there.path(), None).await;
     let device = Device::new();
-    let sound = Path::new("assets/sounds").join(format!("{}.mp3", "a".repeat(64)));
-    let own = device.dir.path().join(&sound);
-    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
-    std::fs::write(own, b"sound").unwrap();
+    let sounds = places.each_ref().map(|it| has_a_sound(&device, it.path()));
     device.starts(home.path(), None).await;
     device.round().await.unwrap();
     for (place, joins) in [(there, true), (empty, false)] {
         assert_eq!(device.moves(place.path()).await, joins);
         device.round().await.unwrap();
     }
-    for place in &places {
-        assert!(place.path().join(&sound).is_file());
+    for sound in sounds {
+        assert!(sound.is_file());
     }
+}
+
+/// Has `device` a sound of its own, `b"sound"`; where that lies in the folder it syncs with.
+fn has_a_sound(device: &Device, folder: &Path) -> PathBuf {
+    let sounds = Path::new("assets/sounds");
+    let source = device.dir.path().join("bell.mp3");
+    std::fs::write(&source, b"sound").unwrap();
+    let own = device.dir.path().join(sounds);
+    let sound = crate::sound_assets::import_sound(&own, &source).unwrap();
+    folder.join(sounds).join(format!("{}.mp3", sound.sha256))
+}
+
+/// The dataset was opened up and encrypted once more while a device was away, so it has another
+/// key: that device sends its sounds under it, also where it chooses the account again.
+#[tokio::test]
+async fn sounds_follow_to_another_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(folder.path(), Some("old")).await;
+    second.joins(folder.path(), Some("old")).await.unwrap();
+    let there = has_a_sound(&second, folder.path());
+    second.round().await.unwrap();
+    first.host().disable_encryption("old").await.unwrap();
+    first.round().await.unwrap();
+    first.host().enable_encryption("new").await.unwrap();
+
+    let opens = || {
+        let sealed = std::fs::read(&there).unwrap();
+        sync_core::decrypt(&first.key().unwrap(), &sealed).is_ok()
+    };
+    assert!(!opens());
+    let chosen = second.host().select("local", Some("new"), AGREED).await;
+    assert!(chosen.unwrap().is_none(), "it is its own");
+    second.round().await.unwrap();
+    assert!(opens());
+}
+
+/// What a device has goes up again in the form the dataset gets with a switch.
+#[tokio::test]
+async fn sounds_follow_the_switch() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    let there = has_a_sound(&device, folder.path());
+    device.starts(folder.path(), None).await;
+    let is_readable = async || {
+        device.round().await.unwrap();
+        std::fs::read(&there).unwrap() == b"sound"
+    };
+    assert!(is_readable().await);
+    device.host().enable_encryption(PASSPHRASE).await.unwrap();
+    assert!(!is_readable().await);
+    device.host().disable_encryption(PASSPHRASE).await.unwrap();
+    assert!(is_readable().await);
 }
 
 /// What changed here after another device deleted it stands as it was, and so does what only
@@ -1372,7 +1692,7 @@ async fn a_dataset_that_went_after_the_question_is_missed() {
         device.knows(folder.path());
         let host = device.host();
         assert_eq!(
-            code(host.select("local", passphrase, true).await),
+            code(host.select("local", passphrase, AGREED).await),
             "not_found"
         );
         assert!(!folder.path().join("meta.json").exists());
@@ -1386,6 +1706,11 @@ async fn a_dataset_that_went_after_the_question_is_missed() {
 /// let go on.
 struct Stubborn {
     inner: Arc<dyn SyncAdapter>,
+    told: Arc<Told>,
+}
+
+#[derive(Default)]
+struct Told {
     refuses: AtomicBool,
     stops: AtomicBool,
     stopped: Notify,
@@ -1397,10 +1722,7 @@ impl Stubborn {
         let orchestrator = &device.parts.sync.orchestrator;
         let stubborn = Arc::new(Self {
             inner: orchestrator.adapter_handle().unwrap(),
-            refuses: AtomicBool::new(false),
-            stops: AtomicBool::new(false),
-            stopped: Notify::new(),
-            goes_on: Notify::new(),
+            told: Arc::default(),
         });
         orchestrator.configure(stubborn.clone());
         stubborn
@@ -1408,22 +1730,34 @@ impl Stubborn {
 
     /// Runs `change` with `meanwhile` in the middle of it, at the snapshot.
     async fn halfway<T>(&self, change: impl Future<Output = T>, meanwhile: impl FnOnce()) -> T {
-        self.stops.store(true, Ordering::SeqCst);
+        self.told.stops.store(true, Ordering::SeqCst);
         let ((), done) = tokio::join!(
             async {
-                self.stopped.notified().await;
+                self.told.stopped.notified().await;
                 meanwhile();
-                self.stops.store(false, Ordering::SeqCst);
-                self.goes_on.notify_one();
+                self.told.stops.store(false, Ordering::SeqCst);
+                self.told.goes_on.notify_one();
             },
             change,
         );
         done
     }
+
+    fn refuses(&self, refuses: bool) {
+        self.told.refuses.store(refuses, Ordering::SeqCst);
+    }
 }
 
 #[async_trait]
 impl SyncAdapter for Stubborn {
+    fn check_key(&self, meta: &MetaJson) -> SyncResult<()> {
+        self.inner.check_key(meta)
+    }
+    fn unwrapped(&self) -> Option<Arc<dyn SyncAdapter>> {
+        let told = Arc::clone(&self.told);
+        let inner = self.inner.unwrapped()?;
+        Some(Arc::new(Self { inner, told }))
+    }
     async fn test_connection(&self) -> SyncResult<()> {
         self.inner.test_connection().await
     }
@@ -1431,7 +1765,7 @@ impl SyncAdapter for Stubborn {
         self.inner.fetch_meta().await
     }
     async fn push_meta(&self, meta: &MetaJson) -> SyncResult<()> {
-        if self.refuses.load(Ordering::SeqCst) {
+        if self.told.refuses.load(Ordering::SeqCst) {
             return Err(SyncError::network("reset"));
         }
         self.inner.push_meta(meta).await
@@ -1443,9 +1777,9 @@ impl SyncAdapter for Stubborn {
         self.inner.push_log(log).await
     }
     async fn fetch_snapshot(&self) -> SyncResult<Option<Snapshot>> {
-        if self.stops.load(Ordering::SeqCst) {
-            self.stopped.notify_one();
-            self.goes_on.notified().await;
+        if self.told.stops.load(Ordering::SeqCst) {
+            self.told.stopped.notify_one();
+            self.told.goes_on.notified().await;
         }
         self.inner.fetch_snapshot().await
     }
@@ -1472,79 +1806,301 @@ async fn an_encryption_that_was_not_told_is_taken_back() {
     device.starts(folder.path(), None).await;
     device.round().await.unwrap();
     let stubborn = Stubborn::at(&device);
-    stubborn.refuses.store(true, Ordering::SeqCst);
+    stubborn.refuses(true);
     let refused = device.host().enable_encryption(PASSPHRASE).await;
     assert_eq!(code(refused), "network");
     assert_eq!(device.state(), (true, false));
 
-    stubborn.refuses.store(false, Ordering::SeqCst);
+    stubborn.refuses(false);
     device.makes("StaysPlain");
     device.round().await.unwrap();
     assert!(readable(folder.path(), "StaysPlain"));
+    assert_eq!(device.key(), None, "nothing is left that it opens");
     device.host().enable_encryption(PASSPHRASE).await.unwrap();
     assert!(!readable(folder.path(), "StaysPlain"));
     device.round().await.unwrap();
 }
 
-/// Where a log cannot be read, the device goes on encrypting, and the next try works.
+/// Where `meta.json` did not go through, the dataset is still an encrypted one. This device
+/// encrypts on, and so is the snapshot again that was readable already; the secrets that were
+/// taken out of it are told once more.
 #[tokio::test]
 async fn an_encryption_that_cannot_be_taken_off_stays_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    let accounts = AccountsRepo::new(&device.shared);
+    let work = accounts.create(AdapterKind::new("server"), "Work", "{}");
+    let (work, slot) = (work.unwrap().id, SecretSlot::Password);
+    device.secrets.store(&work, slot, "held").unwrap();
+    device.starts(folder.path(), Some(PASSPHRASE)).await;
+    device.makes("Sent");
+    device.round().await.unwrap();
+    device.host().compact().await.unwrap();
+    let stubborn = Stubborn::at(&device);
+    stubborn.refuses(true);
+    let refused = device.host().disable_encryption(PASSPHRASE).await;
+    assert_eq!(code(refused), "network");
+    assert_eq!(device.state(), (true, true));
+    assert!(readable(folder.path(), "Sent"), "the snapshot went first");
+
+    stubborn.refuses(false);
+    device.makes("Later");
+    device.round().await.unwrap();
+    for name in ["Sent", "Later"] {
+        assert!(!readable(folder.path(), name), "{name}");
+    }
+    let other = Device::new();
+    other.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    assert_eq!(other.secrets.retrieve(&work, slot).unwrap(), "held");
+    device.host().disable_encryption(PASSPHRASE).await.unwrap();
+    device.round().await.unwrap();
+    assert_eq!((device.state(), device.key()), ((true, false), None));
+    for name in ["Sent", "Later"] {
+        assert!(readable(folder.path(), name), "{name}");
+    }
+}
+
+/// Switched on again while files are left under the key from before, the dataset keeps that key:
+/// with another one nobody would ever open them.
+#[tokio::test]
+async fn what_is_left_opens_after_another_switch() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(folder.path(), Some("old")).await;
+    device.makes("Sent");
+    device.round().await.unwrap();
+    let logs = folder.path().join("log");
+    let path = std::fs::read_dir(&logs).unwrap().next();
+    let path = path.unwrap().unwrap().path();
+    let sealed = std::fs::read(&path).unwrap();
+    device.host().disable_encryption("old").await.unwrap();
+    std::fs::write(&path, sealed).unwrap();
+
+    device.host().enable_encryption("new").await.unwrap();
+    let other = Device::new();
+    other.joins(folder.path(), Some("new")).await.unwrap();
+    assert!(other.has("Sent"));
+
+    // With nothing left, the next one is new.
+    let key = device.key();
+    device.host().disable_encryption("new").await.unwrap();
+    device.round().await.unwrap();
+    assert_eq!(device.key(), None);
+    device.host().enable_encryption("new").await.unwrap();
+    assert!(device.key().is_some_and(|new| Some(new) != key));
+}
+
+/// A file nobody can read for now stops no switch. It follows once it can be, and until then
+/// the key stays.
+#[tokio::test]
+async fn a_file_that_cannot_be_read_follows_the_switch() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::new();
     device.starts(folder.path(), Some(PASSPHRASE)).await;
     device.makes("Sent");
     device.round().await.unwrap();
-    let unreadable = unreadable_log(folder.path());
-    let refused = device.host().disable_encryption(PASSPHRASE).await;
-    assert_eq!(code(refused), "io");
-    assert_eq!(device.state(), (true, true));
-    assert!(!readable(folder.path(), "Sent"));
-
-    std::fs::remove_dir(&unreadable).unwrap();
+    let key = device.key().unwrap();
+    let path = unreadable_log(folder.path());
     device.host().disable_encryption(PASSPHRASE).await.unwrap();
     assert_eq!(device.state(), (true, false));
     assert!(readable(folder.path(), "Sent"));
+    for _ in 0..3 {
+        device.round().await.unwrap();
+    }
+    assert_eq!(device.key(), Some(key));
+
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, sync_core::encrypt(&key, b"").unwrap()).unwrap();
+    for _ in 0..3 {
+        device.round().await.unwrap();
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+    assert_eq!(device.key(), None);
+}
+
+/// A file under no key anybody has: the device joins all the same, and it stays as it is where
+/// the encryption is taken off.
+#[tokio::test]
+async fn a_file_of_another_key_stops_neither_a_join_nor_the_switch() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(folder.path(), Some(PASSPHRASE)).await;
+    device.makes("Sent");
+    device.round().await.unwrap();
+    let name = LogFileName::new(Utc::now(), DeviceId::from_string("nas".into()));
+    let path = folder.path().join("log").join(name.to_filename());
+    let foreign = sync_core::encrypt(&[7; sync_core::KEY_LEN], b"{}\n").unwrap();
+    std::fs::write(&path, &foreign).unwrap();
+
+    let other = Device::new();
+    other.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    assert!(other.has("Sent"));
+    other.round().await.unwrap();
+
+    device.host().disable_encryption(PASSPHRASE).await.unwrap();
+    assert!(readable(folder.path(), "Sent"));
+    for _ in 0..3 {
+        device.round().await.unwrap();
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), foreign);
+    assert_eq!(device.key(), None, "nothing is left that it opens");
+}
+
+/// A file of this device's own that the storage keeps to itself is waited for once, and so is one
+/// of another device that has nothing in it yet.
+#[tokio::test]
+async fn a_file_that_may_be_on_its_way_is_waited_for_once() {
+    for is_own in [true, false] {
+        let folder = tempfile::tempdir().unwrap();
+        let device = Device::new();
+        device.starts(folder.path(), None).await;
+        device.round().await.unwrap();
+        match is_own {
+            true => drop(log_of(
+                folder.path(),
+                device.parts.sync.onboarding.device_id(),
+            )),
+            false => {
+                let path = unreadable_log(folder.path());
+                std::fs::remove_dir(&path).unwrap();
+                std::fs::write(path, b"").unwrap();
+            }
+        }
+        let exact = || device.pref(SYNC_COVERAGE_EXACT_SINCE_PREF_KEY);
+        device.catches_up();
+        device.round().await.unwrap();
+        assert_eq!(exact(), None, "{is_own}");
+        let named = device.pref(SYNC_UNREADABLE_LOGS_PREF_KEY);
+        let own = device.parts.sync.onboarding.device_id();
+        let named = UnreadableLogs::names(named.as_deref(), own);
+        assert!(named.is_empty(), "nothing of it is missing here");
+        for _ in 0..2 {
+            device.catches_up();
+            device.round().await.unwrap();
+            assert!(exact().is_some(), "{is_own}");
+        }
+    }
+}
+
+/// A file that read before and was kept back once, while the device caught up, is asked for
+/// again.
+#[tokio::test]
+async fn a_file_that_was_kept_back_once_is_asked_for_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (Device::new(), Device::new());
+    first.starts(folder.path(), None).await;
+    second.joins(folder.path(), None).await.unwrap();
+    second.makes("Theirs");
+    second.round().await.unwrap();
+    for _ in 0..2 {
+        first.round().await.unwrap();
+    }
+    assert!(first.has("Theirs"));
+    let mut logs = std::fs::read_dir(folder.path().join("log")).unwrap();
+    let path = logs.find_map(|log| {
+        let path = log.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        text.contains("Theirs").then_some(path)
+    });
+    let path = path.unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let named = || {
+        let raw = first.pref(SYNC_UNREADABLE_LOGS_PREF_KEY);
+        let own = first.parts.sync.onboarding.device_id();
+        UnreadableLogs::names(raw.as_deref(), own)
+    };
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    first.catches_up();
+    first.round().await.unwrap();
+    assert_eq!(named().len(), 1);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    first.round().await.unwrap();
+    assert!(named().is_empty());
+}
+
+/// A change of something that is in a deleted list is done with, and is so too where a file that
+/// does not open came with it: that is waited for once.
+#[tokio::test]
+async fn a_change_nobody_can_take_waits_no_longer_than_a_locked_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(folder.path(), Some(PASSPHRASE)).await;
+    let [list, _] = device.makes_list("Goes");
+    let task = device.task_in(&list, None, None);
+    let row = device.task(&task).unwrap();
+    device.local().delete_task_list(&list).unwrap();
+    let writer = &device.parts.sync.writer;
+    writer.append(SyncEvent::TaskListDeleted(IdPayload { id: list }));
+    for _ in 0..2 {
+        device.round().await.unwrap();
+    }
+
+    let other = DeviceId::from_string("other".into());
+    let row = EventPayload::new(task, serde_json::to_value(row).unwrap());
+    let change = EventEnvelope::new(other.clone(), SyncEvent::TaskUpdated(row));
+    let log = LogFile::from_envelopes(other, Utc::now(), std::slice::from_ref(&change)).unwrap();
+    let key = device.key().unwrap();
+    let locked = LogFileName::new(Utc::now(), DeviceId::from_string("nas".into()));
+    for (name, key, bytes) in [
+        (&log.name, key, log.bytes.as_slice()),
+        (&locked, [7; sync_core::KEY_LEN], b"{}\n"),
+    ] {
+        let path = folder.path().join("log").join(name.to_filename());
+        std::fs::write(path, sync_core::encrypt(&key, bytes).unwrap()).unwrap();
+    }
+    let is_done = || {
+        let conn = device.shared.lock().unwrap();
+        let mut known = conn
+            .prepare("SELECT 1 FROM sync_applied_events WHERE event_id = ?")
+            .unwrap();
+        known.exists([&change.id]).unwrap()
+    };
+    device.round().await.unwrap();
+    assert!(!is_done());
+    device.round().await.unwrap();
+    assert!(is_done());
 }
 
 /// Named like a log, and no file.
 fn unreadable_log(folder: &Path) -> PathBuf {
-    let name = LogFileName::new(Utc::now(), DeviceId::from_string("nas".into()));
+    log_of(folder, &DeviceId::from_string("nas".into()))
+}
+
+fn log_of(folder: &Path, device: &DeviceId) -> PathBuf {
+    let name = LogFileName::new(Utc::now(), device.clone());
     let path = folder.join("log").join(name.to_filename());
     std::fs::create_dir(&path).unwrap();
     path
 }
 
-/// Where only `meta.json` did not go through, nothing encrypts here any more. A second try
-/// that fails leaves it at that: the flag beside a plain adapter would let the secrets out
-/// readable.
+/// Another device takes the encryption off, or gives the dataset a new passphrase, while this one
+/// does: what it wrote stands.
 #[tokio::test]
-async fn a_second_try_that_fails_raises_no_flag() {
+async fn an_encryption_that_changed_meanwhile_is_left_alone() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::new();
-    device.starts(folder.path(), Some(PASSPHRASE)).await;
+    device.starts(folder.path(), Some("old")).await;
     device.round().await.unwrap();
-    let (meta, aside) = (folder.path().join("meta.json"), folder.path().join("aside"));
+    let meta = folder.path().join("meta.json");
+    let before = std::fs::read(&meta).unwrap();
+    device.host().change_passphrase("old", "new").await.unwrap();
+    let changed = std::fs::read(&meta).unwrap();
+    std::fs::write(&meta, &before).unwrap();
+
     let host = device.host();
     let refused = Stubborn::at(&device)
-        .halfway(host.disable_encryption(PASSPHRASE), || {
-            std::fs::rename(&meta, &aside).unwrap();
-            std::fs::create_dir(&meta).unwrap();
+        .halfway(host.disable_encryption("old"), || {
+            std::fs::write(&meta, &changed).unwrap();
         })
         .await;
-    assert_eq!(code(refused), "io");
-    assert_eq!(device.state(), (true, false));
-    std::fs::remove_dir(&meta).unwrap();
-    std::fs::rename(&aside, &meta).unwrap();
-
-    let unreadable = unreadable_log(folder.path());
-    let refused = host.disable_encryption(PASSPHRASE).await;
-    assert_eq!(code(refused), "io");
-    assert_eq!(device.state(), (true, false));
-
-    std::fs::remove_dir(&unreadable).unwrap();
-    host.disable_encryption(PASSPHRASE).await.unwrap();
+    assert_eq!(code(refused), "conflict");
+    assert_eq!(device.state(), (true, true));
+    device.round().await.unwrap();
     let second = Device::new();
-    second.joins(folder.path(), None).await.unwrap();
+    second.joins(folder.path(), Some("new")).await.unwrap();
 }
 
 /// Who lets go of the target while its encryption is switched does not sync there again;
@@ -1656,7 +2212,12 @@ async fn nothing_is_switched_beside_a_round() {
         ),
         (
             "accept",
-            Box::pin(async { drop(host.accept(at(&values), None, Some(PASSPHRASE)).await) }),
+            Box::pin(async {
+                drop(
+                    host.accept(at(&values), None, Some(PASSPHRASE), AGREED)
+                        .await,
+                )
+            }),
         ),
         (
             "select",
@@ -1696,12 +2257,12 @@ async fn nothing_is_switched_beside_a_round() {
 async fn a_dataset_that_came_first_is_kept() {
     let folder = tempfile::tempdir().unwrap();
     let (late, first) = (Device::new(), Device::new());
-    late.knows(folder.path());
-    late.selects(None).await.unwrap();
+    late.starts(folder.path(), None).await;
+    first.joins(folder.path(), None).await.unwrap();
     let hold = late.parts.sync.orchestrator.hold_rounds().await.unwrap();
     let host = late.host();
     let (refused, ()) = tokio::join!(host.enable_encryption("its own"), async {
-        first.starts(folder.path(), Some(PASSPHRASE)).await;
+        first.host().enable_encryption(PASSPHRASE).await.unwrap();
         drop(hold);
     });
     assert_eq!(code(refused), "conflict");
@@ -1722,7 +2283,8 @@ async fn going_along_again_encrypts_once() {
     assert!(second.has("Once"));
 }
 
-/// The dataset is plain again, the key is gone, and what waited here went out with it.
+/// The dataset is plain again, and what waited here goes out so. With nothing left that it
+/// opens, the key goes.
 #[tokio::test]
 async fn encryption_is_switched_off() {
     let folder = tempfile::tempdir().unwrap();
@@ -1746,18 +2308,248 @@ async fn encryption_is_switched_off() {
         "{done:?}"
     );
     assert_eq!(device.state(), (true, false));
-    assert_eq!(device.key(), None);
-    for name in ["Sent", "Waiting"] {
-        assert!(readable(folder.path(), name), "{name}");
-    }
+    assert!(readable(folder.path(), "Sent"));
     assert_eq!(
         code(host.disable_encryption(PASSPHRASE).await),
         "not_configured",
     );
     device.round().await.unwrap();
+    assert!(readable(folder.path(), "Waiting"));
+    assert_eq!(device.key(), None);
     let second = Device::new();
     second.joins(folder.path(), None).await.unwrap();
     assert!(second.has("Sent") && second.has("Waiting"));
+}
+
+/// Begun anew on one device, the dataset is another one for the rest: what they have does not
+/// go into it before they join it, neither by a round nor by hand.
+#[tokio::test]
+async fn a_dataset_begun_anew_is_not_written_into() {
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second, third] = [(); 3].map(|()| Device::new());
+    first.starts(folder.path(), None).await;
+    second.joins(folder.path(), None).await.unwrap();
+    second.round().await.unwrap();
+    third.makes("Anew");
+    third.starts(folder.path(), None).await;
+    second.makes("Mine");
+
+    let host = second.host();
+    for _ in 0..2 {
+        let refused = second.round().await;
+        assert!(
+            matches!(refused, Err(SyncError::OtherDataset)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(code(host.compact().await), "other_dataset");
+    assert_eq!(code(host.resume().await), "other_dataset");
+    assert_eq!(code(host.enable_encryption("pp").await), "other_dataset");
+    let listed = host.forget_device("whoever").await;
+    assert_eq!(code(listed), "other_dataset");
+    assert!(!readable(folder.path(), "Mine"));
+    let seen = host.preview("local", None).await.unwrap();
+    assert!(
+        matches!(seen, SyncPreview::Existing { is_own: false, .. }),
+        "{seen:?}"
+    );
+
+    assert!(second.selects(None).await.unwrap(), "it joins once more");
+    assert!(second.has("Anew"));
+    second.round().await.unwrap();
+    third.round().await.unwrap();
+    assert!(third.has("Mine"));
+    let seen = second.host().preview("local", None).await.unwrap();
+    assert!(
+        matches!(seen, SyncPreview::Existing { is_own: true, .. }),
+        "{seen:?}"
+    );
+}
+
+/// A device whose dataset has no id yet turned to another one, and that got a record of it before
+/// the join was taken back. It is still not this device's.
+#[tokio::test]
+async fn a_dataset_left_halfway_is_no_own_one() {
+    let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (device, other) = (Device::new(), Device::new());
+    device.starts(home.path(), None).await;
+    device.round().await.unwrap();
+    other.starts(elsewhere.path(), None).await;
+    device.forgets_dataset();
+    let values = form(elsewhere.path());
+    let target = device.host().described(at(&values));
+    let onboarding = device.host().onboarding;
+    let joined = onboarding
+        .accept_remote(target.unwrap().as_ref(), None)
+        .await;
+    joined.unwrap();
+    assert!(onboarding.give_up().await.unwrap());
+
+    device.makes("Mine");
+    device.knows(elsewhere.path());
+    select_account(&device.host().prefs(), Some("local")).unwrap();
+    let device = device.reopened();
+    let refused = device.round().await;
+    assert!(
+        matches!(refused, Err(SyncError::OtherDataset)),
+        "{refused:?}"
+    );
+    assert!(!readable(elsewhere.path(), "Mine"));
+}
+
+/// A dataset from before has no id. It gets one with the next round of whichever device, and
+/// the others go on with it.
+#[tokio::test]
+async fn a_dataset_from_before_goes_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second] = [(); 2].map(|()| Device::new());
+    first.starts(folder.path(), None).await;
+    second.joins(folder.path(), None).await.unwrap();
+    second.round().await.unwrap();
+    let path = folder.path().join("meta.json");
+    let meta = || -> Value { serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap() };
+    let mut before = meta();
+    before.as_object_mut().unwrap().remove("dataset_id");
+    before["schema_version"] = 3.into();
+    before["min_app_version"] = "0.3.0".into();
+    std::fs::write(&path, before.to_string()).unwrap();
+    for device in [&first, &second] {
+        device.forgets_dataset();
+    }
+
+    for device in [&second, &first, &second, &first] {
+        device.round().await.unwrap();
+    }
+    let id = meta()["dataset_id"].as_str().map(str::to_owned);
+    assert!(id.is_some());
+    assert_eq!(meta()["min_app_version"], cal_core::VERSION);
+    for device in [&first, &second] {
+        assert_eq!(device.setting(sync_engine::SYNC_DATASET_PREF_KEY), id);
+    }
+}
+
+/// Where another device switched the encryption off, this one writes nothing anybody could read
+/// before somebody agreed to it.
+#[tokio::test]
+async fn an_encryption_switched_off_elsewhere_waits_for_a_yes() {
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second] = [(); 2].map(|()| Device::new());
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    second.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    second.round().await.unwrap();
+    first.host().disable_encryption(PASSPHRASE).await.unwrap();
+    second.makes("Mine");
+
+    let refused = second.round().await;
+    assert!(
+        matches!(refused, Err(SyncError::EncryptionOff)),
+        "{refused:?}"
+    );
+    assert_eq!(code(second.host().compact().await), "encryption_off");
+    assert_eq!(second.state(), (true, true));
+    assert!(!readable(folder.path(), "Mine"));
+
+    second.host().adopt_plain().await.unwrap();
+    assert_eq!(second.state(), (true, false));
+    second.round().await.unwrap();
+    assert_eq!(second.key(), None);
+    first.round().await.unwrap();
+    assert!(first.has("Mine") && readable(folder.path(), "Mine"));
+
+    // Switched on again meanwhile, it is the passphrase that is missing.
+    first.host().enable_encryption(PASSPHRASE).await.unwrap();
+    let refused = second.host().adopt_plain().await;
+    assert_eq!(code(refused), "encryption_required");
+}
+
+/// The account this device syncs through is chosen once more: that is no yes to a dataset that is
+/// readable by now. With one, this device goes along as it does where it is asked itself, and
+/// with the passphrase it goes along the other way.
+#[tokio::test]
+async fn choosing_the_same_account_goes_along_only_with_a_yes() {
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second] = [(); 2].map(|()| Device::new());
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    second.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    second.round().await.unwrap();
+    first.host().disable_encryption(PASSPHRASE).await.unwrap();
+    second.makes("Mine");
+    let chooses = async |passphrase: Option<&str>, opens_up: bool| {
+        let agreed = Agreed { opens_up, ..AGREED };
+        let chosen = second.host().select("local", passphrase, agreed).await;
+        chosen.map(|_| ()).map_err(|refusal| refusal.code)
+    };
+
+    assert_eq!(chooses(None, false).await, Err("encryption_off"));
+    assert_eq!(second.state(), (true, true));
+    assert!(!readable(folder.path(), "Mine"));
+
+    chooses(None, true).await.unwrap();
+    assert_eq!(second.state(), (true, false));
+    second.round().await.unwrap();
+    assert_eq!(second.key(), None, "nothing is left that it opens");
+    first.round().await.unwrap();
+    assert!(first.has("Mine"));
+
+    first.host().enable_encryption(PASSPHRASE).await.unwrap();
+    assert_eq!(chooses(None, true).await, Err("encryption_required"));
+    chooses(Some(PASSPHRASE), false).await.unwrap();
+    assert_eq!(second.state(), (true, true));
+    second.makes("Later");
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    assert!(first.has("Later") && !readable(folder.path(), "Later"));
+}
+
+/// What a device wrote that did not know of the encryption yet, or what Aperio did not get to
+/// before it ended, is encrypted with the next round.
+#[tokio::test]
+async fn what_stayed_readable_is_encrypted_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::new();
+    device.starts(folder.path(), None).await;
+    device.makes("Sent");
+    device.round().await.unwrap();
+    let logs = folder.path().join("log");
+    let names = std::fs::read_dir(&logs).unwrap().flatten();
+    let before: Vec<_> = names
+        .map(|entry| (entry.path(), std::fs::read(entry.path()).unwrap()))
+        .collect();
+    device.host().enable_encryption(PASSPHRASE).await.unwrap();
+    assert!(!readable(folder.path(), "Sent"));
+    for (path, bytes) in before {
+        std::fs::write(path, bytes).unwrap();
+    }
+    assert!(readable(folder.path(), "Sent"));
+
+    device.round().await.unwrap();
+    assert!(!readable(folder.path(), "Sent"));
+    let other = Device::new();
+    other.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    assert!(other.has("Sent"));
+}
+
+/// A device with another key than the dataset's writes nothing there, and goes on with the
+/// passphrase.
+#[tokio::test]
+async fn a_key_that_does_not_fit_is_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second] = [(); 2].map(|()| Device::new());
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    second.joins(folder.path(), Some(PASSPHRASE)).await.unwrap();
+    second.round().await.unwrap();
+    second.host().keep_key(&[3; sync_core::KEY_LEN]).unwrap();
+    let second = second.reopened();
+    second.makes("Mine");
+    let refused = second.round().await;
+    assert!(
+        matches!(refused, Err(SyncError::KeyMismatch)),
+        "{refused:?}"
+    );
+    second.host().adopt_encryption(PASSPHRASE).await.unwrap();
+    second.round().await.unwrap();
+    first.round().await.unwrap();
+    assert!(first.has("Mine"));
 }
 
 /// The new passphrase opens the dataset, the old one does not, and the devices that hold

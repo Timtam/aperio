@@ -30,6 +30,7 @@ export const aPage = (places: SyncPlaceRow[] = [], more: Partial<SyncPage> = {})
   current: null,
   state: words('Noch kein Sync-Adapter eingerichtet.'),
   through: null,
+  unread: null,
   status: words('Dieses Gerät synchronisiert über kein Konto.'),
   groups: places.length === 0 ? [] : [{ adapter_kind: 'webdav', name: 'WebDAV', places }],
   ...more,

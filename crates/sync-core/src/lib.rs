@@ -48,7 +48,7 @@ pub mod meta;
 pub mod snapshot;
 pub mod version;
 
-pub use adapter::{dataset_meta, DeviceCursor, KnownLogLength, SyncAdapter};
+pub use adapter::{dataset_meta, DeviceCursor, KnownLogLength, SyncAdapter, ANY_LEN};
 pub use crypto::{
     decrypt, derive_key, encrypt, fresh_data_key, resolve_data_key, unwrap_key, wrap_key,
     EncryptionParams, KEY_LEN, NONCE_LEN, SALT_LEN,
@@ -61,7 +61,7 @@ pub use event::{
     PartialPayload, PluginPayload, RowKey, SettingsPayload, ShortcutKeyPayload, ShortcutPayload,
     SyncEvent,
 };
-pub use log::{LogFile, LogFileName, PARSER_FINGERPRINT};
+pub use log::{LogFile, LogFileName, Unread, PARSER_FINGERPRINT};
 pub use meta::{DeviceRecord, MetaJson, SCHEMA_VERSION};
 pub use snapshot::{Snapshot, SnapshotMetadata};
 pub use version::{check_compatibility, ensure_compatible, version_less, Compatibility};

@@ -132,6 +132,7 @@ import type { SyncPlaceChosen } from "./SyncPlaceChosen";
 import type { SyncRoundReport } from "./SyncRoundReport";
 import type { SyncStanding } from "./SyncStanding";
 import type { SyncTrigger } from "./SyncTrigger";
+import type { SyncWaitsFor } from "./SyncWaitsFor";
 import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
 import type { Task } from "./Task";
@@ -860,22 +861,20 @@ disconnect_sync: CallShape<{ said: Said, }, Step<Outcome>>,
  */
 forget_sync_server: CallShape<{ account_id: string, said: Said, }, Step<Outcome>>, 
 /**
- * Bring a device up to date that was away for too long.
+ * Say yes to what the sync waits for ([`SyncStanding::question`]), with the `passphrase`
+ * where it asks for one. Another dataset is looked at first, and then asked about as by
+ * `choose_sync_place`. A round follows by itself.
  */
-resume_stale_device: CallShape<Record<symbol, never>, Outcome>, 
+answer_sync_question: CallShape<{ about: SyncWaitsFor, passphrase?: string | null, said: Said, lang?: string | null, }, Step<SyncPlaceChosen>>, 
 /**
  * Encrypt the dataset. The other devices ask for the passphrase at their
  * next round.
  */
 enable_sync_encryption: CallShape<{ passphrase: string, said: Said, }, Step<Outcome>>, 
 /**
- * Take the encryption away. The other devices have to join anew.
+ * Take the encryption away. The other devices ask whether they go along.
  */
 disable_sync_encryption: CallShape<{ passphrase: string, said: Said, }, Step<Outcome>>, change_sync_passphrase: CallShape<{ old: string, new: string, }, Outcome>, 
-/**
- * Go along with an encryption another device switched on. A round follows by itself.
- */
-adopt_remote_encryption: CallShape<{ passphrase: string, }, Outcome>, 
 /**
  * What this device is called on the others; `null` where it has no name.
  */

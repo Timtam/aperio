@@ -48,7 +48,11 @@ use crate::device::DeviceId;
 /// the first `meta.json` write of a build on this format locks those builds
 /// out. Their envelopes still in the log are read with the zone lifted onto
 /// the event (`sync_engine::lift_rule_zone`).
-pub const SCHEMA_VERSION: u32 = 3;
+///
+/// 4 (2027-01-02, core 0.4.0): an edit says which fields it changed
+/// (`EventPayload::changed`) and a dataset has an id ([`MetaJson::dataset_id`]). A build before
+/// it takes the whole row an edit carries for changed, and writes a dataset back without its id.
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// One row in the per-device registry.
 ///
@@ -147,6 +151,11 @@ pub struct MetaJson {
     /// Devices running an older version block with the update-
     /// required dialog (§19.13).
     pub min_app_version: String,
+    /// Which dataset this is, wherever it lies: one that is begun anew is another
+    /// ([`SyncError::OtherDataset`](crate::SyncError::OtherDataset)). None in one of an older
+    /// format, which gets its id with this one ([`Self::take_format`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_id: Option<String>,
     /// `true` when log files and snapshot are encrypted with the
     /// user-supplied passphrase. `meta.json` itself stays
     /// unencrypted either way so we can read this flag before
@@ -200,12 +209,32 @@ impl MetaJson {
         Self {
             schema_version: SCHEMA_VERSION,
             min_app_version: app_version.into(),
+            dataset_id: Some(fresh_id()),
             e2e_enabled: false,
             e2e_params: None,
             snapshot_timestamp: DateTime::<Utc>::MIN_UTC,
             gc_horizon: None,
             devices: BTreeMap::new(),
         }
+    }
+
+    /// Brings a dataset of an older format to this one, which the first build that writes this
+    /// one does. Builds before it stay out of it from then on (§19.13): they would take out what
+    /// they do not know. One of them that was at it meanwhile took the id out again: whoever
+    /// `held` it puts it back.
+    pub fn take_format(&mut self, app_version: &str, held: Option<&str>) {
+        if self.schema_version < SCHEMA_VERSION {
+            self.schema_version = SCHEMA_VERSION;
+            self.min_app_version = app_version.to_owned();
+        }
+        let held = held.filter(|held| !held.is_empty()).map(str::to_owned);
+        self.dataset_id
+            .get_or_insert_with(|| held.unwrap_or_else(fresh_id));
+    }
+
+    /// Whether nothing is left for [`Self::take_format`] to do.
+    pub fn has_format(&self) -> bool {
+        self.schema_version >= SCHEMA_VERSION && self.dataset_id.is_some()
     }
 
     /// Whether `snapshot_timestamp` represents a real compaction rather
@@ -273,6 +302,10 @@ impl MetaJson {
     }
 }
 
+fn fresh_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +337,7 @@ mod tests {
         let meta = MetaJson {
             schema_version: SCHEMA_VERSION,
             min_app_version: "1.0.0".into(),
+            dataset_id: None,
             e2e_enabled: false,
             e2e_params: None,
             snapshot_timestamp: Utc::now(),

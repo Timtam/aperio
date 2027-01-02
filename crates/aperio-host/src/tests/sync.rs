@@ -742,8 +742,9 @@ fn a_device_goes_along_with_an_encryption_another_switched_on() {
     assert_eq!(b.round().unwrap_err().code, "encryption_required");
     assert_eq!(b.status()["last_error_code"], "encryption_required");
 
-    let passphrase = json!({ "passphrase": PASSPHRASE });
-    let along = b.ask("adopt_remote_encryption", passphrase).unwrap();
+    assert_eq!(b.status()["question"]["about"], "passphrase");
+    let yes = json!({ "about": "passphrase", "passphrase": PASSPHRASE });
+    let along = agreeing(&b, "answer_sync_question", yes);
     assert_eq!(along["stands"], "whole", "{along}");
     // It is asked for no more, also before the round that follows.
     assert!(b.status()["last_error_code"].is_null());
@@ -752,6 +753,69 @@ fn a_device_goes_along_with_an_encryption_another_switched_on() {
     assert_eq!(status["e2e_enabled"], true);
     assert!(status["last_error_code"].is_null(), "{status}");
     assert_eq!(b.has_event(&event), 1);
+}
+
+/// Where another device switched it off, that is asked, and nothing goes up before the answer.
+#[test]
+fn a_device_goes_along_with_an_encryption_another_switched_off() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| {
+        let device = Device::new();
+        let place = new_in(&folder, Some(PASSPHRASE));
+        let chosen = agreeing(&device, "choose_sync_place", place);
+        assert_eq!(chosen["stands"], "whole", "{chosen}");
+        device
+    });
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    agreeing(&a, "disable_sync_encryption", passphrase);
+    let event = b.make_event("Mine");
+    wait_for_pending(&b.dir);
+    assert_eq!(b.round().unwrap_err().code, "encryption_off");
+    assert_eq!(b.status()["question"]["about"], "plain_text");
+
+    let yes = json!({ "about": "plain_text" });
+    let along = agreeing(&b, "answer_sync_question", yes);
+    assert_eq!(along["stands"], "whole", "{along}");
+    assert!(b.status()["question"].is_null());
+    b.round().unwrap();
+    a.round().unwrap();
+    assert_eq!(a.has_event(&event), 1);
+}
+
+/// The account leads to another folder from the next start on. What is there is another
+/// dataset, and this device goes on with it once somebody agreed to merge the two.
+#[test]
+fn another_dataset_is_asked_about() {
+    let [here, there] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let a = Device::into_folder(&here);
+    let other = Device::into_folder(&there);
+    let theirs = other.make_event("Theirs");
+    other.send();
+    keep_dataset_in(&a, there.path());
+    let a = a.reopened();
+    let mine = a.make_event("Mine");
+    wait_for_pending(&a.dir);
+
+    assert_eq!(a.round().unwrap_err().code, "other_dataset");
+    assert_eq!(a.status()["question"]["about"], "joining");
+    other.round().unwrap();
+    assert_eq!(other.has_event(&mine), 0);
+
+    let about = json!({ "about": "joining", "said": { "answers": {}, "go": false } });
+    let step = a.ask("answer_sync_question", about).unwrap();
+    assert_eq!(
+        (&step["step"], &step["id"]),
+        (&json!("ask"), &json!("join"))
+    );
+    let joined = agreeing(&a, "answer_sync_question", json!({ "about": "joining" }));
+    assert_eq!(
+        (&joined["stands"], &joined["joined"]),
+        (&json!("whole"), &json!(true))
+    );
+    assert!(a.status()["question"].is_null());
+    a.round().unwrap();
+    other.round().unwrap();
+    assert_eq!((a.has_event(&theirs), other.has_event(&mine)), (1, 1));
 }
 
 #[test]

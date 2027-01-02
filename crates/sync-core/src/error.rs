@@ -35,6 +35,14 @@ pub enum SyncError {
     #[error("authentication failed: {0}")]
     Auth(String),
 
+    /// The storage knows this account and does not let it do that.
+    #[error("access denied: {0}")]
+    Forbidden(String),
+
+    /// The storage answers that too much is asked of it, and may do so later.
+    #[error("the storage is busy: {0}")]
+    Busy(String),
+
     /// The wire format coming back from the backend doesn't match
     /// what the spec promises — malformed JSON, truncated bytes,
     /// missing required field.
@@ -87,6 +95,21 @@ pub enum SyncError {
     #[error("device is stale; snapshot from {snapshot_at} must be re-fetched")]
     StaleDevice { snapshot_at: String },
 
+    /// The dataset is not the one this device syncs with: it was begun anew, or the account
+    /// leads somewhere else. Nothing is read or written there before the user agreed to join it.
+    #[error("the sync target holds another dataset than the one this device syncs with")]
+    OtherDataset,
+
+    /// This device encrypts, and another one switched the encryption of the dataset off. It goes
+    /// along only once the user agreed: what it writes can be read there from then on.
+    #[error("the dataset is no longer encrypted")]
+    EncryptionOff,
+
+    /// The dataset is encrypted with another key than this device holds
+    /// ([`EncryptionParams::key_check`](crate::crypto::EncryptionParams::key_check)).
+    #[error("the encryption key of this device does not open the dataset")]
+    KeyMismatch,
+
     /// A round is running already, so this one did nothing. No failure: the
     /// running one says how it went.
     #[error("a sync round is already running")]
@@ -118,6 +141,14 @@ impl SyncError {
         Self::Auth(msg.into())
     }
 
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        Self::Forbidden(msg.into())
+    }
+
+    pub fn busy(msg: impl Into<String>) -> Self {
+        Self::Busy(msg.into())
+    }
+
     pub fn protocol(msg: impl Into<String>) -> Self {
         Self::Protocol(msg.into())
     }
@@ -128,6 +159,21 @@ impl SyncError {
 
     pub fn not_found(msg: impl Into<String>) -> Self {
         Self::NotFound(msg.into())
+    }
+
+    /// What a storage that speaks HTTP means by this `status`. A server that has an error of its
+    /// own over one file may give out the others, so that is no failed connection; one that
+    /// cannot be reached behind its gateway is.
+    pub fn of_http(status: u16, msg: impl Into<String>) -> Self {
+        let msg = msg.into();
+        match status {
+            401 | 407 => Self::Auth(msg),
+            403 => Self::Forbidden(msg),
+            404 | 410 => Self::NotFound(msg),
+            429 => Self::Busy(msg),
+            408 | 502..=504 => Self::Network(msg),
+            _ => Self::Protocol(msg),
+        }
     }
 
     /// The server shows another host key than the one the user confirmed
@@ -156,15 +202,28 @@ impl SyncError {
             // No wrong password: the answer to it is the fingerprint question.
             Self::Auth(words) if words.starts_with(HOST_KEY_CHANGED) => "host_key_changed",
             Self::Auth(_) => "auth",
+            Self::Forbidden(_) => "forbidden",
+            Self::Busy(_) => "busy",
             Self::Protocol(_) => "protocol",
             Self::EncryptionRequired => "encryption_required",
             Self::DecryptionFailed(_) => "decryption_failed",
             Self::NotFound(_) => "not_found",
             Self::SchemaTooOld { .. } => "schema_too_old",
             Self::StaleDevice { .. } => "stale_device",
+            Self::OtherDataset => "other_dataset",
+            Self::EncryptionOff => "encryption_off",
+            Self::KeyMismatch => "encryption_key_mismatch",
             Self::AlreadyRunning => "already_running",
             Self::Internal(_) => "internal",
         }
+    }
+
+    /// Whether the dataset is not as this device left it, and somebody has to say how it goes on.
+    pub fn waits_for_an_answer(&self) -> bool {
+        matches!(
+            self,
+            Self::OtherDataset | Self::EncryptionRequired | Self::EncryptionOff | Self::KeyMismatch
+        )
     }
 }
 
@@ -187,6 +246,21 @@ impl From<serde_json::Error> for SyncError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_is_told_as_what_it_means() {
+        for (status, code) in [
+            (401, "auth"),
+            (403, "forbidden"),
+            (404, "not_found"),
+            (429, "busy"),
+            (500, "protocol"),
+            (503, "network"),
+            (507, "protocol"),
+        ] {
+            assert_eq!(SyncError::of_http(status, "as it says").code(), code);
+        }
+    }
 
     /// A changed host key is no wrong password, though both are refused sign-ins.
     #[test]

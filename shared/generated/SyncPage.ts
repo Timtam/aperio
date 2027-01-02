@@ -20,7 +20,11 @@ state: Message,
  */
 through: Message | null, 
 /**
- * The same, above the accounts that can hold the dataset.
+ * Whose files in the dataset do not read, a sentence each; none where all of them do.
+ */
+unread: Message | null, 
+/**
+ * What it syncs through once more, above the accounts that can hold the dataset.
  */
 status: Message, 
 /**

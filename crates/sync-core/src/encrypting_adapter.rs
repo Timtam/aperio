@@ -13,7 +13,8 @@
 //! | `test_connection`     | pass-through                                                             |
 //! | `fetch_meta`          | pass-through (`meta.json` is **always plaintext** per §19.7)             |
 //! | `push_meta`           | pass-through                                                             |
-//! | `fetch_new_logs`      | decrypt each `LogFile.bytes` after fetch                                 |
+//! | `fetch_new_logs`      | decrypt each `LogFile.bytes` after fetch; one the key does not open is   |
+//! |                       | [unread](LogFile::unread), if the key opens anything of the dataset      |
 //! | `push_log`            | encrypt `LogFile.bytes` before push                                       |
 //! | `fetch_snapshot`      | decrypt the snapshot's body                                              |
 //! | `push_snapshot`       | encrypt the snapshot's body                                              |
@@ -40,6 +41,7 @@
 //! snapshots (E2E disabled) pass through unchanged — the sentinel
 //! key acts as the detector.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -66,6 +68,37 @@ use crate::snapshot::Snapshot;
 /// can coexist with v1 readers by bumping the suffix.
 const ENCRYPTED_BODY_KEY: &str = "_aperio_encrypted_v1";
 
+impl Snapshot {
+    /// Whether only the dataset's key opens the body.
+    pub fn is_sealed(&self) -> bool {
+        self.body.get(ENCRYPTED_BODY_KEY).is_some()
+    }
+
+    /// With its body encrypted.
+    pub fn seal(&self, key: &[u8; KEY_LEN]) -> SyncResult<Self> {
+        let ciphertext = encrypt(key, &serde_json::to_vec(&self.body)?)?;
+        Ok(Self {
+            metadata: self.metadata.clone(),
+            body: json!({ ENCRYPTED_BODY_KEY: BASE64.encode(&ciphertext) }),
+        })
+    }
+
+    /// With its body readable. One from before the encryption is that already.
+    pub fn unseal(self, key: &[u8; KEY_LEN]) -> SyncResult<Self> {
+        let sealed = self.body.get(ENCRYPTED_BODY_KEY).and_then(Value::as_str);
+        let Some(sealed) = sealed else {
+            return Ok(self);
+        };
+        let sealed = BASE64
+            .decode(sealed)
+            .map_err(|err| SyncError::protocol(format!("decode encrypted snapshot body: {err}")))?;
+        Ok(Self {
+            body: serde_json::from_slice(&decrypt(key, &sealed)?)?,
+            metadata: self.metadata,
+        })
+    }
+}
+
 /// E2E-encryption wrapper around any [`SyncAdapter`]. Constructed
 /// once after onboarding (or after the user enters their
 /// passphrase on app start) and lives for the orchestrator's
@@ -77,6 +110,9 @@ const ENCRYPTED_BODY_KEY: &str = "_aperio_encrypted_v1";
 pub struct EncryptingAdapter {
     inner: Arc<dyn SyncAdapter>,
     key: [u8; KEY_LEN],
+    /// The key opened something of the dataset: what it does not open is foreign to the
+    /// dataset or damaged, and no sign of a wrong key.
+    opens: AtomicBool,
 }
 
 impl std::fmt::Debug for EncryptingAdapter {
@@ -90,7 +126,29 @@ impl std::fmt::Debug for EncryptingAdapter {
 
 impl EncryptingAdapter {
     pub fn new(inner: Arc<dyn SyncAdapter>, key: [u8; KEY_LEN]) -> Self {
-        Self { inner, key }
+        Self {
+            inner,
+            key,
+            opens: AtomicBool::new(false),
+        }
+    }
+
+    fn open(&self, bytes: &[u8]) -> SyncResult<Vec<u8>> {
+        let opened = decrypt(&self.key, bytes)?;
+        self.opens.store(true, Ordering::Relaxed);
+        Ok(opened)
+    }
+
+    /// Whether the key opens anything of the dataset, as far as its snapshot tells where nothing
+    /// was opened yet.
+    async fn opens_the_dataset(&self) -> SyncResult<bool> {
+        if !self.opens.load(Ordering::Relaxed) {
+            match self.fetch_snapshot().await {
+                Ok(_) | Err(SyncError::DecryptionFailed(_)) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(self.opens.load(Ordering::Relaxed))
     }
 
     /// Pull the inner adapter back out — used by tests + the
@@ -108,13 +166,40 @@ impl SyncAdapter for EncryptingAdapter {
         self.inner.test_connection().await
     }
 
+    fn check_key(&self, meta: &MetaJson) -> SyncResult<()> {
+        let params = meta.e2e_params.as_ref();
+        match params.and_then(|params| params.is_key(&self.key)) {
+            Some(false) => Err(SyncError::KeyMismatch),
+            Some(true) => {
+                self.opens.store(true, Ordering::Relaxed);
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     async fn fetch_meta(&self) -> SyncResult<Option<MetaJson>> {
         // meta.json is always plaintext (§19.7) — pass through.
         self.inner.fetch_meta().await
     }
 
     async fn push_meta(&self, meta: &MetaJson) -> SyncResult<()> {
-        self.inner.push_meta(meta).await
+        // A dataset from before says from now on which key is its own, once this one proved it.
+        let unmarked = meta.e2e_params.as_ref().filter(|it| it.key_check.is_none());
+        match unmarked {
+            Some(params) if self.opens.load(Ordering::Relaxed) => {
+                let mut params = params.clone();
+                params.mark_key(&self.key)?;
+                let mut meta = meta.clone();
+                meta.e2e_params = Some(params);
+                self.inner.push_meta(&meta).await
+            }
+            _ => self.inner.push_meta(meta).await,
+        }
+    }
+
+    fn unwrapped(&self) -> Option<Arc<dyn SyncAdapter>> {
+        Some(Arc::clone(&self.inner))
     }
 
     async fn fetch_new_logs(&self, since: &DeviceCursor) -> SyncResult<Vec<LogFile>> {
@@ -130,75 +215,57 @@ impl SyncAdapter for EncryptingAdapter {
         // exactly the unchanged file's encrypted size — so such files are
         // correctly SKIPPED until they genuinely grow, at which point the
         // encrypted size exceeds plaintext+28 and the re-fetch fires.)
-        let translated = DeviceCursor {
-            known_lengths: since
-                .known_lengths
-                .iter()
-                .map(|k| crate::KnownLogLength {
-                    name: k.name.clone(),
-                    len: k.len + CIPHERTEXT_OVERHEAD,
-                })
-                .collect(),
-            ..since.clone()
-        };
+        // One without a byte was never encrypted: an upload that broke off.
+        let mut translated = since.clone();
+        let empty = since.known_lengths.iter().filter(|known| known.len == 0);
+        for known in &mut translated.known_lengths {
+            known.len = known.len.saturating_add(CIPHERTEXT_OVERHEAD);
+        }
+        translated.known_lengths.extend(empty.cloned());
         let raw = self.inner.fetch_new_logs(&translated).await?;
         let mut out = Vec::with_capacity(raw.len());
+        let mut locked = None;
         for log in raw {
-            let plaintext = decrypt(&self.key, &log.bytes)?;
-            out.push(LogFile {
-                name: log.name,
-                bytes: plaintext,
-            });
+            // Withheld by the storage, or there is nothing in it.
+            if log.unread.is_some() || log.bytes.is_empty() {
+                out.push(log);
+                continue;
+            }
+            match self.open(&log.bytes) {
+                Ok(opened) => out.push(LogFile::new(log.name, opened)),
+                Err(err) => {
+                    let size = log.size().saturating_sub(CIPHERTEXT_OVERHEAD);
+                    out.push(LogFile::unread(log.name, err.to_string(), Some(size)));
+                    locked = Some(err);
+                }
+            }
         }
-        Ok(out)
+        match locked {
+            Some(err) if !self.opens_the_dataset().await? => Err(err),
+            _ => Ok(out),
+        }
     }
 
     async fn push_log(&self, log: &LogFile) -> SyncResult<()> {
         let ciphertext = encrypt(&self.key, &log.bytes)?;
-        let wrapped = LogFile {
-            name: log.name.clone(),
-            bytes: ciphertext,
-        };
+        let wrapped = LogFile::new(log.name.clone(), ciphertext);
         self.inner.push_log(&wrapped).await
     }
 
     async fn fetch_snapshot(&self) -> SyncResult<Option<Snapshot>> {
-        let snapshot = match self.inner.fetch_snapshot().await? {
-            Some(s) => s,
-            None => return Ok(None),
+        let Some(snapshot) = self.inner.fetch_snapshot().await? else {
+            return Ok(None);
         };
-        // Look for the sentinel — a snapshot pushed by this
-        // wrapper carries the encrypted-body marker. A snapshot
-        // from a plaintext era (before E2E was enabled) lacks
-        // the marker; pass it through unchanged so the user can
-        // still read pre-E2E history if they downgrade.
-        if let Some(blob_b64) = snapshot
-            .body
-            .get(ENCRYPTED_BODY_KEY)
-            .and_then(Value::as_str)
-        {
-            let blob = BASE64.decode(blob_b64).map_err(|err| {
-                SyncError::protocol(format!("decode encrypted snapshot body: {err}"))
-            })?;
-            let plaintext = decrypt(&self.key, &blob)?;
-            let body: Value = serde_json::from_slice(&plaintext)?;
-            Ok(Some(Snapshot {
-                metadata: snapshot.metadata,
-                body,
-            }))
-        } else {
-            Ok(Some(snapshot))
+        let was_sealed = snapshot.is_sealed();
+        let snapshot = snapshot.unseal(&self.key)?;
+        if was_sealed {
+            self.opens.store(true, Ordering::Relaxed);
         }
+        Ok(Some(snapshot))
     }
 
     async fn push_snapshot(&self, snapshot: &Snapshot) -> SyncResult<()> {
-        let body_bytes = serde_json::to_vec(&snapshot.body)?;
-        let ciphertext = encrypt(&self.key, &body_bytes)?;
-        let wrapped = Snapshot {
-            metadata: snapshot.metadata.clone(),
-            body: json!({ ENCRYPTED_BODY_KEY: BASE64.encode(&ciphertext) }),
-        };
-        self.inner.push_snapshot(&wrapped).await
+        self.inner.push_snapshot(&snapshot.seal(&self.key)?).await
     }
 
     async fn delete_log(&self, name: &LogFileName) -> SyncResult<()> {
@@ -220,7 +287,7 @@ impl SyncAdapter for EncryptingAdapter {
 
     async fn fetch_sound_asset(&self, hash: &str, extension: &str) -> SyncResult<Option<Vec<u8>>> {
         match self.inner.fetch_sound_asset(hash, extension).await? {
-            Some(blob) => Ok(Some(decrypt(&self.key, &blob)?)),
+            Some(blob) => Ok(Some(self.open(&blob)?)),
             None => Ok(None),
         }
     }
@@ -316,10 +383,7 @@ mod tests {
         let inner: Arc<dyn SyncAdapter> = Arc::new(FakeAdapter::new());
         let encrypting = EncryptingAdapter::new(Arc::clone(&inner), [9u8; KEY_LEN]);
         let plaintext = br#"{"id":"evt-1","type":"event.created"}"#.to_vec();
-        let log = LogFile {
-            name: fixture_logname(),
-            bytes: plaintext.clone(),
-        };
+        let log = LogFile::new(fixture_logname(), plaintext.clone());
         encrypting.push_log(&log).await.unwrap();
 
         // Inner adapter stores ciphertext, NOT the plaintext.
@@ -345,16 +409,36 @@ mod tests {
         // "Neu beginnen" deletes the old dataset's files whatever key they
         // are under (DESIGN-sync-snapshot-coverage.md): reading them fails,
         // naming them must not.
-        let inner: Arc<dyn SyncAdapter> = Arc::new(FakeAdapter::new());
+        let fake = Arc::new(FakeAdapter::new());
+        let inner: Arc<dyn SyncAdapter> = fake.clone();
         let old = EncryptingAdapter::new(Arc::clone(&inner), [1u8; KEY_LEN]);
-        let log = LogFile {
-            name: fixture_logname(),
-            bytes: br#"{"id":"evt-1"}"#.to_vec(),
-        };
+        let log = LogFile::new(fixture_logname(), br#"{"id":"evt-1"}"#.to_vec());
         old.push_log(&log).await.unwrap();
         let new = EncryptingAdapter::new(Arc::clone(&inner), [2u8; KEY_LEN]);
 
         assert!(new.fetch_new_logs(&DeviceCursor::epoch()).await.is_err());
+
+        // One file of another key among its own is named, and holds up none of the others.
+        let own = LogFile::new(fixture_logname(), b"own".to_vec());
+        new.push_log(&own).await.unwrap();
+        let logs = new.fetch_new_logs(&DeviceCursor::epoch()).await.unwrap();
+        let sizes = |logs: &[LogFile]| -> Vec<_> {
+            let unread = logs.iter().map(|log| log.unread.as_ref());
+            unread.map(|it| it.map(|it| it.size)).collect()
+        };
+        let foreign = Some(Some(br#"{"id":"evt-1"}"#.len() as u64));
+        assert_eq!(sizes(&logs), [foreign, None]);
+        assert_eq!(logs[1], own);
+        // So it is where the key has opened anything before, the snapshot of the dataset at the
+        // latest.
+        fake.logs.lock().unwrap().truncate(1);
+        let logs = new.fetch_new_logs(&DeviceCursor::epoch()).await.unwrap();
+        assert_eq!(sizes(&logs), [foreign]);
+        let fresh = EncryptingAdapter::new(inner.clone(), new.key);
+        assert!(fresh.fetch_new_logs(&DeviceCursor::epoch()).await.is_err());
+        let snapshot = Snapshot::new(chrono::Utc::now(), "1.0.0", json!({}));
+        new.push_snapshot(&snapshot).await.unwrap();
+        assert!(fresh.fetch_new_logs(&DeviceCursor::epoch()).await.is_ok());
         assert_eq!(new.list_log_names().await.unwrap(), vec![log.name]);
     }
 
@@ -431,10 +515,7 @@ mod tests {
         let push_wrap = EncryptingAdapter::new(Arc::clone(&inner), [1u8; KEY_LEN]);
         let fetch_wrap = EncryptingAdapter::new(Arc::clone(&inner), [2u8; KEY_LEN]);
         push_wrap
-            .push_log(&LogFile {
-                name: fixture_logname(),
-                bytes: b"secret".to_vec(),
-            })
+            .push_log(&LogFile::new(fixture_logname(), b"secret".to_vec()))
             .await
             .unwrap();
         let err = fetch_wrap
@@ -456,5 +537,39 @@ mod tests {
         let encrypting = EncryptingAdapter::new(Arc::clone(&inner), [8u8; KEY_LEN]);
         let fetched = encrypting.fetch_snapshot().await.unwrap().unwrap();
         assert_eq!(fetched.body, snap.body);
+    }
+
+    /// A dataset says which key is its own, so the wrong one is refused before it writes.
+    #[tokio::test]
+    async fn another_key_is_told_before_anything_is_written() {
+        let inner = Arc::new(FakeAdapter::new());
+        let [own, other] = [7u8, 8].map(|byte| [byte; KEY_LEN]);
+        let adapter = EncryptingAdapter::new(inner.clone(), own);
+        let mut meta = MetaJson::fresh("1.0.0");
+        meta.e2e_enabled = true;
+        meta.e2e_params = Some(crate::crypto::EncryptionParams::fresh());
+        let says = || {
+            let meta = inner.meta.lock().unwrap().clone().unwrap();
+            meta.e2e_params.unwrap().key_check.is_some()
+        };
+
+        // From before: nothing tells, and a key that opened nothing yet vouches for nothing.
+        adapter.check_key(&meta).unwrap();
+        adapter.push_meta(&meta).await.unwrap();
+        assert!(!says());
+        let log = LogFile::new(fixture_logname(), b"{}".to_vec());
+        adapter.push_log(&log).await.unwrap();
+        let read = adapter
+            .fetch_new_logs(&DeviceCursor::epoch())
+            .await
+            .unwrap();
+        assert_eq!(read[0].bytes, log.bytes);
+        adapter.push_meta(&meta).await.unwrap();
+        assert!(says());
+
+        let meta = adapter.fetch_meta().await.unwrap().unwrap();
+        adapter.check_key(&meta).unwrap();
+        let refused = EncryptingAdapter::new(inner.clone(), other).check_key(&meta);
+        assert!(matches!(refused, Err(SyncError::KeyMismatch)));
     }
 }

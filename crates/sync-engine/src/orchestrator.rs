@@ -32,17 +32,19 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Timelike, Utc};
-use sync_core::{DeviceCursor, DeviceId, LogFile, SyncAdapter, SyncError, SyncResult};
+use sync_core::{DeviceCursor, DeviceId, LogFile, SyncAdapter, SyncError, SyncResult, ANY_LEN};
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
+use crate::own_dataset::{same_dataset, same_encryption};
 use crate::{
-    ApplyReport, CompactionReport, Compactor, EventLogApplier, Shortfall, SyncRoundReport,
-    SyncStatus, SyncStore,
+    ApplyReport, CompactionReport, Compactor, EventLogApplier, PassContext, Refused, Shortfall,
+    SyncRoundReport, SyncStatus, SyncStore,
 };
 
 /// `user_prefs` key holding the RFC 3339 timestamp of the
@@ -110,8 +112,12 @@ pub struct UnreadableLogs {
     /// absent (0) in a record of an earlier build.
     #[serde(default)]
     pub parser: u64,
-    /// Filename to size.
+    /// Filename to size; 0 for one the storage withholds, which every round asks for again.
     pub files: std::collections::HashMap<String, u64>,
+    /// The files of other devices that a pass over every file met without a byte. They read, and
+    /// nobody is told of them: each is waited for once, as one that is being written.
+    #[serde(default)]
+    pub empty: std::collections::HashSet<String>,
 }
 
 impl UnreadableLogs {
@@ -394,6 +400,12 @@ pub trait SyncRoundHooks: Send + Sync {
             "catch-up not supported on this platform",
         ))
     }
+    /// Bring what is left of the form the dataset had before its encryption was
+    /// switched ([`PREF_E2E_REST`](crate::whitelist::PREF_E2E_REST)) into the one
+    /// it has now. Asked every round; default no-op.
+    async fn go_over_the_rest(&self, _adapter: &dyn SyncAdapter) -> SyncResult<()> {
+        Ok(())
+    }
     /// Cache the device names announced in `meta.json` locally so a UI
     /// (the §20.8 Plugins panel's "Used on: `<Name>`") can render them
     /// without a round-trip. Best-effort; default no-op.
@@ -457,9 +469,15 @@ pub struct SyncOrchestrator {
     /// re-pull. Carries the snapshot timestamp so the resume
     /// dialog can render it.
     stale_device_since: Mutex<Option<DateTime<Utc>>>,
+    /// What the dataset was refused for when this device looked at it last
+    /// ([`SyncStatus::refused`]).
+    refused: Mutex<Option<Refused>>,
     /// The older build's leftovers whose tail this app session wrote: a later
     /// try only removes the old file (review round 9 of #130).
     tails_written: Mutex<HashSet<String>>,
+    /// Whether the files that did not read were asked for again since this app started, or
+    /// since the place was opened another way.
+    asked_again: AtomicBool,
     /// One-at-a-time guard against overlapping sync rounds.
     /// `try_lock` failure → return early; the user's second
     /// click while a round is in flight is answered with
@@ -558,7 +576,9 @@ impl SyncOrchestrator {
             schema_too_old: Mutex::new(None),
             pushed_lengths: Mutex::new(std::collections::HashMap::new()),
             stale_device_since: Mutex::new(None),
+            refused: Mutex::new(None),
             tails_written: Mutex::new(HashSet::new()),
+            asked_again: AtomicBool::new(false),
             in_flight: Mutex::new(false),
             hold_ended: Notify::new(),
             boot_at,
@@ -594,14 +614,23 @@ impl SyncOrchestrator {
             .lock()
             .expect("pushed_lengths mutex poison")
             .clear();
+        self.asked_again.store(false, Ordering::Relaxed);
+        drop(guard);
+        self.asks_nothing();
     }
 
     /// Tear down the adapter (user picked "Disconnect" in
     /// settings). Subsequent `sync_now` calls return
     /// `SyncStatus::configured = false`.
     pub fn deconfigure(&self) {
-        let mut guard = self.adapter.lock().expect("adapter mutex poison");
-        *guard = None;
+        *self.adapter.lock().expect("adapter mutex poison") = None;
+        self.asks_nothing();
+    }
+
+    /// Forgets what the dataset asked about: it may be another one, or none.
+    fn asks_nothing(&self) {
+        self.clear_stale_device();
+        *self.refused.lock().expect("refused mutex poison") = None;
     }
 
     pub fn status(&self) -> SyncStatus {
@@ -644,6 +673,7 @@ impl SyncOrchestrator {
             // decorates this with whatever it last latched
             // from a failed round.
             last_error_code: None,
+            refused: *self.refused.lock().expect("refused mutex poison"),
         }
     }
 
@@ -720,29 +750,11 @@ impl SyncOrchestrator {
         };
 
         // §19.10: read `meta.json` ONCE for the whole round.
-        // The gates below consume it, and the same copy is threaded into
+        // The gates consume it, and the same copy is threaded into
         // the heartbeat + compaction-threshold steps at the end — those
         // used to each re-fetch it, making meta.json 3 GETs of a no-change
         // round's ~5 serial requests (§ the WebDAV round-trip audit).
-        //
-        // - Schema gate: refuse the round if our running build
-        //   is older than `min_app_version`. Sending logs in an
-        //   old format to a newer dataset would contaminate it,
-        //   and applying newer events into a codebase that
-        //   doesn't understand them risks data loss.
-        // - Stale gate: refuse the round if our device entry
-        //   carries `stale = true`. The compactor has GCed log
-        //   files we'd otherwise need to catch up incrementally;
-        //   the user has to confirm a snapshot re-pull via the
-        //   resume command before normal rounds can resume.
-        //
-        // A dataset that is gone fails the round before anything is pushed:
-        // what is pending stays, and goes out once the dataset is back.
-        let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
-        // Set when the §19.10 auto-resume ran: it pushes an UPDATED meta
-        // (stale flag cleared), so the round's cached copy is invalid from
-        // then on — the heartbeat must re-fetch or it would push the old
-        // copy back, re-flagging this device as stale.
+        let mut meta = self.admitted(adapter.as_ref(), true).await?;
         let mut resumed = false;
         // What a resume or a catch-up below applied, for this round's report.
         let mut recovered: Vec<ApplyReport> = Vec::new();
@@ -750,24 +762,6 @@ impl SyncOrchestrator {
         // cutoff is frozen before anything else of the round (review round 9
         // of #130).
         let frozen = self.freeze_leftovers_cutoff();
-        // Returns `Err(SchemaTooOld)` when the running version
-        // is older than meta.min_app_version.
-        match sync_core::ensure_compatible(&meta, &self.hooks.app_version()) {
-            Ok(_) => {
-                // Clear any prior latched state — the user
-                // presumably updated since the last failed
-                // round.
-                *self.schema_too_old.lock().expect("mutex poison") = None;
-            }
-            Err(err) => {
-                // Latch so the status indicator picks it up
-                // until the next successful round.
-                if let sync_core::SyncError::SchemaTooOld { required, .. } = &err {
-                    *self.schema_too_old.lock().expect("mutex poison") = Some(required.clone());
-                }
-                return Err(err);
-            }
-        }
         // §20.8 helper: cache every announced device's name into the
         // local device_names table so the Settings → Plugins panel can
         // render "Used on: <Name>" without a separate round-trip. A
@@ -830,12 +824,11 @@ impl SyncOrchestrator {
             match self.hooks.resume_from_stale(adapter.as_ref()).await {
                 Ok(applied) => {
                     info!("§19.10: device was stale; auto-resumed via snapshot re-pull");
-                    recovered.push(applied);
-                    // Drop any prior latch — the resume cleared the flag,
+                    // The resume cleared the flag,
                     // advanced our cursor past `gc_horizon`, and pushed an
                     // updated meta, so the rest of the round proceeds as a
                     // caught-up device.
-                    self.clear_stale_device();
+                    recovered.push(applied);
                     resumed = true;
                 }
                 Err(err) => {
@@ -843,6 +836,9 @@ impl SyncOrchestrator {
                         ?err,
                         "§19.10 auto-resume failed; surfacing StaleDevice for retry",
                     );
+                    // Where the dataset is another one by now, or cannot be reached, that says
+                    // so itself.
+                    self.admitted(adapter.as_ref(), true).await?;
                     *self
                         .stale_device_since
                         .lock()
@@ -854,22 +850,14 @@ impl SyncOrchestrator {
             }
         }
 
-        // §19.7 encryption gate. The dataset is end-to-end encrypted but
-        // this device isn't in E2E mode — i.e. another device flipped
-        // encryption on after we onboarded in plaintext. Refuse the round
-        // BEFORE the push step: our adapter is plain, so pushing would
-        // write readable logs into the encrypted dataset (corrupting it /
-        // leaking plaintext), and fetched logs are ciphertext we can't
-        // apply. `EncryptionRequired` latches as `last_error_code =
-        // encryption_required`, which the frontend turns into the §19.7
-        // "enter the dataset passphrase to adopt encryption" prompt
-        // (desktop `adopt_remote_encryption`). The pref is the source of
-        // truth for "am I encrypting"; it flips true the moment this device
-        // enables or adopts E2E, clearing this gate.
-        if meta.e2e_enabled && !self.store.e2e_enabled() {
-            return Err(sync_core::SyncError::EncryptionRequired);
+        // Not far behind, or not any more.
+        self.clear_stale_device();
+        if let Err(err) = self.hooks.go_over_the_rest(adapter.as_ref()).await {
+            warn!(
+                ?err,
+                "the next round goes over what the switch left once more"
+            );
         }
-
         self.reread_after_parser_change();
 
         // DESIGN-sync-snapshot-coverage.md (Toni, 2026-10-30): a device
@@ -896,11 +884,9 @@ impl SyncOrchestrator {
                 ),
             }
         }
-        // Either may have pushed the record anew.
-        let round_meta = recovered.is_empty().then_some(&meta);
-
+        let took_dataset = !recovered.is_empty();
         let mut report = SyncRoundReport {
-            took_dataset: !recovered.is_empty(),
+            took_dataset,
             ..SyncRoundReport::default()
         };
         // What a resume or a catch-up applied counts as this round's: the
@@ -909,6 +895,19 @@ impl SyncOrchestrator {
         for applied in recovered {
             report.merge_apply(applied);
         }
+        // Either took a while and may have pushed the record anew: it may be another dataset by
+        // now, and going on with the copy from before would flag this device as stale again.
+        if took_dataset {
+            match self.admitted(adapter.as_ref(), true).await {
+                Ok(fresh) => meta = fresh,
+                Err(err) => {
+                    warn!(?err, "the round ends with what came");
+                    report.not_fetched = Some(err.into());
+                    return Ok(report);
+                }
+            }
+        }
+        let round_meta = Some(&meta);
 
         // 1. Push pending logs.
         let pushed = self
@@ -928,8 +927,18 @@ impl SyncOrchestrator {
             self.store.get_pref(SYNC_COVERAGE_EXACT_SINCE_PREF_KEY),
             Ok(Some(_))
         );
+        let named = self.named_unreadable();
+        // What did not read is asked for once more after every start: it may be gone by now, or
+        // the key that opens it is here.
+        let asks_again = !self.asked_again.load(Ordering::Relaxed);
+        if asks_again {
+            cursor
+                .known_lengths
+                .retain(|known| !named.contains_key(&known.name));
+        }
         match adapter.fetch_new_logs(&cursor).await {
             Ok(logs) => {
+                self.asked_again.store(true, Ordering::Relaxed);
                 // Filter out our own device's logs. The remote
                 // still has them (the local FS adapter is shared
                 // among devices via the same root path) but
@@ -955,11 +964,10 @@ impl SyncOrchestrator {
                 // Record each applied file's byte length — the
                 // growth-refetch signal for the next round. A FAILED
                 // apply (e.g. a torn read of a live file's last line
-                // fails the whole file) records length 0: the cursor
+                // fails the whole file) records `ANY_LEN`: the cursor
                 // still advances past the file, so without a record it
-                // would never be looked at again — with 0, any listed
-                // size counts as grown and a size-reporting adapter
-                // retries it next round.
+                // would never be looked at again — with that, it is
+                // asked for next round, whatever size it is listed with.
                 //
                 // A file holding a line this build cannot read is no torn
                 // read: retried every round, it was fetched again and again.
@@ -968,14 +976,23 @@ impl SyncOrchestrator {
                 let mut applied_lengths: Vec<(String, u64)> = Vec::new();
                 let mut unreadable: Vec<(String, u64)> = Vec::new();
                 let mut read: Vec<String> = Vec::new();
-                let named: std::collections::HashMap<String, u64> = self
-                    .store
-                    .get_pref(SYNC_UNREADABLE_LOGS_PREF_KEY)
-                    .ok()
-                    .flatten()
-                    .and_then(|raw| serde_json::from_str::<UnreadableLogs>(&raw).ok())
-                    .map(|record| record.files)
-                    .unwrap_or_default();
+                // Named, asked for, and not there any more.
+                let there: HashSet<String> =
+                    foreign.iter().map(|log| log.name.to_filename()).collect();
+                let gone = named.keys().filter(|name| {
+                    let parsed = sync_core::LogFileName::from_filename(name);
+                    let asked = parsed.is_ok_and(|it| cursor.wants_sized(&it, name, None));
+                    asked && !there.contains(*name)
+                });
+                let gone: Vec<String> = gone.cloned().collect();
+                // Should one come back, it is a file this device never saw.
+                self.forget_applied_lengths(gone.iter());
+                // Whether a file may read the next time, and is waited for that once.
+                let mut is_short = false;
+                // Whether a file holds changes that may still come.
+                let mut has_gaps = false;
+                // Whether one was read at last that was named as unreadable.
+                let mut is_back = false;
                 let torn_seen = self.read_torn_seen();
                 let mut torn: Vec<(String, u64)> = Vec::new();
                 // The changes of every file together, for the applier to put
@@ -984,10 +1001,19 @@ impl SyncOrchestrator {
                 // into a list that only a later file makes.
                 let mut envelopes = Vec::new();
                 for log in foreign {
-                    let byte_len = log.bytes.len() as u64;
+                    let byte_len = log.size();
                     let filename = log.name.to_filename();
                     match log.into_envelopes() {
+                        // Every round asks for it again, also where it read before.
+                        Err(err) if log.was_withheld() => {
+                            warn!(log = %filename, ?err, "the storage does not give out a file");
+                            report.apply_failures += 1;
+                            applied_lengths.push((filename.clone(), ANY_LEN));
+                            unreadable.push((filename, 0));
+                            has_gaps = true;
+                        }
                         Ok(read_here) => {
+                            is_back |= named.contains_key(&filename);
                             envelopes.extend(read_here);
                             read.push(filename.clone());
                             applied_lengths.push((filename, byte_len));
@@ -1001,6 +1027,10 @@ impl SyncOrchestrator {
                                 "log file does not read",
                             );
                             report.apply_failures += 1;
+                            // Not opened with the key that is here. Another key may come, or
+                            // nobody ever reads it.
+                            is_short |=
+                                log.unread.is_some() && named.get(&filename) != Some(&byte_len);
                             if unknown_line {
                                 applied_lengths.push((filename.clone(), byte_len));
                                 unreadable.push((filename, byte_len));
@@ -1012,18 +1042,30 @@ impl SyncOrchestrator {
                                 // every round (review rounds 6 to 8 of #130).
                                 applied_lengths.push((filename, byte_len));
                             } else {
-                                applied_lengths.push((filename.clone(), 0));
+                                applied_lengths.push((filename.clone(), ANY_LEN));
                                 torn.push((filename, byte_len));
+                                is_short = true;
                             }
                         }
                     }
                 }
-                match self.applier.apply_envelopes(envelopes) {
+                let context = PassContext {
+                    has_gaps: has_gaps || is_short,
+                    ..PassContext::default()
+                };
+                match self.applier.apply_round(envelopes, &context) {
                     Ok(applied) => {
-                        // What did not fit in may need what the torn file brings: all of them
-                        // are fetched again with it.
-                        if applied.failed > 0 && !torn.is_empty() {
-                            applied_lengths.iter_mut().for_each(|(_, known)| *known = 0);
+                        // What did not fit in may need what a file still to come brings: all of
+                        // them are fetched again with it.
+                        if applied.failed > 0 && is_short {
+                            let lengths = applied_lengths.iter_mut();
+                            lengths.for_each(|(_, known)| *known = ANY_LEN);
+                        }
+                        // What a file holds that was out of reach may be older than what was
+                        // taken in since, and that may have waited for it: every file is weighed
+                        // together once more.
+                        if is_back || applied.brought_older {
+                            self.catch_up_anew();
                         }
                         report.merge_apply(applied);
                     }
@@ -1040,9 +1082,8 @@ impl SyncOrchestrator {
                 // and names it again (review round 9 of #130).
                 let unnamed: HashSet<String> =
                     unreadable.iter().map(|(name, _)| name.clone()).collect();
-                if !self.update_unreadable(unreadable, &read) {
-                    // No length, not 0: a listing without sizes reads 0 as
-                    // known (review round 10).
+                let settled: Vec<String> = read.iter().cloned().chain(gone).collect();
+                if !self.update_unreadable(unreadable, &settled) {
                     applied_lengths.retain(|(name, _)| !unnamed.contains(name));
                 }
                 self.record_applied_lengths(&applied_lengths);
@@ -1178,7 +1219,7 @@ impl SyncOrchestrator {
     /// `sync_now`, a single bad file does not hold up the others.
     pub async fn push_now(&self) -> SyncResult<SyncRoundReport> {
         let _guard = InFlightGuard::acquire(&self.in_flight)?;
-        let pushed = self.push_gated(true).await?;
+        let pushed = self.push_gated().await?;
         Ok(SyncRoundReport {
             pushed_logs: pushed.files,
             not_sent: pushed.short,
@@ -1208,32 +1249,69 @@ impl SyncOrchestrator {
         })
     }
 
-    /// [`Self::push_now`] for the end-to-end downgrade, the one caller that
-    /// has cleared the local E2E flag while this orchestrator's adapter
-    /// still encrypts: what is pending goes up encrypted, to be rewritten
-    /// as plaintext with the rest of the dataset. Every other gate holds.
-    /// It is part of what the caller holds the rounds for. What does not go up
-    /// stays pending, and goes up as plaintext later.
-    pub async fn flush_before_e2e_downgrade(&self, _held: &RoundHold<'_>) -> SyncResult<()> {
-        self.push_gated(false).await.map(|_| ())
+    /// The `meta.json` of the dataset `adapter` reaches, once it is clear that this device may
+    /// read and write there. Whatever does either goes through here first: a round, a push
+    /// between two (review round 5 of #130), and what the user has done to the dataset.
+    ///
+    /// - It is there. One that is gone fails before anything is pushed: what is pending stays,
+    ///   and goes out once the dataset is back.
+    /// - This build can read it (§19.13). Logs of an older format would contaminate it, and
+    ///   newer events in a codebase that does not understand them risk data loss.
+    /// - It is this device's own ([`is_own_dataset`](crate::is_own_dataset)).
+    /// - It is encrypted as this device encrypts (§19.7); not asked without `encryption`.
+    pub async fn admitted(
+        &self,
+        adapter: &dyn SyncAdapter,
+        encryption: bool,
+    ) -> SyncResult<sync_core::MetaJson> {
+        // One that cannot be reached says nothing about what was asked before.
+        let meta = sync_core::dataset_meta(adapter).await?;
+        let admitted = self.admits(adapter, &meta, encryption);
+        let mut refused = self.refused.lock().expect("refused mutex poison");
+        match &admitted {
+            Ok(()) if encryption => *refused = None,
+            Err(err) if err.waits_for_an_answer() => {
+                *refused = Some(Refused {
+                    code: err.code(),
+                    is_encrypted: meta.e2e_enabled,
+                });
+            }
+            _ => {}
+        }
+        drop(refused);
+        admitted.map(|()| meta)
     }
 
-    async fn push_gated(&self, encryption_gate: bool) -> SyncResult<Pushed> {
+    fn admits(
+        &self,
+        adapter: &dyn SyncAdapter,
+        meta: &sync_core::MetaJson,
+        encryption: bool,
+    ) -> SyncResult<()> {
+        let compatible = sync_core::ensure_compatible(meta, &self.hooks.app_version());
+        // Latched, so the status indicator shows it until a build that reads it comes along.
+        *self.schema_too_old.lock().expect("mutex poison") = match &compatible {
+            Err(sync_core::SyncError::SchemaTooOld { required, .. }) => Some(required.clone()),
+            _ => None,
+        };
+        compatible?;
+        let store = self.store.as_ref();
+        same_dataset(store, &self.local_device_id, meta)?;
+        match encryption {
+            true => same_encryption(store, adapter, meta),
+            false => Ok(()),
+        }
+    }
+
+    async fn push_gated(&self) -> SyncResult<Pushed> {
         let adapter = match self.adapter.lock().expect("adapter mutex poison").clone() {
             Some(a) => a,
             None => {
                 return Err(sync_core::SyncError::internal("no sync adapter configured"));
             }
         };
-        // The round's gates (review round 5 of #130): a plaintext device
-        // pushes nothing into an encrypted dataset, a locked-out build
-        // nothing at all. And its meta, to name the pending files first.
+        let meta = self.admitted(adapter.as_ref(), true).await?;
         let frozen = self.freeze_leftovers_cutoff();
-        let meta = sync_core::dataset_meta(adapter.as_ref()).await?;
-        sync_core::ensure_compatible(&meta, &self.hooks.app_version())?;
-        if encryption_gate && meta.e2e_enabled && !self.store.e2e_enabled() {
-            return Err(sync_core::SyncError::EncryptionRequired);
-        }
         self.name_pending(adapter.as_ref(), Some(&meta), &self.pending_names().await)
             .await;
         let hold = self.settle_leftovers(adapter.as_ref(), &meta, frozen).await;
@@ -1765,10 +1843,7 @@ impl SyncOrchestrator {
             files.push(PendingFile {
                 path,
                 name,
-                log: LogFile {
-                    name: parsed,
-                    bytes,
-                },
+                log: LogFile::new(parsed, bytes),
             });
         }
         Ok((files, unread))
@@ -1830,7 +1905,7 @@ impl SyncOrchestrator {
             warn!(name = %name.to_filename(), ?err, "couldn't write what never went up");
             return None;
         }
-        Some(LogFile { name, bytes: tail })
+        Some(LogFile::new(name, tail))
     }
 
     /// The tails settling wrote ([`SYNC_LEFTOVER_TAILS_PREF_KEY`]); none
@@ -1888,6 +1963,18 @@ impl SyncOrchestrator {
         }
     }
 
+    /// Has the next round catch up over every file, whenever it last did.
+    fn catch_up_anew(&self) {
+        for key in [
+            SYNC_COVERAGE_EXACT_SINCE_PREF_KEY,
+            SYNC_CATCH_UP_TRIED_AT_PREF_KEY,
+        ] {
+            if let Err(err) = self.store.delete_pref(key) {
+                warn!(key, ?err, "couldn't ask for a catch-up");
+            }
+        }
+    }
+
     /// A file this build's parser could not read is read again once an
     /// update changed the parser (review rounds 5 and 6 of #130): its
     /// recorded length goes, so the next fetch takes it as unknown — also
@@ -1908,7 +1995,7 @@ impl SyncOrchestrator {
                 if self.forget_applied_lengths(record.files.keys()) {
                     self.save_unreadable(&UnreadableLogs {
                         parser: sync_core::PARSER_FINGERPRINT,
-                        files: record.files,
+                        ..record
                     });
                 }
             }
@@ -1927,8 +2014,16 @@ impl SyncOrchestrator {
         }
     }
 
+    /// The files of other devices this one could not read, with their sizes.
+    fn named_unreadable(&self) -> std::collections::HashMap<String, u64> {
+        let raw = self.store.get_pref(SYNC_UNREADABLE_LOGS_PREF_KEY);
+        let record = raw.ok().flatten();
+        let record = record.and_then(|raw| serde_json::from_str::<UnreadableLogs>(&raw).ok());
+        record.map(|record| record.files).unwrap_or_default()
+    }
+
     /// The record of unreadable log files with `added` named and `read` —
-    /// files this round applied — no longer. Whatever parser stamped it: one
+    /// files this round applied, or that are gone — no longer. Whatever parser stamped it: one
     /// a parser change did not stamp anew yet still names what the new parser
     /// is to read (review round 8 of #130). A record that does not read stays
     /// as it is.
@@ -1950,7 +2045,7 @@ impl SyncOrchestrator {
         }
         let mut record = before.clone().unwrap_or(UnreadableLogs {
             parser: sync_core::PARSER_FINGERPRINT,
-            files: Default::default(),
+            ..UnreadableLogs::default()
         });
         for name in read {
             record.files.remove(name);
@@ -2000,7 +2095,7 @@ impl SyncOrchestrator {
 
     /// Whether `record` was saved.
     fn save_unreadable(&self, record: &UnreadableLogs) -> bool {
-        let saved = if record.files.is_empty() {
+        let saved = if record.files.is_empty() && record.empty.is_empty() {
             self.store.delete_pref(SYNC_UNREADABLE_LOGS_PREF_KEY)
         } else {
             match serde_json::to_string(record) {
@@ -2108,8 +2203,6 @@ impl SyncOrchestrator {
             .unwrap_or_default()
     }
 
-    /// Record the applied byte lengths of freshly fetched foreign logs
-    /// (see [`merge_applied_log_lengths`]).
     /// Forget the recorded lengths of `names`: the next fetch takes them as
     /// files it does not know. Whether none of them is recorded any more.
     fn forget_applied_lengths<'a>(&self, names: impl Iterator<Item = &'a String>) -> bool {
@@ -2254,10 +2347,10 @@ mod tests {
         assert_eq!(out.into_envelopes().unwrap(), vec![setting.clone()]);
         let plain = LogFile::from_envelopes(device.clone(), at, &[setting]).unwrap();
         assert_eq!(outgoing_log(plain.clone(), false), Ok(plain), "unchanged");
-        let torn = LogFile {
-            name: sync_core::LogFileName::new(at, device),
-            bytes: b"{\"id\":".to_vec(),
-        };
+        let torn = LogFile::new(
+            sync_core::LogFileName::new(at, device),
+            b"{\"id\":".to_vec(),
+        );
         assert_eq!(outgoing_log(torn, false), Err(StaysHere::NothingWhole));
     }
 
@@ -2290,10 +2383,7 @@ mod tests {
             bytes.extend(serde_json::to_vec(envelope).unwrap());
             bytes.extend(after.as_bytes());
         }
-        let log = LogFile {
-            name: sync_core::LogFileName::new(at, device.clone()),
-            bytes,
-        };
+        let log = LogFile::new(sync_core::LogFileName::new(at, device.clone()), bytes);
 
         let on = outgoing_log(log.clone(), true).unwrap();
         assert_eq!(
@@ -2351,7 +2441,7 @@ mod tests {
     /// Build a meta whose GC high-water mark sits at `gc_horizon` — i.e. logs
     /// below it have been deleted from the remote.
     fn meta_with_gc_horizon(gc_horizon: DateTime<Utc>) -> MetaJson {
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = crate::test_support::unnamed_meta("1.0.0-test");
         meta.gc_horizon = Some(gc_horizon);
         meta
     }
@@ -2374,7 +2464,7 @@ mod tests {
         // The over-fire guard: a snapshot exists and the device is BEHIND it,
         // but it sits at/above the GC mark — the retained logs let it catch up
         // incrementally, so it must NOT be forced into a snapshot resume.
-        let mut meta = MetaJson::fresh("1.0.0-test");
+        let mut meta = crate::test_support::unnamed_meta("1.0.0-test");
         meta.snapshot_timestamp = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
         meta.gc_horizon = Some(Utc.with_ymd_and_hms(2026, 5, 20, 0, 0, 0).unwrap());
         // Held horizon is below the snapshot but above the GC mark.
@@ -2390,11 +2480,11 @@ mod tests {
         // what keeps a fresh single-device setup — AND a LEGACY meta that
         // carries a real now()-baseline `snapshot_timestamp` but has no
         // snapshot.json — from wedging in an endless resume loop.
-        let fresh = MetaJson::fresh("1.0.0-test");
+        let fresh = crate::test_support::unnamed_meta("1.0.0-test");
         assert!(fresh.gc_horizon.is_none());
         assert!(!snapshot_backstop_trips(DateTime::<Utc>::MIN_UTC, &fresh));
         // A legacy-style meta: real snapshot_timestamp, but no GC has happened.
-        let mut legacy = MetaJson::fresh("1.0.0-test");
+        let mut legacy = crate::test_support::unnamed_meta("1.0.0-test");
         legacy.snapshot_timestamp = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
         legacy.upsert_device(
             &DeviceId::from_string("dev-a".into()),

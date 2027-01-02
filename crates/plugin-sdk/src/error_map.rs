@@ -13,7 +13,7 @@
 //! `plugin_core::ffi::status_of` and nowhere else.
 
 use cal_core::error::Error as CalError;
-use cal_core::{ErrorClass, WriteError};
+use cal_core::{ErrorClass, WriteError, WriteRefusal};
 use plugin_core::PluginCallResult;
 use sync_core::error::SyncError;
 
@@ -44,7 +44,7 @@ pub fn auth_error(prefix: &str, err: CalError) -> CalError {
 }
 
 /// Map a `sync_core::SyncError` into a [`PluginCallResult`].
-/// `EncryptionRequired`, `SchemaTooOld` and `StaleDevice` are
+/// `EncryptionRequired`, `SchemaTooOld`, `StaleDevice` and the like are
 /// surfaced as Protocol with the formatted message — they're
 /// orchestrator-side concerns the plugin can't trigger on its
 /// own (the encrypting wrapper lives above the SyncAdapter
@@ -53,12 +53,21 @@ pub fn auth_error(prefix: &str, err: CalError) -> CalError {
 pub fn sync_error_to_response(err: SyncError) -> PluginCallResult {
     let (class, detail) = match err {
         SyncError::Auth(m) => (ErrorClass::Auth, m),
+        SyncError::Forbidden(m) => (ErrorClass::Forbidden, m),
+        SyncError::Busy(m) => {
+            let mut busy = WriteError::new(ErrorClass::Forbidden, m);
+            busy.refusal = Some(WriteRefusal::ProviderBusy);
+            return write_error_response(&busy);
+        }
         SyncError::Network(m) => (ErrorClass::Network, m),
         SyncError::NotFound(m) => (ErrorClass::NotFound, m),
         SyncError::Protocol(m) => (ErrorClass::Protocol, m),
         SyncError::Io(m) => (ErrorClass::Io, m),
         SyncError::Internal(m) => (ErrorClass::Internal, m),
         SyncError::AlreadyRunning => (ErrorClass::Internal, err.to_string()),
+        SyncError::OtherDataset | SyncError::EncryptionOff | SyncError::KeyMismatch => {
+            (ErrorClass::Protocol, err.to_string())
+        }
         SyncError::EncryptionRequired => (
             ErrorClass::Protocol,
             "encryption required but no key is configured".to_string(),

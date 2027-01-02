@@ -173,7 +173,7 @@ impl SecretStore for SyncedSecrets {
 
 /// `user_prefs` key recording which credential-slot generation this device has
 /// already pushed into the log. Bumping [`SLOT_BACKFILL_VERSION`] makes every
-/// device re-run [`emit_local_credentials`] exactly once.
+/// device re-run [`repeat_credentials`] exactly once.
 const SLOT_BACKFILL_PREF: &str = "credentialSync.slotBackfillVersion";
 
 /// The current generation. 1 = the OAuth client secret joined the syncable
@@ -214,7 +214,7 @@ pub fn backfill_new_syncable_slots(
     if done >= SLOT_BACKFILL_VERSION {
         return;
     }
-    emit_local_credentials(event_log, conn, manager, secrets);
+    repeat_credentials(|_| true, event_log, conn, manager, secrets);
     if let Err(err) = prefs.set(SLOT_BACKFILL_PREF, &SLOT_BACKFILL_VERSION.to_string()) {
         // Failing to record it means one redundant re-emit next launch —
         // annoying in the log, harmless on the wire.
@@ -222,13 +222,11 @@ pub fn backfill_new_syncable_slots(
     }
 }
 
-/// Push every local account secret into the (now-encrypted) sync log —
-/// used when E2E is turned on *after* accounts already exist, so the
-/// user's other devices pick them up without re-entering. Each secret
-/// routes through [`emit_credential_set`], so this is a no-op unless E2E
-/// is actually on and only the syncable slots are ever touched. Best
-/// effort: a missing slot is normal (not every account has every slot)
-/// and a keychain read error for one slot doesn't abort the rest.
+/// Push the secrets of the accounts `of` names into the encrypted sync log, for devices that
+/// never heard of them: the encryption came after the accounts, or this device came with them to
+/// a dataset. Each goes with the time it changed, or a newer one another device did not upload
+/// yet would give way to it. Best effort: a missing slot is normal (not every account has every
+/// slot), and a keychain read error for one slot doesn't abort the rest.
 ///
 /// An account that stays on this device is skipped whole. Its row never
 /// reaches the other devices — see [`crate::accounts::travels_between_devices`]
@@ -239,22 +237,8 @@ pub fn backfill_new_syncable_slots(
 /// bought for nothing. The `PluginManager` is here because the answer is the
 /// adapter's own — read off its declared capabilities, never off a list of
 /// names kept in the host.
-pub fn emit_local_credentials(
-    event_log: &EventLogWriter,
-    conn: &SharedConn,
-    manager: &plugin_core::PluginManager,
-    secrets: &dyn SecretStore,
-) {
-    each_credential(conn, manager, secrets, |account, slot, secret| {
-        emit_credential_set(event_log, conn, manager, account, slot, secret);
-    });
-}
-
-/// Push the secrets of `accounts`, which a dataset got with this device, into its log: each with
-/// the time it changed, or a newer one another device did not upload yet would give way to it.
-/// Under the gates of [`emit_credential_set`].
-pub(crate) fn repeat_credentials_of(
-    accounts: &[String],
+pub(crate) fn repeat_credentials(
+    of: impl Fn(&str) -> bool,
     event_log: &EventLogWriter,
     conn: &SharedConn,
     manager: &plugin_core::PluginManager,
@@ -264,7 +248,7 @@ pub(crate) fn repeat_credentials_of(
         return;
     }
     each_credential(conn, manager, secrets, |account, slot, secret| {
-        if accounts.iter().any(|told| told == account) {
+        if of(account) {
             event_log.repeat(credential_set(account, slot, secret));
         }
     });
@@ -339,26 +323,6 @@ pub fn strip_credentials_from_snapshot(snapshot: &mut Snapshot) {
     }
 }
 
-/// Reduce a raw log fetched during an E2E downgrade to its plaintext form,
-/// tolerating logs that a prior *interrupted* downgrade already rewrote as
-/// plaintext. AES-GCM authenticates, so a plaintext (non-ciphertext) blob
-/// fails to decrypt and is returned verbatim, while a genuinely encrypted
-/// log is decrypted. This is what makes a retried `disable_sync_encryption`
-/// idempotent instead of choking on a half-converted dataset — the strict
-/// `EncryptingAdapter::fetch_new_logs` would error on the already-plaintext
-/// logs. (A genuinely corrupt/tampered ciphertext that fails to decrypt is
-/// returned as-is and then surfaces downstream when the strip can't parse it
-/// as JSONL — it is never silently accepted as valid events.)
-pub fn downgrade_log_to_plaintext(dek: &[u8; sync_core::KEY_LEN], raw: LogFile) -> LogFile {
-    match sync_core::decrypt(dek, &raw.bytes) {
-        Ok(decrypted) => LogFile {
-            name: raw.name,
-            bytes: decrypted,
-        },
-        Err(_) => raw,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,10 +344,10 @@ mod tests {
                 id: "1".into(),
                 device_id: dev.clone(),
                 timestamp: ts(),
-                event: SyncEvent::EventCreated(EventPayload {
-                    id: "e1".into(),
-                    fields: serde_json::json!({ "title": "Meeting" }),
-                }),
+                event: SyncEvent::EventCreated(EventPayload::new(
+                    "e1".into(),
+                    serde_json::json!({ "title": "Meeting" }),
+                )),
             },
             EventEnvelope {
                 id: "2".into(),
@@ -420,37 +384,6 @@ mod tests {
             "secret leaked into plaintext log"
         );
         assert!(!text.contains("credential.set"));
-    }
-
-    #[test]
-    fn downgrade_tolerates_plaintext_and_decrypts_ciphertext() {
-        let dek = sync_core::fresh_data_key();
-        let dev = DeviceId::from_string("dev-a".into());
-        let env = EventEnvelope {
-            id: "1".into(),
-            device_id: dev.clone(),
-            timestamp: ts(),
-            event: SyncEvent::EventCreated(EventPayload {
-                id: "e1".into(),
-                fields: serde_json::json!({ "title": "x" }),
-            }),
-        };
-        let plaintext_log = LogFile::from_envelopes(dev.clone(), ts(), &[env]).unwrap();
-
-        // A plaintext log (as a prior interrupted downgrade would leave it)
-        // passes through verbatim.
-        let out = downgrade_log_to_plaintext(&dek, plaintext_log.clone());
-        assert_eq!(out.bytes, plaintext_log.bytes);
-
-        // A genuinely encrypted log (normal E2E state) decrypts back to the
-        // same plaintext.
-        let ciphertext = sync_core::encrypt(&dek, &plaintext_log.bytes).unwrap();
-        let encrypted_log = LogFile {
-            name: plaintext_log.name.clone(),
-            bytes: ciphertext,
-        };
-        let out2 = downgrade_log_to_plaintext(&dek, encrypted_log);
-        assert_eq!(out2.bytes, plaintext_log.bytes);
     }
 
     // ── whose credentials may leave this device ───────────────────────────

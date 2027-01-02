@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adapter-checks"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-device-calendar"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-local"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aperio-db",
  "async-trait",
@@ -127,7 +127,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "aperio-db"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rusqlite",
  "thiserror 1.0.69",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "aperio-host"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "adapter-device-calendar",
  "adapter-local",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "aperio-locales"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "arbitrary"
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "builtin-oauth"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "hex",
  "serde",
@@ -466,7 +466,7 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 
 [[package]]
 name = "cal-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "cal-core-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "wasm-bindgen",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "cal-zone"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "jiff",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "host-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "adapter-checks",
  "adapter-device-calendar",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "ical-mapping"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "chrono",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "licence-list"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "serde",
@@ -1761,7 +1761,7 @@ checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
 name = "marker-text"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "proc-macro2",
@@ -1803,14 +1803,14 @@ dependencies = [
 
 [[package]]
 name = "microsoft-patterns"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "microsoft-zones"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "serde_json",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "oauth-loopback"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "hex",
@@ -2113,7 +2113,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "plugin-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-sdk"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "cal-core",
@@ -2628,7 +2628,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sample-plugins"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "adapter-checks",
  "plugin-sdk",
@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "series-steps"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "chrono",
@@ -2920,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "sync-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2937,7 +2937,7 @@ dependencies = [
 
 [[package]]
 name = "sync-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "adapter-local",
  "async-trait",
@@ -3405,7 +3405,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vc-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cal-core",
  "chrono",

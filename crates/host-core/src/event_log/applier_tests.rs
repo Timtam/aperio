@@ -14,7 +14,7 @@ use chrono::{TimeZone, Utc};
 use rusqlite::params;
 use sync_core::{DeviceId, EventEnvelope, EventPayload, IdPayload, SettingsPayload, SyncEvent};
 use sync_engine::test_support::FakeSecrets;
-use sync_engine::{EventLogApplier, PassContext};
+use sync_engine::{change_of, EventLogApplier, PassContext};
 
 use crate::conflicts::ConflictKind;
 use crate::db::SharedConn;
@@ -140,18 +140,18 @@ fn apply_event_created_inserts_row() {
     let cal = fixture_calendar("cal-x");
     let env_cal = fixture_envelope(
         other.clone(),
-        SyncEvent::CalendarCreated(EventPayload {
-            id: cal.id.clone(),
-            fields: serde_json::to_value(&cal).unwrap(),
-        }),
+        SyncEvent::CalendarCreated(EventPayload::new(
+            cal.id.clone(),
+            serde_json::to_value(&cal).unwrap(),
+        )),
         1000,
     );
     let env_ev = fixture_envelope(
         other,
-        SyncEvent::EventCreated(EventPayload {
-            id: "ev-1".into(),
-            fields: serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
-        }),
+        SyncEvent::EventCreated(EventPayload::new(
+            "ev-1".into(),
+            serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
+        )),
         2000,
     );
 
@@ -185,18 +185,18 @@ fn applying_same_envelope_twice_is_idempotent() {
     let envelopes = vec![
         fixture_envelope(
             other.clone(),
-            SyncEvent::CalendarCreated(EventPayload {
-                id: cal.id.clone(),
-                fields: serde_json::to_value(&cal).unwrap(),
-            }),
+            SyncEvent::CalendarCreated(EventPayload::new(
+                cal.id.clone(),
+                serde_json::to_value(&cal).unwrap(),
+            )),
             1000,
         ),
         fixture_envelope(
             other,
-            SyncEvent::EventCreated(EventPayload {
-                id: "ev-1".into(),
-                fields: serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
-            }),
+            SyncEvent::EventCreated(EventPayload::new(
+                "ev-1".into(),
+                serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
+            )),
             2000,
         ),
     ];
@@ -222,18 +222,18 @@ fn applying_own_device_envelopes_skips_them() {
     let envelopes = vec![
         fixture_envelope(
             me.clone(),
-            SyncEvent::CalendarCreated(EventPayload {
-                id: cal.id.clone(),
-                fields: serde_json::to_value(&cal).unwrap(),
-            }),
+            SyncEvent::CalendarCreated(EventPayload::new(
+                cal.id.clone(),
+                serde_json::to_value(&cal).unwrap(),
+            )),
             1000,
         ),
         fixture_envelope(
             me,
-            SyncEvent::EventCreated(EventPayload {
-                id: "ev-1".into(),
-                fields: serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
-            }),
+            SyncEvent::EventCreated(EventPayload::new(
+                "ev-1".into(),
+                serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
+            )),
             2000,
         ),
     ];
@@ -266,18 +266,18 @@ fn apply_event_deleted_removes_row() {
         .apply_envelopes(vec![
             fixture_envelope(
                 other.clone(),
-                SyncEvent::CalendarCreated(EventPayload {
-                    id: cal.id.clone(),
-                    fields: serde_json::to_value(&cal).unwrap(),
-                }),
+                SyncEvent::CalendarCreated(EventPayload::new(
+                    cal.id.clone(),
+                    serde_json::to_value(&cal).unwrap(),
+                )),
                 1000,
             ),
             fixture_envelope(
                 other.clone(),
-                SyncEvent::EventCreated(EventPayload {
-                    id: "ev-1".into(),
-                    fields: serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
-                }),
+                SyncEvent::EventCreated(EventPayload::new(
+                    "ev-1".into(),
+                    serde_json::to_value(fixture_event("ev-1", "cal-x")).unwrap(),
+                )),
                 2000,
             ),
             fixture_envelope(
@@ -312,10 +312,10 @@ fn apply_color_label_created_inserts_row() {
     };
     let env = fixture_envelope(
         other,
-        SyncEvent::ColorLabelCreated(EventPayload {
-            id: "lbl-a".into(),
-            fields: serde_json::to_value(&label).unwrap(),
-        }),
+        SyncEvent::ColorLabelCreated(EventPayload::new(
+            "lbl-a".into(),
+            serde_json::to_value(&label).unwrap(),
+        )),
         1000,
     );
     applier.apply_envelopes(vec![env]).unwrap();
@@ -438,18 +438,18 @@ fn a_day_marker_round_says_so_and_writes_both_halves() {
         .apply_envelopes(vec![
             fixture_envelope(
                 other.clone(),
-                SyncEvent::DayMarkerWritten(EventPayload {
-                    id: marker.id.clone(),
-                    fields: serde_json::to_value(&marker).unwrap(),
-                }),
+                SyncEvent::DayMarkerWritten(EventPayload::new(
+                    marker.id.clone(),
+                    serde_json::to_value(&marker).unwrap(),
+                )),
                 1000,
             ),
             fixture_envelope(
                 other,
-                SyncEvent::DayLogSet(EventPayload {
-                    id: log.day.to_string(),
-                    fields: serde_json::to_value(&log).unwrap(),
-                }),
+                SyncEvent::DayLogSet(EventPayload::new(
+                    log.day.to_string(),
+                    serde_json::to_value(&log).unwrap(),
+                )),
                 2000,
             ),
         ])
@@ -543,10 +543,10 @@ fn apply_section_created_then_deleted() {
     };
     let create = fixture_envelope(
         other.clone(),
-        SyncEvent::SectionCreated(EventPayload {
-            id: "sec-1".into(),
-            fields: serde_json::to_value(&section).unwrap(),
-        }),
+        SyncEvent::SectionCreated(EventPayload::new(
+            "sec-1".into(),
+            serde_json::to_value(&section).unwrap(),
+        )),
         1000,
     );
     let report = applier.apply_envelopes(vec![create]).unwrap();
@@ -599,12 +599,12 @@ fn merge_auto_merges_when_local_was_updated_before_envelope() {
     // Build the patch — only the title changed remotely.
     let env = fixture_envelope(
         other.clone(),
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-merge-1".into(),
-            fields: serde_json::json!({
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-merge-1".into(),
+            serde_json::json!({
                 "title": "Updated remotely",
             }),
-        }),
+        )),
         // 10:00:00 UTC == 2026-05-12T10:00:00Z
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
@@ -647,12 +647,12 @@ fn merge_records_conflict_when_local_was_updated_after_envelope() {
     // Remote envelope at T1 (older than local's updated_at).
     let env = fixture_envelope(
         other,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-conflict".into(),
-            fields: serde_json::json!({
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-conflict".into(),
+            serde_json::json!({
                 "title": "Remote title",
             }),
-        }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
@@ -704,10 +704,10 @@ fn merge_only_touches_changed_fields() {
     patched.title = "Remote".into();
     let env = fixture_envelope(
         other,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-equal".into(),
-            fields: serde_json::to_value(&patched).unwrap(),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-equal".into(),
+            serde_json::to_value(&patched).unwrap(),
+        )),
         // Envelope older than local's updated_at → conflict
         // territory.
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
@@ -745,13 +745,13 @@ fn merge_skips_conflict_detection_on_metadata_fields() {
     // Remote patch: only `updated_at` differs (an "older" T1).
     let env = fixture_envelope(
         other,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-meta".into(),
-            fields: serde_json::json!({
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-meta".into(),
+            serde_json::json!({
                 "updated_at": "2026-05-12T10:00:00Z",
                 "etag": "remote-etag",
             }),
-        }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
@@ -781,10 +781,10 @@ fn merge_falls_back_to_upsert_when_local_row_absent() {
     let new_event = fixture_event("ev-absent", "cal-absent");
     let env = fixture_envelope(
         other,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-absent".into(),
-            fields: serde_json::to_value(&new_event).unwrap(),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-absent".into(),
+            serde_json::to_value(&new_event).unwrap(),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
@@ -813,10 +813,10 @@ fn merge_concurrent_edits_to_different_fields_both_land() {
     // Device A pushes a title change at T1=10:00.
     let env_a = fixture_envelope(
         device_a,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-multifield".into(),
-            fields: serde_json::json!({ "title": "Title from A" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-multifield".into(),
+            serde_json::json!({ "title": "Title from A" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
@@ -825,10 +825,10 @@ fn merge_concurrent_edits_to_different_fields_both_land() {
     // a *different* field than device A.
     let env_b = fixture_envelope(
         device_b,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-multifield".into(),
-            fields: serde_json::json!({ "location": "Room from B" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-multifield".into(),
+            serde_json::json!({ "location": "Room from B" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 11, 0, 0)
             .unwrap()
             .timestamp(),
@@ -865,20 +865,20 @@ fn merge_concurrent_edits_converge_regardless_of_apply_order() {
 
     let env_a = fixture_envelope(
         device_a,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-order".into(),
-            fields: serde_json::json!({ "title": "Title from A" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-order".into(),
+            serde_json::json!({ "title": "Title from A" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
     );
     let env_b = fixture_envelope(
         device_b,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-order".into(),
-            fields: serde_json::json!({ "location": "Room from B" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-order".into(),
+            serde_json::json!({ "location": "Room from B" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 11, 0, 0)
             .unwrap()
             .timestamp(),
@@ -909,20 +909,20 @@ fn merge_sequential_updates_from_same_device_last_write_wins() {
 
     let env_t1 = fixture_envelope(
         device_a.clone(),
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-lww".into(),
-            fields: serde_json::json!({ "title": "First edit" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-lww".into(),
+            serde_json::json!({ "title": "First edit" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0)
             .unwrap()
             .timestamp(),
     );
     let env_t2 = fixture_envelope(
         device_a,
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-lww".into(),
-            fields: serde_json::json!({ "title": "Second edit" }),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-lww".into(),
+            serde_json::json!({ "title": "Second edit" }),
+        )),
         Utc.with_ymd_and_hms(2026, 5, 12, 11, 0, 0)
             .unwrap()
             .timestamp(),
@@ -1061,10 +1061,10 @@ fn a_group_travels_between_devices_and_a_dissolve_sticks() {
 
     let env = fixture_envelope(
         other.clone(),
-        SyncEvent::EventGroupUpdated(EventPayload {
-            id: group.id.clone(),
-            fields: serde_json::to_value(&group).unwrap(),
-        }),
+        SyncEvent::EventGroupUpdated(EventPayload::new(
+            group.id.clone(),
+            serde_json::to_value(&group).unwrap(),
+        )),
         1000,
     );
     let report = applier.apply_envelopes(vec![env.clone()]).unwrap();
@@ -1098,10 +1098,10 @@ fn a_group_travels_between_devices_and_a_dissolve_sticks() {
     // straggler that used to bring the group back to life on this device only.
     let stale = fixture_envelope(
         other,
-        SyncEvent::EventGroupUpdated(EventPayload {
-            id: group.id.clone(),
-            fields: serde_json::to_value(&group).unwrap(),
-        }),
+        SyncEvent::EventGroupUpdated(EventPayload::new(
+            group.id.clone(),
+            serde_json::to_value(&group).unwrap(),
+        )),
         1500,
     );
     applier.apply_envelopes(vec![stale]).unwrap();
@@ -1133,10 +1133,7 @@ fn label_event(id: &str, name: &str, at: i64, created: bool) -> EventEnvelope {
         hex: "#ff0000".into(),
         ad_hoc: false,
     };
-    let payload = EventPayload {
-        id: id.into(),
-        fields: serde_json::to_value(&label).unwrap(),
-    };
+    let payload = EventPayload::new(id.into(), serde_json::to_value(&label).unwrap());
     fixture_envelope(
         DeviceId::from_string("dev-other".into()),
         if created {
@@ -1229,6 +1226,40 @@ fn an_older_delete_spares_a_row_changed_after_it_and_a_delete_keeps_its_clock() 
     assert_eq!(label_name(&db, "lbl-gone"), None);
 }
 
+/// An appointment in a calendar that is deleted can never be taken in, and counts as taken. One
+/// whose calendar nobody has heard of may still get it.
+#[test]
+fn what_is_in_something_deleted_is_done_with() {
+    let (adapter, db) = fixture();
+    let device = DeviceId::from_string("other".into());
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("this".into()));
+    let of = |id: &str, row: serde_json::Value| EventPayload::new(id.to_owned(), row);
+    let calendar = serde_json::to_value(fixture_calendar("gone")).unwrap();
+    let made = SyncEvent::CalendarCreated(of("gone", calendar));
+    let deleted = SyncEvent::CalendarDeleted(IdPayload { id: "gone".into() });
+    let event_in = |id: &str, calendar: &str| {
+        let event = serde_json::to_value(fixture_event(id, calendar)).unwrap();
+        SyncEvent::EventCreated(of(id, event))
+    };
+    let report = applier.apply_envelopes(vec![
+        fixture_envelope(device.clone(), made, 1_000),
+        fixture_envelope(device.clone(), deleted, 2_000),
+    ]);
+    assert_eq!(report.unwrap().applied, 2);
+
+    let late = vec![
+        fixture_envelope(device.clone(), event_in("late", "gone"), 3_000),
+        fixture_envelope(device, event_in("early", "unheard-of"), 3_001),
+    ];
+    let report = applier.apply_envelopes(late.clone()).unwrap();
+    assert_eq!(
+        (report.applied, report.skipped_older, report.failed),
+        (0, 1, 1)
+    );
+    let report = applier.apply_envelopes(late).unwrap();
+    assert_eq!((report.skipped_already_applied, report.failed), (1, 1));
+}
+
 #[test]
 fn an_older_update_of_a_kind_without_its_own_time_is_a_conflict_not_a_win() {
     // Colour labels have no `updated_at`; the merge used the envelope's own
@@ -1267,10 +1298,10 @@ fn the_catch_up_keeps_a_newer_row_quietly_and_brings_a_reverted_one_back() {
     let title = |text: &str, hour: u32| {
         fixture_envelope(
             other.clone(),
-            SyncEvent::EventUpdated(EventPayload {
-                id: "ev-catch".into(),
-                fields: serde_json::json!({ "title": text }),
-            }),
+            SyncEvent::EventUpdated(EventPayload::new(
+                "ev-catch".into(),
+                serde_json::json!({ "title": text }),
+            )),
             at(hour),
         )
     };
@@ -1315,11 +1346,12 @@ fn a_rows_clock_never_goes_back_and_a_field_merge_leaves_its_whole_row_time() {
             written: written.map(at),
             deleted: false,
             seeded: false,
+            fields: None,
         })
     };
     // A field merge alone writes no whole-row time.
     store
-        .advance_row_clock(&key, at(2000), RowWrite::Fields)
+        .advance_row_clock(&key, at(2000), RowWrite::Fields(None))
         .unwrap();
     assert_eq!(store.row_clock(&key).unwrap(), clock(2000, None));
     // An older whole-row write: its time comes, the change time stays.
@@ -1329,7 +1361,7 @@ fn a_rows_clock_never_goes_back_and_a_field_merge_leaves_its_whole_row_time() {
     assert_eq!(store.row_clock(&key).unwrap(), clock(2000, Some(1000)));
     // A newer field merge leaves the whole-row time.
     store
-        .advance_row_clock(&key, at(3000), RowWrite::Fields)
+        .advance_row_clock(&key, at(3000), RowWrite::Fields(None))
         .unwrap();
     assert_eq!(store.row_clock(&key).unwrap(), clock(3000, Some(1000)));
     // Nothing goes back.
@@ -1372,10 +1404,10 @@ fn an_older_create_does_not_overwrite_a_newer_appointment() {
     let report = applier
         .apply_envelopes(vec![fixture_envelope(
             DeviceId::from_string("dev-other".into()),
-            SyncEvent::EventCreated(EventPayload {
-                id: "ev-newer".into(),
-                fields: serde_json::to_value(&created).unwrap(),
-            }),
+            SyncEvent::EventCreated(EventPayload::new(
+                "ev-newer".into(),
+                serde_json::to_value(&created).unwrap(),
+            )),
             Utc.with_ymd_and_hms(2026, 5, 12, 8, 0, 0)
                 .unwrap()
                 .timestamp(),
@@ -1477,10 +1509,10 @@ fn an_older_merge_does_not_lower_the_rows_time() {
         let at = Utc.with_ymd_and_hms(2026, 5, 12, hour, minute, 0).unwrap();
         fixture_envelope(
             DeviceId::from_string("dev-other".into()),
-            SyncEvent::EventUpdated(EventPayload {
-                id: "ev-time".into(),
-                fields: serde_json::json!({ "title": title, "updated_at": at.to_rfc3339() }),
-            }),
+            SyncEvent::EventUpdated(EventPayload::new(
+                "ev-time".into(),
+                serde_json::json!({ "title": title, "updated_at": at.to_rfc3339() }),
+            )),
             at.timestamp(),
         )
     };
@@ -1583,10 +1615,7 @@ fn a_field_edit_does_not_bring_back_an_appointment_deleted_here() {
     let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
     let other = DeviceId::from_string("dev-other".into());
     let row = fixture_event("ev-gone", "cal-gone");
-    let full = || EventPayload {
-        id: "ev-gone".into(),
-        fields: serde_json::to_value(&row).unwrap(),
-    };
+    let full = || EventPayload::new("ev-gone".into(), serde_json::to_value(&row).unwrap());
     applier
         .apply_envelopes(vec![
             fixture_envelope(other.clone(), SyncEvent::EventCreated(full()), 1000),
@@ -1643,7 +1672,7 @@ fn a_snapshots_clocks_never_move_a_row_back() {
         id: "list-1".into(),
     };
     store
-        .advance_row_clock(&key, at(5000), RowWrite::Fields)
+        .advance_row_clock(&key, at(5000), RowWrite::Fields(None))
         .unwrap();
     store
         .advance_row_clocks(&[(
@@ -1653,6 +1682,7 @@ fn a_snapshots_clocks_never_move_a_row_back() {
                 written: Some(at(2000)),
                 deleted: false,
                 seeded: false,
+                fields: None,
             },
         )])
         .unwrap();
@@ -1663,6 +1693,7 @@ fn a_snapshots_clocks_never_move_a_row_back() {
             written: Some(at(2000)),
             deleted: false,
             seeded: false,
+            fields: None,
         }),
     );
     assert_eq!(store.row_clocks().unwrap().len(), 1);
@@ -1692,10 +1723,10 @@ fn a_delete_takes_away_an_appointment_a_snapshot_brought_back() {
         .apply_envelopes(vec![
             fixture_envelope(
                 other,
-                SyncEvent::EventCreated(EventPayload {
-                    id: "ev-back".into(),
-                    fields: serde_json::to_value(&row).unwrap(),
-                }),
+                SyncEvent::EventCreated(EventPayload::new(
+                    "ev-back".into(),
+                    serde_json::to_value(&row).unwrap(),
+                )),
                 1000,
             ),
             delete.clone(),
@@ -1730,10 +1761,10 @@ fn an_appointment_moved_out_of_a_calendar_deleted_meanwhile_stays() {
         .apply_envelopes(vec![
             fixture_envelope(
                 other.clone(),
-                SyncEvent::EventCreated(EventPayload {
-                    id: "ev-moved".into(),
-                    fields: serde_json::to_value(&row).unwrap(),
-                }),
+                SyncEvent::EventCreated(EventPayload::new(
+                    "ev-moved".into(),
+                    serde_json::to_value(&row).unwrap(),
+                )),
                 1000,
             ),
             fixture_envelope(
@@ -1752,10 +1783,10 @@ fn an_appointment_moved_out_of_a_calendar_deleted_meanwhile_stays() {
     applier
         .apply_envelopes(vec![fixture_envelope(
             other,
-            SyncEvent::EventUpdated(EventPayload {
-                id: "ev-moved".into(),
-                fields: serde_json::to_value(&moved).unwrap(),
-            }),
+            SyncEvent::EventUpdated(EventPayload::new(
+                "ev-moved".into(),
+                serde_json::to_value(&moved).unwrap(),
+            )),
             3000,
         )])
         .unwrap();
@@ -1793,7 +1824,7 @@ fn the_delete_mark_follows_the_newest_whole_row_write() {
         .unwrap();
     assert!(!deleted(), "a newer one does");
     store
-        .advance_row_clock(&key, at(4000), RowWrite::Fields)
+        .advance_row_clock(&key, at(4000), RowWrite::Fields(None))
         .unwrap();
     assert!(!deleted(), "a field merge leaves it");
 }
@@ -1903,10 +1934,10 @@ fn the_catch_up_brings_back_an_appointment_moved_out_of_a_calendar_deleted_meanw
     let row = fixture_event("ev-moved", "cal-old");
     let create = fixture_envelope(
         other.clone(),
-        SyncEvent::EventCreated(EventPayload {
-            id: "ev-moved".into(),
-            fields: serde_json::to_value(&row).unwrap(),
-        }),
+        SyncEvent::EventCreated(EventPayload::new(
+            "ev-moved".into(),
+            serde_json::to_value(&row).unwrap(),
+        )),
         1000,
     );
     let calendar_gone = fixture_envelope(
@@ -1924,10 +1955,10 @@ fn the_catch_up_brings_back_an_appointment_moved_out_of_a_calendar_deleted_meanw
     moved.calendar_id = "cal-new".into();
     let move_it = fixture_envelope(
         other.clone(),
-        SyncEvent::EventUpdated(EventPayload {
-            id: "ev-moved".into(),
-            fields: serde_json::to_value(&moved).unwrap(),
-        }),
+        SyncEvent::EventUpdated(EventPayload::new(
+            "ev-moved".into(),
+            serde_json::to_value(&moved).unwrap(),
+        )),
         1500,
     );
 
@@ -1951,10 +1982,10 @@ fn the_catch_up_brings_back_an_appointment_moved_out_of_a_calendar_deleted_meanw
     applier
         .apply_envelopes(vec![fixture_envelope(
             other,
-            SyncEvent::EventUpdated(EventPayload {
-                id: "ev-moved".into(),
-                fields: serde_json::to_value(&renamed).unwrap(),
-            }),
+            SyncEvent::EventUpdated(EventPayload::new(
+                "ev-moved".into(),
+                serde_json::to_value(&renamed).unwrap(),
+            )),
             // After the row's own `updated_at`.
             1_800_000_000,
         )])
@@ -2001,10 +2032,7 @@ fn the_catch_up_brings_back_a_task_moved_out_of_a_list_deleted_meanwhile() {
     };
     let create = fixture_envelope(
         other.clone(),
-        SyncEvent::TaskCreated(EventPayload {
-            id: "task-moved".into(),
-            fields: task("list-old"),
-        }),
+        SyncEvent::TaskCreated(EventPayload::new("task-moved".into(), task("list-old"))),
         1000,
     );
     let list_gone = fixture_envelope(
@@ -2021,10 +2049,7 @@ fn the_catch_up_brings_back_a_task_moved_out_of_a_list_deleted_meanwhile() {
     forget_clocks(&db);
     let move_it = fixture_envelope(
         other,
-        SyncEvent::TaskUpdated(EventPayload {
-            id: "task-moved".into(),
-            fields: task("list-new"),
-        }),
+        SyncEvent::TaskUpdated(EventPayload::new("task-moved".into(), task("list-new"))),
         1500,
     );
 
@@ -2090,14 +2115,14 @@ fn a_seed_marks_only_a_clock_of_unknown_time() {
         .unwrap();
     assert!(seeded("lbl-a"), "a second seed keeps it unknown");
     store
-        .advance_row_clock(&key("lbl-a"), at(1500), RowWrite::Fields)
+        .advance_row_clock(&key("lbl-a"), at(1500), RowWrite::Fields(None))
         .unwrap();
     assert!(
         seeded("lbl-a"),
         "an older change taken left the row as it was"
     );
     store
-        .advance_row_clock(&key("lbl-a"), at(2500), RowWrite::Fields)
+        .advance_row_clock(&key("lbl-a"), at(2500), RowWrite::Fields(None))
         .unwrap();
     assert!(
         !seeded("lbl-a"),
@@ -2199,10 +2224,7 @@ fn task_lists(adapter: &Arc<LocalAdapter>, ids: &[&str]) {
 }
 
 fn task_event(id: &str, fields: serde_json::Value, at: i64, created: bool) -> EventEnvelope {
-    let payload = EventPayload {
-        id: id.into(),
-        fields,
-    };
+    let payload = EventPayload::new(id.into(), fields);
     fixture_envelope(
         DeviceId::from_string("dev-other".into()),
         if created {
@@ -2361,10 +2383,7 @@ fn what_stands_under_a_deleted_heading_comes_in_without() {
     let task = serde_json::from_value(task).unwrap();
     let task = there.create_task_sync(&list.id, task).unwrap();
     fn row(id: &str, row: &impl serde::Serialize) -> EventPayload {
-        EventPayload {
-            id: id.into(),
-            fields: serde_json::to_value(row).unwrap(),
-        }
+        EventPayload::new(id.into(), serde_json::to_value(row).unwrap())
     }
     let change = |event, at| fixture_envelope(DeviceId::from_string("there".into()), event, at);
     let id = heading.id.clone();
@@ -2390,4 +2409,242 @@ fn what_stands_under_a_deleted_heading_comes_in_without() {
             .expect("its list is there");
         assert_eq!((task.list_id, task.section_id), (list.id.clone(), None));
     }
+}
+
+/// `row` with the other values of `fields`, as a device tells it that changed only those.
+fn event_changed(row: &Event, fields: serde_json::Value, at: i64, from: &str) -> EventEnvelope {
+    let mut after = serde_json::to_value(row).unwrap();
+    let (after, fields) = (after.as_object_mut().unwrap(), fields);
+    let fields = fields.as_object().unwrap().clone();
+    after.extend(fields);
+    let after: Event = serde_json::from_value(serde_json::to_value(after).unwrap()).unwrap();
+    let change = change_of(ConflictKind::Event, &row.id, Some(row), &after).unwrap();
+    let from = DeviceId::from_string(from.into());
+    fixture_envelope(from, SyncEvent::EventUpdated(change), at)
+}
+
+/// A device tells the whole row with every edit. What it did not change says nothing there, in
+/// whatever order the edits of two devices come in, and nobody is asked.
+#[test]
+fn an_edit_leaves_alone_what_it_did_not_change() {
+    let day = Utc.with_ymd_and_hms(2026, 5, 12, 9, 0, 0).unwrap();
+    let at = |hours: i64| day.timestamp() + hours * 3600;
+    for turned in [false, true] {
+        let (adapter, db) = fixture();
+        let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+        seed_event(&adapter, "ev");
+        let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+        // Neither has seen the other's.
+        let title = serde_json::json!({ "title": "Dinner" });
+        let room = serde_json::json!({ "location": "Room B" });
+        let mut edits = vec![
+            event_changed(&row, title, at(1), "dev-a"),
+            event_changed(&row, room, at(2), "dev-b"),
+        ];
+        if turned {
+            edits.reverse();
+        }
+
+        for edit in edits {
+            applier.apply_envelopes(vec![edit]).unwrap();
+        }
+
+        let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+        assert_eq!(row.title, "Dinner");
+        assert_eq!(row.location.as_deref(), Some("Room B"));
+        assert_eq!(ConflictsRepo::new(&db).unresolved_count().unwrap(), 0);
+    }
+}
+
+/// The same field changed on both sides is asked about, and a new start never comes with the
+/// old end.
+#[test]
+fn the_times_of_an_appointment_go_together() {
+    let (adapter, db) = fixture();
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+    seed_event(&adapter, "ev");
+    let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+    let hour = chrono::Duration::hours(1);
+    let at = |hours: i64| row.updated_at.timestamp() + hours * 3600;
+    // Made longer here, moved as a whole there, and told late.
+    let longer = serde_json::json!({ "end": row.end + hour });
+    let (start, end) = (row.start - hour, row.end - hour);
+    let moved = serde_json::json!({ "start": start, "end": end });
+
+    let edits = vec![event_changed(&row, longer, at(2), "dev-a")];
+    applier.apply_envelopes(edits).unwrap();
+    let edits = vec![event_changed(&row, moved, at(1), "dev-b")];
+    applier.apply_envelopes(edits).unwrap();
+
+    let now = adapter.get_event_by_id("ev").unwrap().unwrap();
+    assert_eq!((now.start, now.end), (row.start, row.end + hour));
+    let asks = ConflictsRepo::new(&db).list_unresolved().unwrap();
+    let mut asked: Vec<_> = asks.iter().map(|it| it.field.as_str()).collect();
+    asked.sort_unstable();
+    assert_eq!(asked, ["end", "start"]);
+}
+
+/// An emptied field is one that changed, also where a row leaves out what it does not hold.
+#[test]
+fn what_was_emptied_is_emptied() {
+    let (adapter, db) = fixture();
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+    seed_event(&adapter, "ev");
+    let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+    let mut edit = event_changed(
+        &row,
+        serde_json::json!({ "location": null }),
+        row.updated_at.timestamp() + 60,
+        "dev-a",
+    );
+    if let SyncEvent::EventUpdated(change) = &mut edit.event {
+        assert_eq!(change.changed.as_deref(), Some(&["location".into()][..]));
+        change.fields.as_object_mut().unwrap().remove("location");
+    }
+
+    applier.apply_envelopes(vec![edit]).unwrap();
+
+    let now = adapter.get_event_by_id("ev").unwrap().unwrap();
+    assert_eq!((now.title.as_str(), now.location), ("Original", None));
+}
+
+/// A calendar that came and was deleted, an appointment of it, and a way to edit that.
+fn gone_calendar(applier: &EventLogApplier) -> Event {
+    let other = DeviceId::from_string("dev-a".into());
+    let row = serde_json::to_value(fixture_calendar("gone")).unwrap();
+    let made = SyncEvent::CalendarCreated(EventPayload::new("gone".into(), row));
+    let deleted = SyncEvent::CalendarDeleted(IdPayload { id: "gone".into() });
+    let report = applier.apply_envelopes(vec![
+        fixture_envelope(other.clone(), made, 1_000),
+        fixture_envelope(other, deleted, 2_000),
+    ]);
+    assert_eq!(report.unwrap().applied, 2);
+    fixture_event("ev", "gone")
+}
+
+/// An edit of something that went with its calendar or its list has nothing to edit, and is
+/// done with. Not while a file is missing that may bring that back.
+#[test]
+fn an_edit_in_something_deleted_is_done_with() {
+    let (adapter, db) = fixture();
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+    let event = gone_calendar(&applier);
+    task_lists(&adapter, &["list"]);
+    let id = "list".to_owned();
+    let list_gone = SyncEvent::TaskListDeleted(IdPayload { id });
+    let other = DeviceId::from_string("dev-a".into());
+    applier
+        .apply_envelopes(vec![fixture_envelope(other, list_gone, 2_500)])
+        .unwrap();
+
+    let title = serde_json::json!({ "title": "Dinner" });
+    let edits = vec![
+        event_changed(&event, title, 3_000, "dev-a"),
+        task_event("task", task_fields("task", "list", None), 3_001, false),
+    ];
+    let has_gaps = PassContext {
+        has_gaps: true,
+        ..PassContext::default()
+    };
+    let report = applier.apply_round(edits.clone(), &has_gaps).unwrap();
+    assert_eq!((report.failed, report.skipped_older), (2, 0));
+    let report = applier.apply_envelopes(edits.clone()).unwrap();
+    assert_eq!((report.failed, report.skipped_older), (0, 2));
+    let report = applier.apply_envelopes(edits).unwrap();
+    assert_eq!(report.skipped_already_applied, 2);
+}
+
+/// Moved by one device into a calendar another one deleted, it stays where it is, with whatever
+/// else was changed of it.
+#[test]
+fn what_is_moved_into_something_deleted_stays() {
+    let (adapter, db) = fixture();
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+    gone_calendar(&applier);
+    seed_event(&adapter, "ev");
+    let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+    let moved = serde_json::json!({ "calendar_id": "gone", "title": "Dinner" });
+    let at = row.updated_at.timestamp() + 60;
+
+    let report = applier
+        .apply_envelopes(vec![event_changed(&row, moved, at, "dev-a")])
+        .unwrap();
+
+    assert_eq!((report.applied, report.failed), (1, 0));
+    let now = adapter.get_event_by_id("ev").unwrap().unwrap();
+    assert_eq!(now.calendar_id, row.calendar_id);
+    assert_eq!(now.title, "Dinner");
+}
+
+/// It was renamed here and went with its calendar, and another device had moved it away
+/// meanwhile: it is back with the name from there, and the pass says that a newer one may be
+/// known. Weighed together, every change stands.
+#[test]
+fn an_edit_that_brings_older_values_back_says_so() {
+    for renamed_later in [false, true] {
+        let (adapter, db) = fixture();
+        let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+        seed_event(&adapter, "ev");
+        let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+        let other = fixture_calendar("cal-other");
+        adapter.upsert_calendar_from_sync(&other).unwrap();
+        let at = |minutes: i64| row.updated_at.timestamp() + minutes * 60;
+        let named = serde_json::json!({ "title": "Dinner" });
+        let renamed = if renamed_later { at(2) } else { at(0) };
+        let gone = SyncEvent::CalendarDeleted(IdPayload {
+            id: row.calendar_id.clone(),
+        });
+        let from = DeviceId::from_string("dev-a".into());
+        let mut changes = vec![
+            event_changed(&row, named, renamed, "dev-a"),
+            fixture_envelope(from, gone, at(3)),
+        ];
+        let pass = applier.apply_envelopes(changes.clone());
+        assert!(!pass.unwrap().brought_older);
+        assert!(adapter.get_event_by_id("ev").unwrap().is_none());
+
+        let moved = serde_json::json!({ "calendar_id": "cal-other" });
+        let moved = event_changed(&row, moved, at(1), "dev-b");
+        changes.push(moved.clone());
+        let report = applier.apply_envelopes(vec![moved]).unwrap();
+        let now = || adapter.get_event_by_id("ev").unwrap().unwrap();
+        assert_eq!(now().title, row.title);
+        assert!(report.brought_older);
+        let context = PassContext::default();
+        let report = applier.catch_up_envelopes(changes, &context).unwrap();
+        assert!(!report.brought_older);
+        assert_eq!(
+            (now().title.as_str(), now().calendar_id.as_str()),
+            ("Dinner", "cal-other")
+        );
+    }
+}
+
+/// What is told of a colour label fills the place a row kept for it whole, whatever of it changed.
+#[test]
+fn a_change_of_a_label_nobody_told_of_brings_all_of_it() {
+    let (adapter, db) = fixture();
+    let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
+    seed_event(&adapter, "ev");
+    let row = adapter.get_event_by_id("ev").unwrap().unwrap();
+    let at = row.updated_at.timestamp() + 60;
+    let coloured = serde_json::json!({ "color_label": "lbl" });
+    let coloured = event_changed(&row, coloured, at, "dev-a");
+    applier.apply_envelopes(vec![coloured]).unwrap();
+    let label = || adapter.get_color_label_by_id("lbl").unwrap().unwrap();
+    assert_eq!((label().name.as_str(), label().hex.as_str()), ("", ""));
+
+    let told =
+        serde_json::json!({ "id": "lbl", "name": "Work", "hex": "#112233", "ad_hoc": false });
+    let renamed = SyncEvent::ColorLabelUpdated(EventPayload {
+        changed: Some(vec!["name".into()]),
+        ..EventPayload::new("lbl".into(), told)
+    });
+    let other = DeviceId::from_string("dev-a".into());
+    let renamed = fixture_envelope(other, renamed, at + 60);
+    applier.apply_envelopes(vec![renamed]).unwrap();
+    assert_eq!(
+        (label().name.as_str(), label().hex.as_str()),
+        ("Work", "#112233")
+    );
 }

@@ -14,7 +14,7 @@ use host_core::sync_actions::{
     SyncPage, SyncPlace, SyncPlaceChosen,
 };
 use host_core::sync_log::SyncTrigger;
-use host_core::sync_standing::SyncStanding;
+use host_core::sync_standing::{SyncStanding, SyncWaitsFor};
 use host_core::user_prefs::UserPrefsRepo;
 use plugin_core::FALLBACK_LANG;
 use sync_engine::whitelist::is_synced_key;
@@ -74,8 +74,18 @@ host_calls! { SyncCalls, host;
         Ok::<_, HostError>(
             host.sync_actions(&host.db.shared()).forget_server(&account_id, &said),
         );
-    /// Bring a device up to date that was away for too long.
-    Slow resume_stale_device() -> Outcome = Ok::<_, HostError>(host.resume().await);
+    /// Say yes to what the sync waits for ([`SyncStanding::question`]), with the `passphrase`
+    /// where it asks for one. Another dataset is looked at first, and then asked about as by
+    /// `choose_sync_place`. A round follows by itself.
+    Slow answer_sync_question(
+        about: SyncWaitsFor,
+        passphrase: Option<String>,
+        said: Said,
+        lang: Option<String>,
+    ) -> Step<SyncPlaceChosen> =
+        Ok::<_, HostError>(
+            host.answer(about, passphrase.as_deref(), &said, lang.as_deref()).await,
+        );
 
     /// Encrypt the dataset. The other devices ask for the passphrase at their
     /// next round.
@@ -85,7 +95,7 @@ host_calls! { SyncCalls, host;
             let step = host.sync_actions(&shared).encrypt(&passphrase, &said).await;
             host.tell_once_done(step)
         });
-    /// Take the encryption away. The other devices have to join anew.
+    /// Take the encryption away. The other devices ask whether they go along.
     Send disable_sync_encryption(passphrase: String, said: Said) -> Step<Outcome> =
         Ok::<_, HostError>({
             let shared = host.db.shared();
@@ -100,9 +110,6 @@ host_calls! { SyncCalls, host;
         Ok::<_, HostError>(
             host.sync_actions(&host.db.shared()).change_passphrase(&old, &new).await,
         );
-    /// Go along with an encryption another device switched on. A round follows by itself.
-    Send adopt_remote_encryption(passphrase: String) -> Outcome =
-        Ok::<_, HostError>(host.go_along(&passphrase).await);
 
     /// What this device is called on the others; `null` where it has no name.
     Short sync_device_name() -> Option<String> =
@@ -217,15 +224,35 @@ impl Host {
         step
     }
 
-    async fn go_along(&self, passphrase: &str) -> Outcome {
+    async fn answer(
+        &self,
+        about: SyncWaitsFor,
+        passphrase: Option<&str>,
+        said: &Said,
+        lang: Option<&str>,
+    ) -> Step<SyncPlaceChosen> {
         let shared = self.db.shared();
-        let done = self.sync_actions(&shared).go_along(passphrase).await;
+        let sync = self.sync_actions(&shared);
+        let done = match about {
+            SyncWaitsFor::Snapshot => sync.resume().await,
+            SyncWaitsFor::Passphrase => sync.go_along(passphrase.unwrap_or_default()).await,
+            SyncWaitsFor::PlainText => sync.go_along_readable().await,
+            SyncWaitsFor::Joining => match sync.current_place() {
+                Some(place) => return self.choose_place(&place, passphrase, said, lang).await,
+                None => Outcome::refused(key("dialogs.settings.sync.targetStatusNone")),
+            },
+        };
         if done.stands != Stands::Nothing {
-            self.place_opened();
+            if about == SyncWaitsFor::Snapshot {
+                self.dataset_came();
+            } else {
+                // It was opened once more for that.
+                self.place_opened();
+            }
             self.rounds.another_target();
             self.tell_sync();
         }
-        done
+        Step::Done(done.into())
     }
 
     fn disconnect(&self, said: &Said) -> Step<Outcome> {
@@ -240,16 +267,6 @@ impl Host {
             self.tell_sync();
         }
         step
-    }
-
-    async fn resume(&self) -> Outcome {
-        let shared = self.db.shared();
-        let done = self.sync_actions(&shared).resume().await;
-        if done.stands != Stands::Nothing {
-            self.tell_sync();
-            self.dataset_came();
-        }
-        done
     }
 
     /// A whole dataset was taken over, not told by its parts: accounts, settings with

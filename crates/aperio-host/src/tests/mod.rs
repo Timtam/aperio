@@ -207,10 +207,8 @@ fn open_named(dir: &tempfile::TempDir, name: &str) -> Opened {
     open_at(&dir.path().join(format!("{name}.sqlite")), Arc::default())
 }
 
-/// Sync `host` through `folder`: the folder of the built-in store, written as
-/// the connect form writes it, and then what the sync screen does with it. No
-/// `meta.json` and no device in it until the first round.
-fn sync_into_folder(host: &Opened, folder: &Path) {
+/// The built-in store keeps the dataset in `folder`, written as the connect form writes it.
+fn keep_dataset_in(host: &Opened, folder: &Path) {
     let shared = host.db.shared();
     let values = json!({ "remote_root": folder.to_string_lossy() });
     host_core::sync_target::connect(
@@ -222,6 +220,12 @@ fn sync_into_folder(host: &Opened, folder: &Path) {
         values.as_object().unwrap(),
     )
     .unwrap();
+}
+
+/// Sync `host` through `folder`, as the sync screen begins it. No `meta.json` and no device
+/// in it until the first round.
+fn sync_into_folder(host: &Opened, folder: &Path) {
+    keep_dataset_in(host, folder);
     let place = json!({ "at": "account", "account_id": "local" });
     let chosen = agreeing(host, "choose_sync_place", json!({ "place": place }));
     assert_eq!(chosen["stands"], "whole", "{chosen}");

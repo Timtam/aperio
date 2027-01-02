@@ -59,6 +59,43 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
     assert_eq!(german(&choose.busy_label), "Work wird geprüft …");
 }
 
+/// Whose changes are missing here is said, each device by its name.
+#[tokio::test]
+async fn a_device_whose_files_do_not_read_is_named() {
+    let device = Device::new();
+    device.server();
+    let unread = |configured| {
+        let page = page(&device, status(configured, None));
+        page.unread.as_ref().map(german)
+    };
+    assert_eq!(unread(true), None);
+    let own = device.sync().event_log.device_id().as_str().to_owned();
+    let files = [
+        ("2026-06-08T09-14-22Z", "laptop"),
+        ("2026-06-09T09-14-22Z", "laptop"),
+        ("2026-06-08T09-14-22Z", "0123456789"),
+        ("2026-06-08T09-14-22Z", &*own),
+    ];
+    let files = files.map(|(at, by)| (format!("{at}_{by}.jsonl"), 3));
+    let record = UnreadableLogs {
+        files: files.into(),
+        ..UnreadableLogs::default()
+    };
+    let record = serde_json::to_string(&record).unwrap();
+    let syncs = device.syncs();
+    let named = syncs.prefs().set(SYNC_UNREADABLE_LOGS_PREF_KEY, &record);
+    named.unwrap();
+    let names = DeviceNamesRepo::new(device.sync().db);
+    names.upsert("laptop", Some("Laptop ")).unwrap();
+    let said = unread(true).unwrap();
+    let one = "Von „Unbenannt (01234567…)“ lässt sich eine Datei im Sync-Ordner nicht lesen.";
+    assert!(said.starts_with(one), "{said}");
+    let two = "Von „Laptop“ lassen sich 2 Dateien im Sync-Ordner nicht lesen.";
+    assert!(said.contains(two), "{said}");
+    assert!(!said.contains(&own), "{said}");
+    assert_eq!(unread(false), None);
+}
+
 /// The chosen one can be tried again where nothing syncs through it, also for another host
 /// key than the one confirmed, and where the dataset is gone.
 #[tokio::test]

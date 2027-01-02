@@ -30,7 +30,7 @@ use sync_core::{
 };
 use tempfile::TempDir;
 
-use crate::test_support::{FakeSecrets, FakeStore};
+use crate::test_support::{unnamed_meta, FakeSecrets, FakeStore};
 use crate::{
     Compactor, EventLogApplier, SnapshotBuilder, SyncOrchestrator, SyncRoundHooks, SyncStore,
 };
@@ -136,7 +136,7 @@ fn envelope(device: &DeviceId, n: usize) -> EventEnvelope {
 /// The dataset a round needs.
 async fn begin_dataset(stack: &DeviceStack) {
     let adapter = stack.orchestrator.adapter_handle().expect("configured");
-    let meta = MetaJson::fresh("1.0.0-test");
+    let meta = unnamed_meta("1.0.0-test");
     adapter.push_meta(&meta).await.expect("write meta.json");
 }
 

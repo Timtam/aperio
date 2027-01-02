@@ -34,6 +34,11 @@ pub fn known_sync_failure(code: &str) -> Option<Message> {
         "decryption_failed" => "errorDecryption",
         "schema_too_old" => "errorSchemaTooOld",
         "already_running" => "errorAlreadyRunning",
+        "forbidden" => "errorForbidden",
+        "busy" => "errorBusy",
+        "stale_device" => "errorStaleDevice",
+        "other_dataset" => "errorOtherDataset",
+        "encryption_off" => "errorEncryptionOff",
         _ => return None,
     };
     Some(key(format!("dialogs.settings.sync.{known}")).into())
@@ -61,6 +66,11 @@ mod tests {
             "decryption_failed",
             "schema_too_old",
             "already_running",
+            "forbidden",
+            "busy",
+            "stale_device",
+            "other_dataset",
+            "encryption_off",
         ] {
             let said = sync_failure(Some(code), "as the engine says");
             for language in ["de", "en"] {

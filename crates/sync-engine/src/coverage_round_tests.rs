@@ -12,11 +12,11 @@ use chrono::TimeZone;
 use chrono::{DateTime, Utc};
 use sync_core::{
     DeviceId, EventEnvelope, IdPayload, LogFile, LogFileName, MetaJson, SyncAdapter, SyncError,
-    SyncEvent, SyncResult,
+    SyncEvent, SyncResult, ANY_LEN,
 };
 use tempfile::TempDir;
 
-use crate::test_support::{FakeSecrets, FakeStore};
+use crate::test_support::{unnamed_meta, FakeSecrets, FakeStore};
 use crate::{
     ApplyReport, Compactor, EventLogApplier, Shortfall, SnapshotBuilder, SyncOrchestrator,
     SyncRoundHooks, SyncStore, CATCH_UP_RETRY, SYNC_CATCH_UP_TRIED_AT_PREF_KEY,
@@ -168,7 +168,7 @@ async fn device_booted(
 }
 
 fn fresh_meta() -> MetaJson {
-    MetaJson::fresh("1.0.0-test")
+    unnamed_meta("1.0.0-test")
 }
 
 #[tokio::test]
@@ -238,10 +238,10 @@ fn session(device: &str, secs: i64, events: i64) -> LogFile {
             .unwrap()
         })
         .collect();
-    LogFile {
-        name: LogFileName::new(Utc.timestamp_opt(secs, 0).unwrap(), device_id),
-        bytes: lines.join("\n").into_bytes(),
-    }
+    LogFile::new(
+        LogFileName::new(Utc.timestamp_opt(secs, 0).unwrap(), device_id),
+        lines.join("\n").into_bytes(),
+    )
 }
 
 /// A peer pushes a session late — offline, named before this device's
@@ -432,6 +432,7 @@ fn unreadable_by(parser: u64) -> String {
     serde_json::to_string(&crate::UnreadableLogs {
         parser,
         files: std::collections::HashMap::from([("x.jsonl".to_string(), 1)]),
+        ..Default::default()
     })
     .unwrap()
 }
@@ -487,6 +488,7 @@ async fn a_named_file_a_round_reads_is_named_no_more() {
     let record = serde_json::to_string(&crate::UnreadableLogs {
         parser: sync_core::PARSER_FINGERPRINT,
         files: std::collections::HashMap::from([(name.clone(), 3)]),
+        ..Default::default()
     })
     .unwrap();
     hooks
@@ -547,10 +549,7 @@ async fn peer_file(adapter: &Arc<dyn SyncAdapter>, bytes: &[u8]) -> String {
         DeviceId::from_string("dev-desktop".into()),
     );
     adapter
-        .push_log(&LogFile {
-            name: name.clone(),
-            bytes: bytes.to_vec(),
-        })
+        .push_log(&LogFile::new(name.clone(), bytes.to_vec()))
         .await
         .unwrap();
     name.to_filename()
@@ -568,6 +567,7 @@ async fn a_named_file_torn_again_at_its_size_is_not_fetched_every_round() {
     let record = serde_json::to_string(&crate::UnreadableLogs {
         parser: sync_core::PARSER_FINGERPRINT,
         files: std::collections::HashMap::from([(name.clone(), torn.len() as u64)]),
+        ..Default::default()
     })
     .unwrap();
     hooks
@@ -616,7 +616,7 @@ async fn a_torn_read_is_fetched_again_and_left_once_torn_again_at_its_size() {
     orchestrator.sync_now().await.expect("round 1");
     assert_eq!(
         applied_length(&hooks.store, &name),
-        Some(0),
+        Some(ANY_LEN),
         "fetched again"
     );
 
@@ -644,10 +644,10 @@ async fn what_did_not_fit_in_beside_a_torn_file_is_fetched_again() {
         mark_exact(&hooks.store);
         let mut other = session("dev-tablet", 2_000, 1);
         let mut needs: EventEnvelope = serde_json::from_slice(&other.bytes).unwrap();
-        needs.event = SyncEvent::TaskCreated(sync_core::EventPayload {
-            id: "task".into(),
-            fields: serde_json::json!({ "list_id": "in the other file" }),
-        });
+        needs.event = SyncEvent::TaskCreated(sync_core::EventPayload::new(
+            "task".into(),
+            serde_json::json!({ "list_id": "in the other file" }),
+        ));
         other.bytes = serde_json::to_vec(&needs).unwrap();
         adapter.push_log(&other).await.unwrap();
         let whole = String::from_utf8(session("dev-desktop", 1_000, 1).bytes).unwrap();
@@ -657,7 +657,10 @@ async fn what_did_not_fit_in_beside_a_torn_file_is_fetched_again() {
 
         orchestrator.sync_now().await.expect("round");
 
-        let known = if torn { 0 } else { other.bytes.len() as u64 };
+        let known = match torn {
+            true => ANY_LEN,
+            false => other.bytes.len() as u64,
+        };
         let name = other.name.to_filename();
         assert_eq!(applied_length(&hooks.store, &name), Some(known));
     }
@@ -684,10 +687,10 @@ fn own_file(secs: &[i64]) -> LogFile {
             format!("{line}\n")
         })
         .collect();
-    LogFile {
-        name: LogFileName::new(Utc.timestamp_opt(secs[0], 0).unwrap(), device_id),
-        bytes: bytes.into_bytes(),
-    }
+    LogFile::new(
+        LogFileName::new(Utc.timestamp_opt(secs[0], 0).unwrap(), device_id),
+        bytes.into_bytes(),
+    )
 }
 
 fn stage(tmp: &TempDir, log: &LogFile) {
@@ -770,10 +773,10 @@ async fn a_finished_pending_file_a_full_disk_damaged_goes_up_as_its_whole_lines(
     let whole = own_file(&[2_000, 2_001]);
     let text = String::from_utf8(whole.bytes.clone()).unwrap();
     let (first, second) = text.split_once('\n').unwrap();
-    let damaged = LogFile {
-        name: whole.name.clone(),
-        bytes: format!("{first}\n{{\"id\":\"ev-half\n{second}").into_bytes(),
-    };
+    let damaged = LogFile::new(
+        whole.name.clone(),
+        format!("{first}\n{{\"id\":\"ev-half\n{second}").into_bytes(),
+    );
     stage(&tmp, &damaged);
 
     orchestrator.sync_now().await.expect("round");
@@ -1027,10 +1030,10 @@ async fn an_empty_pending_file_is_not_named() {
     mark_exact(&hooks.store);
     stage(
         &tmp,
-        &LogFile {
-            name: LogFileName::new(Utc::now() + chrono::Duration::hours(1), laptop()),
-            bytes: Vec::new(),
-        },
+        &LogFile::new(
+            LogFileName::new(Utc::now() + chrono::Duration::hours(1), laptop()),
+            Vec::new(),
+        ),
     );
 
     orchestrator.sync_now().await.expect("round");
@@ -1050,10 +1053,7 @@ async fn a_leftover_still_on_the_remote_goes_up_whole() {
     let log = own_file(&[1_000, 4_000]);
     stage(&tmp, &log);
     adapter
-        .push_log(&LogFile {
-            name: log.name.clone(),
-            bytes: log.bytes[..20].to_vec(),
-        })
+        .push_log(&LogFile::new(log.name.clone(), log.bytes[..20].to_vec()))
         .await
         .unwrap();
     hooks
@@ -1073,6 +1073,69 @@ async fn a_leftover_still_on_the_remote_goes_up_whole() {
             String::from_utf8(log.bytes.clone()).unwrap()
         )]
     );
+}
+
+/// One file nobody can read stops no round: it is named, every round asks for it again, and
+/// what it holds arrives once the storage gives it out.
+#[tokio::test]
+async fn a_file_the_storage_withholds_holds_up_no_other() {
+    let (tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+    mark_exact(&hooks.store);
+    let withheld = session("dev-phone", 1_000, 1);
+    let name = withheld.name.to_filename();
+    let path = tmp.path().join("remote").join("log").join(&name);
+    std::fs::create_dir_all(&path).unwrap();
+    let other = session("dev-desktop", 2_000, 2);
+    adapter.push_log(&other).await.unwrap();
+    let named = || {
+        let raw = hooks.store.get_pref(SYNC_UNREADABLE_LOGS_PREF_KEY).unwrap();
+        crate::UnreadableLogs::names(raw.as_deref(), &laptop())
+    };
+
+    let report = orchestrator.sync_now().await.expect("round 1");
+    assert_eq!(report.applied, 2);
+    assert!(report.not_fetched.is_none());
+    assert_eq!(named(), [name.as_str()]);
+    assert_eq!(applied_length(&hooks.store, &name), Some(ANY_LEN));
+    let read = applied_length(&hooks.store, &other.name.to_filename());
+    assert_eq!(read, Some(other.bytes.len() as u64));
+    let report = orchestrator.sync_now().await.expect("round 2");
+    assert_eq!(report.fetched_logs, 1);
+
+    std::fs::remove_dir(&path).unwrap();
+    adapter.push_log(&withheld).await.unwrap();
+    let report = orchestrator.sync_now().await.expect("round 3");
+    assert_eq!(report.applied, 1);
+    assert!(named().is_empty());
+    // It may hold what a snapshot reverted meanwhile, or what another change waited for.
+    assert_eq!(*hooks.catch_ups.lock().unwrap(), 0);
+    for _ in 0..2 {
+        orchestrator.sync_now().await.expect("the rounds after");
+    }
+    assert_eq!(*hooks.catch_ups.lock().unwrap(), 1);
+}
+
+/// A file that is gone is no longer named, and read again should it come back.
+#[tokio::test]
+async fn an_unreadable_file_that_went_is_named_no_more() {
+    let (tmp, orchestrator, hooks, adapter) = device(fresh_meta(), false).await;
+    mark_exact(&hooks.store);
+    let line = b"{\"from\":\"a newer build\"}\n";
+    let name = peer_file(&adapter, line).await;
+    let named = || {
+        let raw = hooks.store.get_pref(SYNC_UNREADABLE_LOGS_PREF_KEY).unwrap();
+        crate::UnreadableLogs::names(raw.as_deref(), &laptop())
+    };
+    orchestrator.sync_now().await.expect("round");
+    std::fs::remove_file(tmp.path().join("remote").join("log").join(&name)).unwrap();
+    orchestrator.sync_now().await.expect("round");
+    assert_eq!(named(), [name.as_str()], "nobody asked for it yet");
+
+    // As after a start.
+    orchestrator.configure(Arc::clone(&adapter));
+    orchestrator.sync_now().await.expect("round");
+    assert!(named().is_empty());
+    assert_eq!(applied_length(&hooks.store, &name), None);
 }
 
 /// Lists no log names; everything else as the local-FS remote does.
@@ -1225,6 +1288,7 @@ fn a_device_names_only_other_devices_files_as_unreadable() {
     let raw = serde_json::to_string(&crate::UnreadableLogs {
         parser: sync_core::PARSER_FINGERPRINT,
         files: std::collections::HashMap::from([(own, 3), (other.clone(), 4)]),
+        ..Default::default()
     })
     .unwrap();
 
@@ -1298,10 +1362,10 @@ async fn a_tail_takes_no_name_a_file_on_the_remote_has() {
     // again, and the remote copy overwritten.
     let boot = Utc.timestamp_opt(Utc::now().timestamp(), 0).unwrap();
     let (_tmp, orchestrator, _hooks, adapter, log) = with_a_leftover(boot).await;
-    let earlier_tail = LogFile {
-        name: LogFileName::new(boot - chrono::Duration::seconds(1), laptop()),
-        bytes: b"{\"pushed\":\"before\"}\n".to_vec(),
-    };
+    let earlier_tail = LogFile::new(
+        LogFileName::new(boot - chrono::Duration::seconds(1), laptop()),
+        b"{\"pushed\":\"before\"}\n".to_vec(),
+    );
     adapter.push_log(&earlier_tail).await.unwrap();
 
     orchestrator.sync_now().await.expect("round");

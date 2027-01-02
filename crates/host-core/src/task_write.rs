@@ -22,6 +22,7 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
+use sync_engine::{change_of, ConflictKind};
 
 use crate::cache::{reread_tasks, CacheStore, SyncScope};
 use crate::db::DbHandle;
@@ -114,21 +115,18 @@ impl TaskWriteHost<'_> {
         self.event_log.append(event);
     }
 
-    fn log_updated(&self, task: &Task) {
-        if let Ok(fields) = serde_json::to_value(task) {
-            self.log(SyncEvent::TaskUpdated(EventPayload {
-                id: task.id.clone(),
-                fields,
-            }));
+    fn log_updated(&self, before: Option<&Task>, task: &Task) {
+        if let Ok(change) = change_of(ConflictKind::Task, &task.id, before, task) {
+            self.log(SyncEvent::TaskUpdated(change));
         }
     }
 
     fn log_created(&self, task: &Task) {
         if let Ok(fields) = serde_json::to_value(task) {
-            self.log(SyncEvent::TaskCreated(EventPayload {
-                id: task.id.clone(),
+            self.log(SyncEvent::TaskCreated(EventPayload::new(
+                task.id.clone(),
                 fields,
-            }));
+            )));
         }
     }
 
@@ -684,13 +682,14 @@ async fn delete_there(
 /// completion, so the other devices see "done, then the next one" in that order —
 /// on a move as on an edit.
 fn update_local(host: &TaskWriteHost<'_>, task: Task, before: &Task) -> cal_core::Result<Task> {
-    let task = match host.local.get_task_by_id(&task.id)? {
-        Some(now) => in_place_of(&now, task, before),
+    let now = host.local.get_task_by_id(&task.id)?;
+    let task = match &now {
+        Some(now) => in_place_of(now, task, before),
         // The write says that it is gone.
         None => task,
     };
     let (updated, spawned) = host.local.update_task_with_spawn(task)?;
-    host.log_updated(&updated);
+    host.log_updated(now.as_ref(), &updated);
     if let Some(next) = spawned {
         host.log_created(&next);
     }

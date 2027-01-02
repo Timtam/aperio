@@ -413,6 +413,14 @@ async fn a_sync_error_crosses_as_the_host_has_always_read_it() {
             SyncError::Auth("nope".into()),
             SyncError::Auth("nope".into()),
         ),
+        (
+            SyncError::Forbidden("read only".into()),
+            SyncError::Forbidden("read only".into()),
+        ),
+        (
+            SyncError::Busy("http-429".into()),
+            SyncError::Busy("provider-busy: http-429".into()),
+        ),
         // Its code goes by its words, which arrive as they are.
         (
             SyncError::host_key_changed("nas:22", "a", "b"),

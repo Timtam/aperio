@@ -1,16 +1,20 @@
 //! The page of the sync, in words: how it stands with the place of the dataset, the accounts
 //! that could hold it, the devices that take part, and how the last rounds went.
 
-use cal_core::message::{words, Message, Sentence};
+use std::collections::BTreeMap;
+
+use cal_core::message::{words, Message, Sentence, Slot};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use serde::Serialize;
+use sync_core::LogFileName;
+use sync_engine::{UnreadableLogs, SYNC_UNREADABLE_LOGS_PREF_KEY};
 
 use super::{moment, refusal_said, said, short_id, SyncActions};
 use crate::account_actions::AccountActions;
 use crate::account_host::{AccountError, AccountRow};
 use crate::builtin_adapters::all_adapter_kinds;
-use crate::device_names::local_device_name;
+use crate::device_names::{local_device_name, DeviceNamesRepo};
 use crate::event_log::DeviceSummary;
 use crate::sync_log::{SyncLogEntry, SyncLogRepo, SyncLogResult, SyncTrigger, MAX_LOG_ROWS};
 use crate::sync_standing::SyncStanding;
@@ -27,7 +31,9 @@ pub struct SyncPage {
     pub state: Message,
     /// What it syncs through, beside the button that ends it; none where nothing is chosen.
     pub through: Option<Message>,
-    /// The same, above the accounts that can hold the dataset.
+    /// Whose files in the dataset do not read, a sentence each; none where all of them do.
+    pub unread: Option<Message>,
+    /// What it syncs through once more, above the accounts that can hold the dataset.
     pub status: Message,
     /// Those accounts, by the kind of their adapter.
     pub groups: Vec<SyncPlaceGroup>,
@@ -161,10 +167,13 @@ impl SyncActions<'_> {
     ) -> Result<SyncPage, AccountError> {
         let current = self.current();
         let is_configured = standing.status.configured;
-        // Behind a changed host key nothing syncs either, nor where the dataset is gone, and
-        // trying again leads to the question about it.
+        // Behind a changed host key nothing syncs either, nor where the dataset is gone or is
+        // another, and trying again leads to the question about it.
         let code = standing.status.last_error_code.as_deref();
-        let refuses = matches!(code, Some("host_key_changed" | "not_found"));
+        let refuses = matches!(
+            code,
+            Some("host_key_changed" | "not_found" | "other_dataset")
+        );
         let runs = is_configured && !refuses;
         let (state, through, status) = match &current {
             None => ("stateUnconfigured", None, said("targetStatusNone")),
@@ -203,9 +212,33 @@ impl SyncActions<'_> {
         Ok(SyncPage {
             current,
             state: said(state).into(),
+            unread: is_configured.then(|| self.unread()).flatten(),
             through,
             status: status.into(),
             groups,
+        })
+    }
+
+    /// The devices whose files this one cannot read.
+    fn unread(&self) -> Option<Message> {
+        let raw = self.prefs().get(SYNC_UNREADABLE_LOGS_PREF_KEY).ok()?;
+        let names = UnreadableLogs::names(raw.as_deref(), self.sync.event_log.device_id());
+        let mut files = BTreeMap::<String, u32>::new();
+        for name in names
+            .iter()
+            .filter_map(|it| LogFileName::from_filename(it).ok())
+        {
+            *files.entry(name.device_id.as_str().to_owned()).or_default() += 1;
+        }
+        let known = DeviceNamesRepo::new(self.sync.db);
+        let sentences = files.into_iter().map(|(device, count)| {
+            let name = known.get(&device).ok().flatten();
+            said("filesUnread")
+                .with("count", count)
+                .with("device", Slot::Message(named(name, &device)))
+        });
+        sentences.fold(None, |said: Option<Message>, next| {
+            Some(said.unwrap_or_default().then(next))
         })
     }
 
@@ -271,11 +304,7 @@ impl SyncActions<'_> {
         // brings there. That also holds where the name was taken away.
         let name = match device.is_this_device {
             true => local_device_name(&self.prefs()),
-            false => device.name.as_deref().map(|name| name.trim().to_owned()),
-        };
-        let name = match name.filter(|name| !name.is_empty()) {
-            Some(name) => words(name),
-            None => said("deviceUnnamed").with("id", short_id(&device.id)),
+            false => device.name.clone(),
         };
         // "Unknown" for a dataset from before the stamp was written. Its content horizon is
         // no answer: it stands still where nothing happens, however often a device syncs.
@@ -290,7 +319,7 @@ impl SyncActions<'_> {
         let facts = Message::from(seen).then(runs);
         SyncDeviceRow {
             id: device.id.clone(),
-            name: name.into(),
+            name: named(name, &device.id),
             is_this_device: device.is_this_device,
             facts: match device.stale {
                 true => facts.then(said("deviceStaleNote")),
@@ -304,6 +333,15 @@ impl SyncActions<'_> {
     pub fn log(&self) -> SyncLogResult<Vec<SyncLogLine>> {
         let entries = SyncLogRepo::new(self.sync.db).list(MAX_LOG_ROWS)?;
         Ok(entries.into_iter().map(SyncLogLine::from).collect())
+    }
+}
+
+/// A device by its `name`, or by its id where it has none.
+fn named(name: Option<String>, id: &str) -> Message {
+    let name = name.as_deref().map(str::trim);
+    match name.filter(|name| !name.is_empty()) {
+        Some(name) => words(name).into(),
+        None => said("deviceUnnamed").with("id", short_id(id)).into(),
     }
 }
 
