@@ -6,6 +6,7 @@ import {
   normalPriority,
   priorityMarker,
   prioritySuffix,
+  repeatSuffix,
   statusI18nKey,
   statusMarker,
   subtaskProgress,
@@ -198,5 +199,17 @@ describe('subtaskProgress with ids that name Object.prototype members', () => {
       at({ id: 'c2', parent_id: '__proto__', status: 'open' }),
     ];
     expect(subtaskProgress('__proto__', rows)).toEqual({ done: 1, total: 2 });
+  });
+});
+
+describe('repeatSuffix', () => {
+  const t = (key: string) => key;
+
+  it('is said of every repeat, and of one Aperio cannot read', () => {
+    const unread: Task = { ...baseTask, unread_repeat: { as: 'said', text: 'every 3 workdays' } };
+    expect(repeatSuffix(t, unread)).toBe('views.tasks.recurringOccurrence');
+    const daily = { frequency: 'daily', interval: 1 } as unknown as Task['recurrence'];
+    expect(repeatSuffix(t, { ...baseTask, recurrence: daily })).not.toBe('');
+    expect(repeatSuffix(t, baseTask)).toBe('');
   });
 });
