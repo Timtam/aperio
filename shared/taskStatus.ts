@@ -200,6 +200,18 @@ export function effortSuffix(
 }
 
 /**
+ * What a screen reader says of a task that repeats, '' for one that does not. A repeat
+ * Aperio cannot read is one too.
+ */
+export function repeatSuffix(
+  t: (key: string) => string,
+  task: Pick<Task, 'recurrence' | 'unread_repeat'>,
+): string {
+  const repeats = task.recurrence || task.unread_repeat;
+  return repeats ? t('views.tasks.recurringOccurrence') : '';
+}
+
+/**
  * The chip-class modifier token for an effort's visual tile size, or '' for
  * `small` — the whole scale sits one step above the original mapping (tester
  * feedback): small renders at the neutral base size (no class), medium at the
