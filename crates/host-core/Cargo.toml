@@ -74,6 +74,8 @@ cal-core = { workspace = true, features = ["test-support"] }
 # The pace of an account's calls is tested on tokio's own clock, stopped.
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
+# A test database starts as a copy of one that is up to date (`db.rs`).
+rusqlite = { workspace = true, features = ["backup"] }
 # The feedback sender is tested against a local server, like the adapters.
 mockito = "1"
 # What the core does with an adapter is tested against adapters of nobody.

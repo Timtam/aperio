@@ -165,6 +165,9 @@ impl DbHandle {
     }
 
     fn from_connection(mut conn: Connection) -> DbResult<Self> {
+        #[cfg(test)]
+        tests::start_up_to_date(&mut conn);
+
         // PRAGMAs we always want.
         // - foreign_keys=ON: enforce relations at write time.
         // - journal_mode=WAL: better concurrent-read behaviour with a single
@@ -308,7 +311,47 @@ impl adapter_local::ReadConnProvider for DbHandle {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::OnceLock;
+
+    use rusqlite::backup::{Backup, StepResult};
+
     use super::*;
+
+    /// Makes an empty database a copy of one that went through every migration. Most of
+    /// what the tests of this crate took was each of them going through all of them again.
+    /// One that holds something already is left as it is.
+    pub(super) fn start_up_to_date(conn: &mut Connection) {
+        static UP_TO_DATE: OnceLock<Mutex<Connection>> = OnceLock::new();
+        let count = "SELECT COUNT(*) FROM sqlite_master";
+        let is_empty = |count: rusqlite::Result<u32>| count == Ok(0);
+        if !is_empty(conn.query_row(count, [], |row| row.get(0))) {
+            return;
+        }
+        let made = UP_TO_DATE.get_or_init(|| {
+            let mut made = Connection::open_in_memory().unwrap();
+            made.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+            aperio_db::run(&mut made).unwrap();
+            Mutex::new(made)
+        });
+        let made = made.lock().unwrap();
+        let copy = Backup::new(&made, conn).unwrap().step(-1);
+        assert_eq!(copy, Ok(StepResult::Done));
+    }
+
+    /// The copy the tests start from says and holds what the migrations make of a file.
+    #[test]
+    fn a_test_database_is_what_the_migrations_make() {
+        let schema = |conn: &Connection| -> Vec<String> {
+            let sql = "SELECT name || COALESCE(sql, '') FROM sqlite_master ORDER BY name";
+            let mut rows = conn.prepare(sql).unwrap();
+            let rows = rows.query_map([], |row| row.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        let mut made = Connection::open_in_memory().unwrap();
+        aperio_db::run(&mut made).unwrap();
+        let db = DbHandle::open_in_memory().unwrap();
+        assert_eq!(db.with_conn(|conn| schema(conn)), schema(&made));
+    }
 
     #[test]
     fn open_in_memory_runs_migrations() {
