@@ -8,8 +8,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use cal_core::occurrence_moves::times_along;
 use cal_core::operation::{is_leaving, PendingMark};
-use cal_core::{same_slot, DateRange, Event};
+use cal_core::{same_slot, DateRange, Event, MovedOccurrence};
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection};
 
@@ -19,7 +20,7 @@ use super::{
 };
 use crate::db::DbResult;
 use crate::operations::{WaitingChanges, Waits};
-use crate::reminders::occurrence_at;
+use crate::reminders::{device_clock, occurrence_at};
 
 /// The key of one event of one native resource, whatever version of it and whatever
 /// kind (Exchange: a single that became a series) its id was minted from. A key is its
@@ -212,6 +213,7 @@ pub(crate) fn put_event(
     if !has_rows {
         return Ok(());
     }
+    let moved = event.moved_occurrences.clone();
     let event = event.as_read();
     let now = now_ts();
     let key = event_key(&event.id);
@@ -229,19 +231,50 @@ pub(crate) fn put_event(
         }
         return insert_event(c, account, calendar, &event, &now);
     }
+    let is_master = |row: &&Event| names_the_same(&row.id, &event.id, by_day);
+    let master = rows.iter().find(is_master).cloned();
+    let is_it = |row: &Event| names_the_same(&row.id, &event.id, by_day);
+    let of_it = |row: &Event| is_it(row) || series_of(&row.id) == Some(key.as_str());
+    // All of them first: an occurrence may go to the slot of another one.
+    for row in rows.iter().filter(|row| of_it(row)) {
+        delete(c, account, calendar, &row.id)?;
+    }
     for row in rows {
-        if names_the_same(&row.id, &event.id, by_day) {
-            delete(c, account, calendar, &row.id)?;
-        } else if series_of(&row.id) == Some(key.as_str()) {
-            delete(c, account, calendar, &row.id)?;
-            let slot = row.id.split_once(marker).map(|(_, slot)| slot.to_owned());
-            if let Some(slot) = slot.filter(|_| event.recurrence.is_some()) {
-                let id = format!("{}{marker}{slot}", event.id);
-                insert_event(c, account, calendar, &Event { id, ..row }, &now)?;
-            }
+        if is_it(&row) || !of_it(&row) {
+            continue;
+        }
+        let slot = row.id.split_once(marker).map(|(_, slot)| slot.to_owned());
+        if let Some(slot) = slot.filter(|_| event.recurrence.is_some()) {
+            let id = format!("{}{marker}{slot}", event.id);
+            let row = along(Event { id, ..row }, master.as_ref(), (&event, &moved));
+            insert_event(c, account, calendar, &row, &now)?;
         }
     }
     insert_event(c, account, calendar, &event, &now)
+}
+
+/// `row`, a changed occurrence of the series `was`, as it stands in `now`, whose provider
+/// `moved` some of them with it.
+fn along(row: Event, was: Option<&Event>, (now, moved): (&Event, &[MovedOccurrence])) -> Event {
+    let slot = cal_core::split_override_id(&row.id).ok().flatten();
+    let went = slot.and_then(|(_, slot)| moved.iter().find(|it| it.from == slot));
+    let Some(went) = went else {
+        return row;
+    };
+    let times =
+        was.and_then(|was| times_along(&row, (was, went.from), (now, went.to), device_clock()));
+    let (start, end) = times.map_or((row.start, row.end), |it| (it.start, it.end));
+    Event {
+        id: cal_core::override_id(&now.id, went.to),
+        start,
+        end,
+        all_day: if times.is_some() {
+            now.all_day
+        } else {
+            row.all_day
+        },
+        ..row
+    }
 }
 
 /// The event `id` is gone at its provider, and with a series its occurrences. Of an
@@ -476,6 +509,18 @@ impl CacheStore {
             let series = Event::row(&tx, account, calendar, id)?;
             let with_it = series.map(|row| waiting.created_with(id, &over(&waiting, row)));
             Ok(with_it.unwrap_or_default())
+        })
+    }
+
+    /// The occurrences of the series `id` its provider has rows of their own of, as far as
+    /// this app has read them or made them so. None where the cache cannot say.
+    pub(crate) fn apart(&self, account: &str, calendar: &str, id: &str) -> Vec<Event> {
+        let rows = self
+            .db
+            .with_read_conn(|c| occurrences_apart(c, account, calendar, id));
+        rows.unwrap_or_else(|err| {
+            tracing::warn!(?err, "reading the changed occurrences of a series failed");
+            Vec::new()
         })
     }
 

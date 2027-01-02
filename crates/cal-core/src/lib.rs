@@ -162,6 +162,9 @@ mod task_grouping_gate {
 pub mod message;
 /// What to say of something moved.
 pub mod moved_words;
+/// Where the changed occurrences of a series go when it moves.
+#[cfg(feature = "zones")]
+pub mod occurrence_moves;
 /// What became of something you did.
 pub mod outcome;
 pub mod provider_wait;
@@ -305,7 +308,7 @@ pub use recurrence::{
     rrule_to_task_recurrence, rrule_until_instant, rule_beyond, task_recurrence_to_rrule,
 };
 pub use recurrence_summary::{
-    repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
+    repeat_days, repeat_words, task_repeat_words, unread_repeat_words, RecurrenceSummaryQuestion,
 };
 pub use reminder::{
     apart, PlacedReminder, Reminder, ReminderCapabilities, ReminderKind, SoundConfig, SoundSource,
@@ -367,11 +370,11 @@ pub use task_status::{
 pub use types::{
     has_no_year, AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList,
     ContactPhoto, ContactValue, DateRange, Event, EventRecurrence, FreeBusy, FreeBusySlot,
-    GroupMember, InvitationImport, LeftOut, MemberRight, MonthDay, MovedDay, MovedFrom, NewContact,
-    NewEvent, NewTask, OriginalDeletion, OriginalLeft, RecurrenceAnchor, RecurrenceEnd,
-    RecurrenceFrequency, RecurrencePlacement, Section, Task, TaskAssignment, TaskEffort, TaskList,
-    TaskListShare, TaskPart, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, Weekday,
-    YEAR_UNSAID,
+    GroupMember, InvitationImport, LeftOut, MemberRight, MonthDay, MovedDay, MovedFrom,
+    MovedOccurrence, NewContact, NewEvent, NewTask, OriginalDeletion, OriginalLeft,
+    RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Section, Task,
+    TaskAssignment, TaskEffort, TaskList, TaskListShare, TaskPart, TaskPriority, TaskRecurrence,
+    TaskStatus, TaskUser, UnreadRepeat, Weekday, YEAR_UNSAID,
 };
 #[cfg(feature = "zones")]
 pub use wall_clock::{series_end_instant, series_end_on_clock, until_through};

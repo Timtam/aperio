@@ -1076,13 +1076,14 @@ impl Operations {
         row: Option<&Task>,
         now: i64,
     ) -> DbResult<ControlFlow<Ready<Task>, Operation>> {
-        let created = op.change.as_ref().and_then(|change| change.target.clone());
-        if let Some(created) = created.filter(|_| op.kind.creates()) {
+        let change = op.change.as_ref().filter(|_| op.kind.creates());
+        let created = change.and_then(|change| Some((change.base.clone(), change.target.clone()?)));
+        if let Some((completed, created)) = created {
             let rows = task_rows(tx, &op.account, &op.list)?;
             // The turn goes on where the task itself stands open, or does again.
             let open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
             let goes_on = op.kind == OperationKind::NextTurn && row.is_some_and(open);
-            if goes_on || stands_already(&created, &rows) {
+            if goes_on || stands_already(&completed, &created, &rows) {
                 op.unsure = false;
                 landed(tx, op, None, now)?;
                 return Ok(ControlFlow::Break(Ready::Settled));

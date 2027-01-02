@@ -750,6 +750,25 @@ fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
     assert_eq!(days.sent(), [("update", "Einkaufen".into(), None)]);
 }
 
+/// A repeat nobody here can read stays with its task, also where that is copied beside itself.
+#[test]
+fn a_duplicate_does_not_lose_its_repeat_without_a_question() {
+    let (_dir, host) = open_host();
+    let lists = Lists::at(&host, "suite", &["G1"], false);
+    let mut pill = a_task("t-1", "G1");
+    let plain = go(&host, "copy_task", "copy", json!({ "task": pill }), &[]);
+    assert_eq!(plain["stands"], "whole", "{plain}");
+    lists.sent();
+    pill["unread_repeat"] = json!({ "as": "rule", "rrule": "FREQ=HOURLY" });
+    let copy = json!({ "task": pill });
+    let asked = answer(&host, "copy_task", "copy", &copy, &[], false);
+    assert_eq!(asked["id"], "lost", "{asked}");
+    assert_eq!(lists.sent(), []);
+    let done = go(&host, "copy_task", "copy", copy, &[("lost", "without")]);
+    assert_eq!(done["stands"], "whole", "{done}");
+    assert_eq!(lists.sent(), [("create", "Einkaufen".into(), None)]);
+}
+
 /// The device repeats its reminders itself: deleting one asks whether it is this turn or
 /// all of them, and this turn alone moves it on to the next.
 #[test]

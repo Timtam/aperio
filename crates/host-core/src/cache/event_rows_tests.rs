@@ -123,6 +123,88 @@ fn a_saved_event_takes_the_place_of_the_one_before() {
     }
 }
 
+/// What its provider moved with the series stands there at once, or it would be shown
+/// twice until the next read.
+#[test]
+fn a_changed_occurrence_goes_with_its_series() {
+    let slot = |day, hour| Utc.with_ymd_and_hms(2026, 5, day, hour, 0, 0).unwrap();
+    let was = Event {
+        start: slot(28, 10),
+        end: slot(28, 11),
+        ..daily("ev")
+    };
+    let renamed = event(&occurrence("ev"), 10, 11);
+    let later = Event {
+        id: cal_core::override_id("ev", slot(31, 10)),
+        start: slot(30, 20),
+        end: slot(30, 21),
+        ..renamed.clone()
+    };
+    let store = with(&[was.clone(), renamed, later]);
+    let saved = Event {
+        start: slot(28, 12),
+        end: slot(28, 14),
+        moved_occurrences: [30, 31]
+            .map(|day| MovedOccurrence {
+                from: slot(day, 10),
+                to: slot(day, 12),
+            })
+            .to_vec(),
+        ..was
+    };
+    put(&store, &saved);
+    let row = |day| {
+        let id = cal_core::override_id("ev", slot(day, 12));
+        let row = store.read_event(ACC, CAL, &id).unwrap().unwrap();
+        (row.start, row.end)
+    };
+    assert_eq!(row(30), (slot(30, 12), slot(30, 14)));
+    assert_eq!(row(31), (slot(30, 20), slot(30, 21)), "its own time");
+    assert_eq!(ids(&store).len(), 3);
+    let series = store.read_event(ACC, CAL, "ev").unwrap().unwrap();
+    assert!(series.moved_occurrences.is_empty());
+}
+
+/// Moved by one of its own steps, one goes where the next one was.
+#[test]
+fn changed_occurrences_beside_each_other_all_go_with_their_series() {
+    let slot = |day| Utc.with_ymd_and_hms(2026, 5, day, 10, 0, 0).unwrap();
+    for (from, by) in [([30, 31], 1), ([31, 30], 1), ([30, 31], -1), ([31, 30], -1)] {
+        let was = Event {
+            start: slot(28),
+            end: slot(28) + chrono::Duration::hours(1),
+            ..daily("ev")
+        };
+        let to = |at| at + chrono::Duration::days(by);
+        let apart = from.map(|day| Event {
+            id: cal_core::override_id("ev", slot(day)),
+            title: format!("of {day}"),
+            start: slot(day),
+            end: slot(day) + chrono::Duration::hours(1),
+            recurrence: None,
+            ..was.clone()
+        });
+        let store = with(&[vec![was.clone()], apart.to_vec()].concat());
+        let along = from.map(|day| MovedOccurrence {
+            from: slot(day),
+            to: to(slot(day)),
+        });
+        let saved = Event {
+            start: to(was.start),
+            end: to(was.end),
+            moved_occurrences: along.to_vec(),
+            ..was
+        };
+        put(&store, &saved);
+        for day in from {
+            let id = cal_core::override_id("ev", to(slot(day)));
+            let row = store.read_event(ACC, CAL, &id).unwrap();
+            let title = row.map(|row| row.title);
+            assert_eq!(title, Some(format!("of {day}")), "{from:?} by {by}");
+        }
+    }
+}
+
 /// A save that took the repeat away leaves no occurrence of the old series standing as
 /// an orphan next to the single.
 #[test]

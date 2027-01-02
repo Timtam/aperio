@@ -256,7 +256,11 @@ fn with_mondays() -> (tempfile::TempDir, Opened, Arc<Phone>) {
     });
     device::with_device_account(&host);
     host.set_device_provider(phone.clone());
-    host.ask("list_calendars", json!({})).unwrap();
+    // Read beside itself as well: a form that opens before has no calendar yet.
+    assert!(in_time(|| {
+        let listed = host.ask("list_calendars", json!({})).unwrap();
+        listed.to_string().contains(CALENDAR)
+    }));
     (dir, host, phone)
 }
 

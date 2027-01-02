@@ -8,6 +8,7 @@ import type { TaskRepeat } from "./TaskRepeat";
 import type { TaskStatus } from "./TaskStatus";
 import type { TaskUser } from "./TaskUser";
 import type { TypedDay } from "./TypedDay";
+import type { UnreadRepeat } from "./UnreadRepeat";
 
 export type TaskForm = { title: string, 
 /**
@@ -34,7 +35,11 @@ deadline_reminder_days: number | null, description: string, repeat: TaskRepeat,
  * It had a repeat at some time since it was opened. The field for it then stays where
  * the list keeps none, so that it can be ended.
  */
-had_repeat: boolean, reminders: Array<Reminder>, color_label: ColorLabelId | null, assignees: Array<TaskUser>, 
+had_repeat: boolean, 
+/**
+ * Instead of `repeat`: one its provider keeps, which Aperio cannot read.
+ */
+unread_repeat: UnreadRepeat | null, reminders: Array<Reminder>, color_label: ColorLabelId | null, assignees: Array<TaskUser>, 
 /**
  * What it had in each list it left. Arrow keys on a closed picker go through every list
  * on the way, and back in one it has that again.

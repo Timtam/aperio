@@ -35,6 +35,10 @@ reminder_days: Array<ReminderDays>,
  */
 repeat: RepeatShown | null, 
 /**
+ * Instead: how it repeats where nobody but its provider can change that, and who can.
+ */
+repeat_to_read: Message | null, 
+/**
  * When it was done.
  */
 completed: Message | null, 

@@ -6,13 +6,14 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::failure_words::{loss_words, LossAccepted, LossWords};
+use crate::attendee_notice::{change_notice_words, AttendeeNotice, NoticeCalendar};
+use crate::failure_words::{loss_words, LeavesSeries, LossAccepted, LossWords};
 use crate::group_carry::{
     CarriedZone, CarryField, Carrying, CopyGets, Reach, Stays, Write, ZoneCarryRefusal,
     ZoneRefused, ZonesTaken,
 };
 use crate::message::{key, words, Message, Sentence, Slot};
-use crate::question::{Agree, Ahead, Choices, Question};
+use crate::question::{Agree, Ahead, Answers, Choice, Choices, Question};
 use crate::zone_list::zone_city;
 use crate::{named_clock, one_clock, SeriesLoss};
 
@@ -20,6 +21,8 @@ use crate::{named_clock, one_clock, SeriesLoss};
 #[derive(Clone, Debug)]
 pub struct Named {
     pub calendar: String,
+    /// Who tells its guests.
+    pub told_by: NoticeCalendar,
     pub other: Other,
 }
 
@@ -38,6 +41,13 @@ impl Named {
         match &self.other {
             Other::Gets(gets) => !matches!(gets.write, Write::Nothing | Write::Stays(_)),
             Other::ReadOnly | Other::Theirs => false,
+        }
+    }
+
+    fn notice(&self) -> AttendeeNotice {
+        match &self.other {
+            Other::Gets(gets) => gets.notice(&self.told_by),
+            Other::ReadOnly | Other::Theirs => AttendeeNotice::None,
         }
     }
 }
@@ -72,6 +82,12 @@ fn city(zone: Option<&str>) -> String {
 /// `None` where there is nothing to ask or to tell. Nobody is interrupted only to hear that
 /// a copy cannot be written: that is told along with what can, or where a zone was changed,
 /// as that copy takes place at another time then.
+///
+/// The guests of a copy count as where an event is dragged ([`tells_of_move`]): where its
+/// provider tells them by itself, that is said, and where it can, it is a choice of its own
+/// ([`tells_guests`]).
+///
+/// [`tells_of_move`]: crate::attendee_notice::tells_of_move
 pub fn ask_carry(carrying: &Carrying<'_>, others: &[Named], then: Ahead) -> Option<Question> {
     if carrying.is_nothing() {
         return None;
@@ -98,15 +114,35 @@ pub fn ask_carry(carrying: &Carrying<'_>, others: &[Named], then: Ahead) -> Opti
         Reach::Occurrence { .. } => Some(of("scopeOccurrence")),
         Reach::From { .. } => Some(of("scopeFuture")),
     };
+    let asks = targets
+        .iter()
+        .filter(|it| it.notice() == AttendeeNotice::Offer);
+    let asks = calendars(asks.map(|copy| copy.calendar.as_str()));
+    let is_choice = !asks.is_empty();
+    let guests = is_choice.then(|| of("guests").with("calendars", asks));
     let ask = of("message").with("fields", carrying.fields_by_name());
-    let text = scope.into_iter().chain(named).chain([ask]);
+    let text = scope.into_iter().chain(named).chain(guests).chain([ask]);
     let text = text.fold(Message::from(also), Message::then);
     let yes = Agree {
-        label: of("carry"),
+        label: of(if is_choice { "carryTell" } else { "carry" }),
         destructive: false,
     };
     let question = Question::to_agree("carry", title, text, yes, then);
+    let silently = is_choice.then(|| Choice {
+        id: format!("silently {}", question.choices[0].id),
+        label: of("carrySilently").into(),
+        destructive: false,
+    });
+    let question = silently.into_iter().fold(question, Question::or);
     Some(question.or_leave(of("keep")))
+}
+
+/// Whether the guests that can be told are, as `question` of [`ask_carry`] was answered.
+pub fn tells_guests(question: &Question, answers: &Answers) -> bool {
+    match question.choices.as_slice() {
+        [tell, _silently] => answers.get(&question.id) == Some(&tell.id),
+        _ => false,
+    }
 }
 
 impl Carrying<'_> {
@@ -125,6 +161,10 @@ impl Carrying<'_> {
                 said.push(copy_in("changedLost", calendar).with("count", *lost));
             }
             _ => {}
+        }
+        // Where that is a choice, it is asked for all of them at once.
+        if let Some(who) = change_notice_words(Some(&copy.told_by), copy.notice()) {
+            said.push(copy_in("inCalendar", calendar).with("said", who));
         }
         said
     }
@@ -299,6 +339,20 @@ pub fn ask_losses(copies: &[(String, SeriesLoss)]) -> Question {
     let text = Message::from(of("lossMessage").with("count", count));
     let text = each.fold(text, Message::then).then(of("lossAsk"));
     LossAccepted::ask(of("title"), text).or(LossAccepted.taking(of("lossConfirm")))
+}
+
+/// The copies whose occurrence has to leave its series, as its provider does not hold it there
+/// where it is to go ([`crate::failure_words::ask_leave`]). `tells`: the guests of one hear of
+/// it. Nothing is written of these yet.
+pub fn ask_leaves(copies: &[String], tells: bool) -> Question {
+    let leaves = |word: &str| key(format!("dialogs.event.leavesSeries.{word}"));
+    let each = copies.iter().map(|calendar| copy_in("leavesOf", calendar));
+    let mut text = each.fold(Message::default(), Message::then);
+    text = text.then(of("leavesAsk"));
+    if tells {
+        text = text.then(leaves("guests"));
+    }
+    LeavesSeries::ask(leaves("title"), text).or(LeavesSeries.choice(leaves("confirm")))
 }
 
 /// To try again what was not written.

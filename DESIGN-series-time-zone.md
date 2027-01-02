@@ -484,7 +484,12 @@ wieder aufgenommen wurde (97a bis 99a später am Tag, zu den Stufen 6 und 7):
   Hilfe warnt; ohne es erschienen sie im anderen Halbjahr doppelt.
   Gebaut mit Stufe 13, Teil 2 (2026-11-28): Das Speichern der ganzen Serie
   schickt die Verschiebung der Zonen-Antworten mit (`occurrence_shift_minutes`),
-  und der CalDAV-Adapter schreibt jede RECURRENCE-ID danach um.
+  und der CalDAV-Adapter schreibt jede RECURRENCE-ID danach um. Seit 2027-01-02
+  schickt es für jedes einzeln geänderte Vorkommen den alten und den neuen Platz
+  (`moved_occurrences`), auch wenn die Serie Tag oder Uhrzeit wechselt.
+  Steht beim Anbieter eines, das hier noch niemand kennt, zieht es nach derselben
+  Regel mit um (`event_versions::takes_along`). Wüsste nur die Änderung selbst,
+  wohin, ist das Speichern ein Konflikt.
 - **96a — erst neue Zeitzonendaten.** Vor den Stufen 6 und 11 wird tzdata
   2025b abgelöst (32a). Welcher Weg, entscheidet eine eigene Recherche.
 - **97a — eine Liste im Manifest** (Stufe 6). Ein Kalender

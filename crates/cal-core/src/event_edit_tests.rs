@@ -108,6 +108,13 @@ fn repeats(event: &Event) -> (String, String, Vec<String>) {
     (text(event.start), rrule, texts(&exceptions))
 }
 
+/// Where its changed occurrences go with `saved`.
+fn places(saved: &Rewritten) -> Vec<String> {
+    let moved = saved.moved.iter();
+    let moved = moved.map(|it| format!("{} -> {}", text(it.from), text(it.to)));
+    moved.collect()
+}
+
 fn planned(series: &Event, rows: &[Event], cut: &str) -> SeriesSplitPlan {
     let rows: Vec<_> = rows.iter().map(Row::from).collect();
     let device = Zone::named(BERLIN).unwrap();
@@ -157,7 +164,7 @@ fn a_new_title_moves_nothing_of_the_series() {
     let saved = saved.whole(&series, &[]).unwrap();
     assert_eq!(saved.event.title, "Planung");
     assert_eq!(repeats(&saved.event), repeats(&series));
-    assert_eq!(saved.shift, None);
+    assert_eq!(saved.moved, []);
 }
 
 /// What somebody else changed since the view was read is not undone by a save that did not
@@ -414,7 +421,10 @@ fn a_series_goes_to_its_new_zone_once() {
     assert_eq!(rrule, "FREQ=WEEKLY;COUNT=10");
     assert_eq!(gone, ["2026-08-31 14:00"]);
     assert_eq!(saved.event.tzid.as_deref(), Some(NEW_YORK));
-    assert_eq!(saved.shift, Some(0));
+    assert_eq!(saved.moved, []);
+    let rows = [moved("2026-08-17 08:00")];
+    let saved = editing.whole(&series, &rows).unwrap();
+    assert_eq!(places(&saved), ["2026-08-17 08:00 -> 2026-08-17 14:00"]);
 
     // And to a Tuesday after that. Its changed occurrence is none of its deletions.
     let edited = EditedEvent {
@@ -428,6 +438,41 @@ fn a_series_goes_to_its_new_zone_once() {
     let (start, _, gone) = repeats(&saved.event);
     assert_eq!(start, "2026-08-04 14:00");
     assert_eq!(gone, ["2026-09-01 14:00"]);
+    assert_eq!(places(&saved), ["2026-08-17 08:00 -> 2026-08-18 14:00"]);
+}
+
+/// Its provider keeps one under a slot before the first, which the series has no longer.
+#[test]
+fn a_series_moves_with_what_was_changed_of_it() {
+    let mut series = mondays();
+    series.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;BYDAY=MO".into();
+    let edited = EditedEvent {
+        start: series.start + Duration::days(1),
+        end: series.end + Duration::days(1),
+        ..untouched(&series)
+    };
+    let rows = ["2026-07-27 08:00", "2026-08-17 08:00", "2026-08-24 08:00"];
+    let mut rows = rows.map(moved);
+    rows[2].cancelled = true;
+    let saved = on(&edited, &series, None).whole(&series, &rows).unwrap();
+    let (start, rrule, gone) = repeats(&saved.event);
+    assert_eq!(
+        (start.as_str(), rrule.as_str()),
+        ("2026-08-04 08:00", "FREQ=WEEKLY;BYDAY=TU")
+    );
+    assert_eq!(gone, ["2026-08-25 08:00"]);
+    let along = [
+        "2026-08-17 08:00 -> 2026-08-18 08:00",
+        "2026-08-24 08:00 -> 2026-08-25 08:00",
+    ];
+    assert_eq!(places(&saved), along);
+
+    let elsewhere = EditedEvent {
+        calendar_id: "c2".into(),
+        ..edited
+    };
+    let saved = on(&elsewhere, &series, None).whole(&series, &rows);
+    assert_eq!(saved.unwrap().moved, []);
 }
 
 /// On its days in summer and in winter.

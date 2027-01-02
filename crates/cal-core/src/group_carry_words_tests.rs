@@ -51,6 +51,7 @@ fn text(question: &Question) -> String {
 fn named(calendar: &str, other: Other) -> Named {
     Named {
         calendar: calendar.into(),
+        told_by: NoticeCalendar::default(),
         other,
     }
 }
@@ -127,6 +128,94 @@ fn what_does_not_follow_is_named_before_you_decide() {
         let at = said[from..].find(part);
         from += at.unwrap_or_else(|| panic!("{part:?} in {said}"));
     }
+}
+
+/// Where you can choose whether the guests hear of it, that is a choice of its own, for all
+/// copies at once; where you cannot, it is said.
+#[test]
+fn the_guests_of_a_copy_count_before_it_follows() {
+    let told_by = |always, name: &str| NoticeCalendar {
+        supports_scheduling: true,
+        always_notifies_attendees: always,
+        notifier_name: Some(name.into()),
+        ..NoticeCalendar::default()
+    };
+    let with_guest = |calendar: &str, told_by| {
+        let invited = Event {
+            attendees: vec!["bob@example.com".into()],
+            ..event("Runde", None)
+        };
+        let write = Write::Over {
+            before: Box::new(event("Standup", None)),
+            event: Box::new(invited),
+        };
+        Named {
+            told_by,
+            ..gets(calendar, write, ZonesTaken::AsItIs)
+        }
+    };
+    let ask = |others: &[Named]| asked(&titled(Reach::Whole), others).unwrap();
+    let labels = |question: &Question| {
+        let labels = question.choices.iter().map(|it| say("de", &it.label));
+        labels.collect::<Vec<_>>()
+    };
+    let answered = |question: &Question, which: usize| {
+        let id = question.choices[which].id.clone();
+        let answers = Answers::from([(question.id.clone(), id)]);
+        assert!(question.is_agreed(&answers));
+        tells_guests(question, &answers)
+    };
+
+    let icloud = with_guest("Privat", told_by(true, "iCloud"));
+    let always = ask(std::slice::from_ref(&icloud));
+    let said = "Privat: iCloud informiert die Teilnehmer über jede Änderung. Die Änderung (Titel)";
+    assert!(text(&always).contains(said), "{}", text(&always));
+    assert_eq!(labels(&always), ["Mitziehen"]);
+    assert!(!answered(&always, 0), "there is nothing to choose");
+
+    let google = with_guest("Arbeit", told_by(false, "Google"));
+    let both = ask(&[google, icloud, follows("Verein")]);
+    let said = text(&both);
+    assert!(said.contains("Privat: iCloud informiert"), "{said}");
+    assert!(
+        said.contains("In Arbeit sind Teilnehmer eingetragen. Die Änderung (Titel) mitziehen?"),
+        "{said}"
+    );
+    let choices = [
+        "Mitziehen & Teilnehmer benachrichtigen",
+        "Ohne Benachrichtigung mitziehen",
+    ];
+    assert_eq!(labels(&both), choices);
+    assert!(answered(&both, 0));
+    assert!(!answered(&both, 1));
+    // A calendar that tells nobody has none to speak of.
+    let local = with_guest("Arbeit", NoticeCalendar::default());
+    assert!(!text(&ask(&[local])).contains("Teilnehmer"));
+}
+
+/// Somebody may be invited to a changed occurrence alone.
+#[test]
+fn a_changed_occurrence_that_goes_along_has_guests_too() {
+    let invited = Event {
+        attendees: vec!["bob@example.com".into()],
+        ..event("Runde", None)
+    };
+    let rest = |changed| CopyGets {
+        write: Write::Rest {
+            cut: at("2026-08-17 08:00"),
+            head_rule: "FREQ=WEEKLY;COUNT=2".into(),
+            event: Box::new(event("Runde", None)),
+            changed,
+            lost: 0,
+        },
+        zones: ZonesTaken::AsItIs,
+    };
+    let offers = NoticeCalendar {
+        supports_scheduling: true,
+        ..NoticeCalendar::default()
+    };
+    assert_eq!(rest(vec![invited]).notice(&offers), AttendeeNotice::Offer);
+    assert_eq!(rest(Vec::new()).notice(&offers), AttendeeNotice::None);
 }
 
 /// Nobody is interrupted only to hear that a calendar is read-only.

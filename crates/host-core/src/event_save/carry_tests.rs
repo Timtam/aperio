@@ -10,7 +10,7 @@ use cal_core::question::{Answers, Question, Said, Step};
 use cal_core::{Reminder, ReminderKind};
 
 use super::editor::{of, of_date, renamed};
-use super::removal::{august, done, mondays, row_of, yes};
+use super::removal::{august, done, mondays, row_of, tells_by_itself, with_guests, yes};
 use super::*;
 use crate::event_anew::EventMoves;
 use crate::event_carry::{ChangeCarried, ChangeToCarry};
@@ -349,6 +349,65 @@ async fn one_occurrence_goes_to_the_one_that_stands_for_it() {
     assert_eq!(office.together_with("cal-a", "ev-1"), series);
 }
 
+/// Its calendar keeps changed occurrences in their series, but not this one where it is to
+/// go: you are asked whether it leaves that there, and nothing else helps.
+#[tokio::test]
+async fn an_occurrence_of_a_copy_leaves_its_series_only_if_you_say_so() {
+    let series = mondays();
+    let mut office = Office::grouped(&series, &[copy_of(series.clone(), "copy")]);
+    office.list(["cal-a", "cal-b"].map(|id| Calendar {
+        stores_occurrence_exceptions: true,
+        ..calendar(id)
+    }));
+    office.answers(Provider::default());
+    let crosses = Provider {
+        crosses: true,
+        ..Provider::default()
+    };
+    let one = of_date(17, EditScope::Occurrence, later);
+    let change = office.saves_what_changes(one, crosses).await.unwrap();
+    let (_, carried) = office.carried(&change).await;
+    let question = carried.next.as_ref().unwrap();
+    assert_eq!(question.id, "leaves_series");
+    assert_eq!(
+        read(question),
+        "Cal cal-b: Zu dieser Zeit käme der Termin einem anderen seiner Serie in die Quere, und \
+         das lässt der Kalender nicht zu. Soll er dort die Serie verlassen und ein eigener \
+         Termin werden?"
+    );
+    office.provider.asked();
+
+    let kept = office.goes_on(&carried, false).await;
+    let left = "Die Kopie in Cal cal-b wurde nicht geändert.";
+    assert_eq!(say("de", &kept.said), left);
+    assert_eq!(kept.next, None);
+    assert!(office.provider.asked().is_empty());
+
+    // Somebody else gave it another room since it was read, and it takes that along.
+    let moved_room = Event {
+        id: override_id("copy", august(17, 8)),
+        start: august(17, 8),
+        end: august(17, 9),
+        location: Some("Raum 5".into()),
+        ..copy_of(row_of(17), "copy")
+    };
+    office.answers(Provider {
+        crosses: true,
+        apart: vec![moved_room],
+        ..has(copy_of(series, "copy"))
+    });
+    let through = office.goes_on(&carried, true).await;
+    assert_eq!(say("de", &through.said), "Eine Kopie aktualisiert.");
+    let written = [
+        "create Standup in cal-b, 0 rows",
+        "skip copy in cal-b on 2026-08-17",
+    ];
+    assert_eq!(office.provider.asked(), written);
+    let made = office.provider.made.lock().unwrap().remove(0);
+    assert_eq!(made.location.as_deref(), Some("Raum 5"));
+    assert_eq!(made.start, august(17, 9));
+}
+
 /// It is a whole day on its own, in a series with a time of day: that says how its place is
 /// read.
 #[tokio::test]
@@ -678,4 +737,66 @@ async fn new_parts_that_could_not_be_tied_are_tied_later() {
     assert!(office.provider.asked().is_empty());
     let together = ["cal-a made", "cal-a x", "cal-b made"];
     assert_eq!(office.together_with("cal-b", "made"), together);
+}
+
+/// The guests of a copy hear of it as you say, whatever becomes of the copy; where their
+/// provider tells them by itself, that was said before.
+#[tokio::test]
+async fn the_guests_of_a_copy_hear_of_it_as_you_say() {
+    let choices = [
+        "Mitziehen & Teilnehmer benachrichtigen",
+        "Ohne Benachrichtigung mitziehen",
+    ];
+    let series = mondays();
+    let copy = with_guests(copy_of(series.clone(), "copy"));
+    let whole = || of(&series, renamed);
+    let one = || of_date(17, EditScope::Occurrence, renamed);
+    let rest = || of_date(17, EditScope::ThisAndFuture, renamed);
+    for (save, makes) in [(whole(), false), (one(), true), (rest(), true)] {
+        // (the calendar tells by itself, the choice, whether they hear of it)
+        for (always, which, tells) in [(false, 0, true), (false, 1, false), (true, 0, true)] {
+            let mut office = Office::grouped(&series, std::slice::from_ref(&copy));
+            let change = office.saves_what_changes(save.clone(), has(copy.clone()));
+            let change = change.await.unwrap();
+            let office = match always {
+                true => {
+                    office.list([calendar("cal-a"), tells_by_itself("cal-b")]);
+                    office
+                }
+                false => office.telling(),
+            };
+            let question = office.offers_to_carry(&change).await;
+            let labels = question.choices.iter().map(|it| say("de", &it.label));
+            match always {
+                true => assert_eq!(labels.collect::<Vec<_>>(), ["Mitziehen"]),
+                false => assert_eq!(labels.collect::<Vec<_>>(), choices),
+            }
+            let answers = Answers::from([(question.id, question.choices[which].id.clone())]);
+            let carried = done(office.carry(&change, answers, true).await);
+            assert_eq!(carried.next, None);
+            let told = match makes {
+                true => office.provider.made.lock().unwrap()[0].send_invitations,
+                false => office.changed().send_invitations,
+            };
+            assert_eq!(told, tells, "{always} {makes}");
+        }
+    }
+}
+
+/// What failed is tried again as you said the first time.
+#[tokio::test]
+async fn trying_again_keeps_what_was_said_of_the_guests() {
+    let standup = event("ev-1", "cal-a");
+    let copy = with_guests(copy_of(standup.clone(), "copy"));
+    let mut office = Office::grouped(&standup, &[copy]);
+    let change = office.saves_what_changes(of(&standup, renamed), refuses());
+    let change = change.await.unwrap();
+    let mut office = office.telling();
+    let question = office.offers_to_carry(&change).await;
+    let answers = Answers::from([(question.id, question.choices[0].id.clone())]);
+    let carried = done(office.carry(&change, answers, true).await);
+    office.answers(Provider::default());
+    let office = office.telling();
+    office.goes_on(&carried, true).await;
+    assert!(office.changed().send_invitations);
 }

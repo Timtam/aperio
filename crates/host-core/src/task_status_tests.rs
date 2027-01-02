@@ -253,6 +253,26 @@ async fn a_second_press_does_not_complete_the_next_turn() {
     assert!(f.sent().is_empty());
 }
 
+/// By a repeat nobody can read the next one may come the same day.
+#[tokio::test]
+async fn a_second_press_does_not_complete_the_next_hour() {
+    let f = Fixture::new();
+    let at = |hour| Task {
+        scheduled_date: Some(today()),
+        scheduled_time: chrono::NaiveTime::from_hms_opt(hour, 0, 0),
+        unread_repeat: Some(cal_core::UnreadRepeat::Unsaid),
+        ..open("water", None)
+    };
+    f.has("L1", &[at(9)]);
+    f.completes(&at(9)).await;
+    f.has("L1", &[at(10)]);
+    let again = f.completes(&at(9)).await;
+    assert!(again.own_failure.is_none(), "{:?}", again.own_failure);
+    assert_eq!(became(&f.sent()), ["water Completed"]);
+    f.completes(&at(10)).await;
+    assert_eq!(f.sent()[1].scheduled_time, at(10).scheduled_time);
+}
+
 #[tokio::test]
 async fn a_press_on_the_check_box_leads_where_the_settings_say() {
     let f = Fixture::new();

@@ -15,4 +15,9 @@ took_place?: TakesPlace | null,
 /**
  * You know that so many of its changed occurrences go.
  */
-loses: number, };
+loses: number, 
+/**
+ * Its provider does not hold the occurrence in its series there: it becomes an event of
+ * its own.
+ */
+leaves: boolean, };

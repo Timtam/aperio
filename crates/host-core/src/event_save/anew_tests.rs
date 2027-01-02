@@ -6,7 +6,7 @@ use cal_core::outcome::Stands;
 use cal_core::question::{Said, Step};
 use cal_core::written_anew::Way;
 
-use super::removal::{august, done, mondays, row_of, yes};
+use super::removal::{august, done, mondays, row_of, tells_by_itself, with_guests, yes};
 use super::*;
 use crate::event_anew::{EventBrought, EventMoves, EventToBring};
 
@@ -111,6 +111,31 @@ async fn what_it_loses_is_asked_before_anything_is_written() {
     assert!(office.provider.asked().is_empty());
     done(office.bring(&copy, true, GO).await);
     assert_eq!(office.provider.asked(), ["create Standup in cal-b, 0 rows"]);
+}
+
+/// The guests it has are not invited in a calendar whose server would do that at once: you
+/// hear of that before.
+#[tokio::test]
+async fn a_copy_that_loses_its_guests_is_asked_about() {
+    let meeting = with_guests(event("ev-1", "cal-a"));
+    let office = Office::holding(&[meeting], Provider::default());
+    office.list([calendar("cal-a"), tells_by_itself("cal-b")]);
+    for way in [Way::Copy, Way::Move] {
+        let Step::Ask(question) = office.bring(&bring(way), false, GO).await else {
+            panic!("it asks nothing")
+        };
+        let text = say("de", &question.text);
+        assert!(
+            text.contains("iCloud würde sie sonst gleich einladen."),
+            "{text}"
+        );
+    }
+    assert!(office.provider.asked().is_empty());
+    // In its own calendar nobody is mailed by itself.
+    assert_eq!(
+        office.brought(&bring(Way::Duplicate)).await.1,
+        Stands::Whole
+    );
 }
 
 #[tokio::test]

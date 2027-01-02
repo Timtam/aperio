@@ -34,7 +34,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AttendeeResponse, AttendeeStatus, Calendar, Event, InvitationImport, NewEvent};
+use crate::{
+    split_override_id, AttendeeResponse, AttendeeStatus, Calendar, Event, InvitationImport,
+    NewEvent,
+};
 
 /// An address in the one spelling comparisons use: trimmed, without a
 /// leading `mailto:` in any case, and lower-cased.
@@ -248,8 +251,11 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
         .is_some_and(|before| same_invitees(before, &event.attendees));
     event.clear_attendees =
         event.attendees.is_empty() && before.as_deref().is_some_and(|before| !before.is_empty());
-    event.send_invitations &=
-        !event.organized_elsewhere && (!event.attendees.is_empty() || event.clear_attendees);
+    // Of an occurrence nobody has changed before no copy is known here. It is compared once
+    // more with what its provider holds, which tells whether its last guest went.
+    let unseen = read.is_none() && matches!(split_override_id(&event.id), Ok(Some(_)));
+    event.send_invitations &= !event.organized_elsewhere
+        && (!event.attendees.is_empty() || event.clear_attendees || unseen);
     // A meeting whose invitations the user sends as a file asks its provider
     // for nothing (DESIGN-invitation-file.md): not the edit that says so, and
     // not the one that takes its last guest away, whatever way that edit
@@ -557,7 +563,7 @@ mod tests {
                 send_invitations: true,
                 truncate_tail_overrides: false,
                 accepts_exception_loss: false,
-                occurrence_shift_minutes: None,
+                moved_occurrences: Vec::new(),
                 deletions_not_restored: Vec::new(),
                 deletions_left: Vec::new(),
                 last_look_error: None,
@@ -736,6 +742,15 @@ mod tests {
             invitation.organized_elsewhere = true;
             guard_update(&mut invitation, None);
             assert!(!invitation.send_invitations, "only the organizer notifies");
+
+            // Whom an occurrence without a row of its own had its series says, later.
+            let mut one = event(Some("toni@x"), &[]);
+            one.id = crate::override_id("ev", one.start);
+            guard_update(&mut one, None);
+            assert!(one.send_invitations);
+            let mut alone = one.clone();
+            guard_update(&mut alone, Some(&one));
+            assert!(!alone.send_invitations);
         }
 
         /// Decision 71a: an edit that invites the same people leaves the

@@ -213,7 +213,8 @@ impl Operations {
         let others = rows
             .iter()
             .filter(|row| !is_next || native_id(&row.id) != item);
-        Ok((!stands_already(&created, others)).then_some((change, created)))
+        let stands = stands_already(&change.base, &created, others);
+        Ok((!stands).then_some((change, created)))
     }
 
     /// The save `sent` failed with `err`, but its status arrived with what stands of

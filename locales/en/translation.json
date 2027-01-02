@@ -1786,6 +1786,9 @@
         "end_zone": "end time zone: {{zone}}"
       },
       "carry": "Carry over",
+      "carryTell": "Carry over & notify attendees",
+      "carrySilently": "Carry over without notifying",
+      "guests": "The appointment has attendees in {{calendars}}.",
       "keep": "Leave the others",
       "done_one": "One copy updated.",
       "done_other": "{{count}} copies updated.",
@@ -1796,6 +1799,8 @@
       "lossOf": "{{calendar}}: {{what}} {{lost}}",
       "lossAsk": "Carry over anyway?",
       "lossConfirm": "Carry over anyway",
+      "leavesOf": "{{calendar}}: At that time the appointment would get in the way of another one of its series, and the calendar does not allow that.",
+      "leavesAsk": "Should it leave the series there and become an appointment of its own?",
       "dismiss": "Close",
       "scopeOccurrence": "This applies to this occurrence only.",
       "scopeFuture": "This applies to this occurrence and all following ones. Each copy changes from the same point on; its earlier occurrences stay as they are.",
@@ -2265,6 +2270,12 @@
         "hint": "This calendar can't be edited, so the details are shown as the calendar has them. You can change your own reminders and the colour.",
         "hintDevice": "This calendar can't be edited, so the details are shown as the calendar has them. You can change the colour."
       },
+      "leavesSeries": {
+        "title": "Take it out of the series?",
+        "message": "At that time “{{title}}” would get in the way of another occurrence of its series, and the calendar does not allow that. Should it leave the series and become an event of its own?",
+        "guests": "The attendees get a cancellation and a new invitation for that.",
+        "confirm": "Take out of the series"
+      },
       "exceptionsLoss": {
         "title": "Occurrences will be lost",
         "message": "\"{{title}}\": {{what}} {{lost}} Save anyway?",
@@ -2301,7 +2312,7 @@
         "serverRefused": "The server refused this change ({{detail}}). Nothing was changed.",
         "identityUnknown": "Aperio could not read this account's own addresses on the calendar server, so it cannot change a meeting there. Nothing was changed.",
         "occurrenceNotWritable": "This one occurrence cannot be changed on its own inside its series. Nothing was changed.",
-        "unsafeToWrite": "Aperio cannot change this event safely: what else is stored with it on the server would be put at risk. Nothing was changed.",
+        "unsafeToWrite": "Aperio cannot change this safely: what else is stored with it on the server would be put at risk. Nothing was changed.",
         "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app. Nothing was changed.",
         "dayZoneUnreadable": "Exchange stores this appointment in a time zone Aperio cannot read, so its day cannot be changed here; its title and the rest can. Nothing was changed.",
         "copyUnreadable": "Aperio could not read this appointment's current state from the server, so it did not change it. Try again in a moment.",
@@ -2322,6 +2333,7 @@
         "earlierChangeWaits": "An earlier change to it has not reached the provider yet, and this one cannot wait behind it. Nothing was changed. What the earlier one is waiting for is in the settings under “Pending changes”.",
         "subtasksBelow": "There is still a subtask under this task, and some providers delete it along with the task. That is why Aperio does not delete the task by itself.",
         "meetingRuleNotStorable": "The provider of the meeting cannot plan this repeat. Choose another repeat, or link your personal room.",
+        "occurrenceCrossesNeighbour": "At that time this occurrence would get in the way of another one of its series, and the calendar does not allow that. Nothing was changed.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove all of it again. It or single events from it may now stand there as well. Please check the calendar.",
         "meetingMayStand": "It is not known whether the meeting was created at the provider. Please look there before you create another one.",
@@ -2371,6 +2383,7 @@
           "earlierChangeWaits": "another change to it has not arrived yet",
           "subtasksBelow": "there is still a subtask under it, and some providers delete that along with it",
           "meetingRuleNotStorable": "the provider of the meeting cannot plan this repeat",
+          "occurrenceCrossesNeighbour": "the occurrence would get in the way of another one of its series there",
           "createdMayStand": "a new series was created but could neither be completed nor fully removed again",
           "meetingMayStand": "it is not known whether the meeting was created at the provider",
           "providerBusy": "the provider is busy right now",
@@ -2444,6 +2457,10 @@
         "cancelledSeriesCopy": "This series is cancelled. The copy is a normal series, as if it took place.",
         "guests": "The calendar server informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
         "guestsNamed": "{{service}} informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
+        "guestsStayCopy": "The copy has no attendees: the calendar server would invite them right away otherwise.",
+        "guestsStayCopyNamed": "The copy has no attendees: {{service}} would invite them right away otherwise.",
+        "guestsStayMove": "In “{{calendar}}” the event has no attendees: the calendar server would invite them right away otherwise.",
+        "guestsStayMoveNamed": "In “{{calendar}}” the event has no attendees: {{service}} would invite them right away otherwise.",
         "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, one more would not.",
         "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, {{count}} more would not."
       }
@@ -2623,6 +2640,7 @@
         },
         "untilLabel": "End date",
         "untilRequired": "Please choose the day the repeat ends on, or set the end to “Never”.",
+        "keptByProvider": "You can only change that where the task comes from.",
         "countLabel": "Number of occurrences",
         "dayOfMonthLabel": "Day of month",
         "dayOfMonthPlaceholder": "Auto",
@@ -2675,6 +2693,7 @@
         "yesMove": "Move without the repeat",
         "yesCopy": "Copy without the repeat",
         "whole": "“{{list}}” does not store this repeat: the task would not repeat there any more.",
+        "unread": "Aperio cannot carry this repeat over: in “{{list}}” the task would only be there once.",
         "part": "“{{list}}” stores only a part of this repeat. What would be left there: {{rest}}.",
         "partNoEnd": "“{{list}}” stores only a part of this repeat. What would be left there: {{rest}}, without an end.",
         "partSameEnd": "“{{list}}” stores only a part of this repeat. What would be left there: {{rest}}, with the same end.",
@@ -3333,7 +3352,8 @@
     },
     "undescribed": {
       "known": "Repeats {{unit}} by a rule Aperio cannot put into words.",
-      "unknown": "Repeats by a rule Aperio cannot put into words."
+      "unknown": "Repeats by a rule Aperio cannot put into words.",
+      "said": "Repeats: {{text}}"
     },
     "unitAdverb": {
       "second": "every second",

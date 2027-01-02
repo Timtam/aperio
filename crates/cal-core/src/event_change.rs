@@ -548,8 +548,7 @@ pub fn can_wait(row: &Event, edit: Option<(&Event, &[EventPart])>, apart: bool) 
     let Some((edit, parts)) = edit else {
         return true;
     };
-    let once = edit.accepts_exception_loss
-        || (edit.occurrence_shift_minutes.is_some() && keeps_occurrences(row, apart));
+    let once = edit.accepts_exception_loss || !edit.moved_occurrences.is_empty();
     let repeats = occurrence.is_some() && edit.recurrence.is_some();
     let by_file = edit.invites_by_file;
     let does_both = cuts((edit, parts)) && moves((edit, parts));

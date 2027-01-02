@@ -8,21 +8,26 @@ use cal_core::attendee_notice::{
 };
 use cal_core::event_drop::{ask_along, stays_words, Along, DropPlace};
 use cal_core::event_removal::came_back_words;
-use cal_core::failure_words::{ask_loss, LossAccepted};
+use cal_core::failure_words::{ask_leave, ask_loss, LeavesSeries, LossAccepted};
 use cal_core::message::{key, Message};
 use cal_core::moved_words::{detached_words, ContainerNames, MovedRow};
+use cal_core::occurrence_moves::{occurrences_along, SeriesMove};
 use cal_core::operation::Asked;
 use cal_core::outcome::Outcome;
 use cal_core::question::{Choices, Halt, Said, Step};
 use cal_core::written_anew::on_its_own;
-use cal_core::{device_zone, override_id, Event, NewEvent, WriteRefusal};
+use cal_core::{
+    device_zone, override_id, series_master_id, split_override_id, Event, NewEvent, WriteRefusal,
+};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
+use crate::cache::series_rows;
 use crate::event_actions::{event_failed, refused};
 use crate::event_anew::{EventBrought, EventMoves};
 use crate::event_edit::{EventWritten, WrittenPart};
 use crate::event_save::{detach_occurrence, update_event, Detach, EventCreate, EventSave};
+use crate::event_versions;
 use crate::event_write::event_at_target;
 use crate::invitation_send::{after_save, offered};
 use crate::registry::calendar_not_routable;
@@ -73,8 +78,8 @@ impl EventMoves<'_> {
     /// A series asks how much of it goes along, which a drag cannot say. Then come the
     /// guests of what goes: whether they are told, where you are asked that, or whether it
     /// goes at all where its provider tells them by itself. Where the provider would lose
-    /// changed occurrences by it, it asks once more, after the provider turned it away
-    /// (250).
+    /// changed occurrences by it (250), or keeps none of them there, it asks once more,
+    /// after the provider turned it away.
     pub async fn drop(&self, drop: &EventToDrop, said: &Said) -> Step<EventBrought> {
         Box::pin(self.asked_and_dropped(drop, said)).await.into()
     }
@@ -120,11 +125,25 @@ impl EventMoves<'_> {
             end: there.end,
             ..event
         };
+        let leaves = LeavesSeries::answered(&said.answers).is_some();
+        // A changed occurrence by its own row.
+        let apart = split_override_id(&shown.id).ok().flatten();
+        let apart = apart.map(|(_, slot)| slot);
         let (write, landed) = match series {
             None => {
-                let event = dropped(shown.clone());
-                let before = Box::new(shown.clone());
-                (Write::InPlace { event, before }, there.start)
+                let write = match apart.filter(|_| leaves) {
+                    Some(leaves) => {
+                        let event = dropped(on_its_own(&shown));
+                        let event = self.as_it_leaves(&shown.id, event, &shown).await;
+                        let event = event.map_err(refused)?;
+                        Write::OfItsOwn { event, leaves }
+                    }
+                    None => Write::InPlace {
+                        event: dropped(shown.clone()),
+                        before: Box::new(shown.clone()),
+                    },
+                };
+                (write, there.start)
             }
             Some(series) => {
                 let by_date = calendar.recurrence_capabilities.ends_by_date;
@@ -132,8 +151,25 @@ impl EventMoves<'_> {
                 let title = shown.title.as_str();
                 match (drop.occurrence, Along::answered(&said.answers), whole) {
                     (Some(slot), Some(Along::Occurrence), _) => {
-                        let event = dropped(on_its_own(&shown));
-                        let write = self.one(&calendar, event, &shown, &series, slot)?;
+                        let mut event = dropped(on_its_own(&shown));
+                        let stays = !leaves && self.keeps_apart(&calendar, &series.id, slot)?;
+                        if leaves {
+                            let id = override_id(&series.id, slot);
+                            event = self
+                                .as_it_leaves(&id, event, &shown)
+                                .await
+                                .map_err(refused)?;
+                        }
+                        let write = match stays {
+                            true => Write::InPlace {
+                                event,
+                                before: Box::new(shown.clone()),
+                            },
+                            false => Write::OfItsOwn {
+                                event,
+                                leaves: slot,
+                            },
+                        };
                         (write, there.start)
                     }
                     (None, _, Ok((event, landed)))
@@ -142,8 +178,21 @@ impl EventMoves<'_> {
                         if event.start == series.start {
                             return Ok(is_there);
                         }
+                        let (registry, cache) = (self.writes.registry, self.writes.cache);
+                        let rows = series_rows(registry, cache, &series.calendar_id, &series.id);
+                        let rows = rows.map_err(refused)?.rows;
+                        let moved = SeriesMove {
+                            was: &series,
+                            on_clock: &series,
+                            minutes: None,
+                            now: &event,
+                            cut: series.start,
+                            whole: true,
+                            ends_by_date: by_date,
+                        };
                         let event = Event {
                             accepts_exception_loss: accepts_loss(said),
+                            moved_occurrences: occurrences_along(&moved, &rows, device),
                             ..event
                         };
                         let before = Box::new(series);
@@ -173,6 +222,11 @@ impl EventMoves<'_> {
             Err(err) => {
                 let facts = err.to_write_error();
                 let would_lose = facts.refusal == Some(WriteRefusal::ExceptionsWouldBeLost);
+                let crosses = facts.refusal == Some(WriteRefusal::OccurrenceCrossesNeighbour);
+                let can_leave = drop.occurrence.is_some() || apart.is_some();
+                if crosses && can_leave && !leaves {
+                    return Err(Halt::Ask(ask_leave(&shown.title, tells)));
+                }
                 return match facts.loss {
                     Some(loss) if would_lose && !accepts_loss(said) => {
                         Err(Halt::Ask(ask_loss(loss, &shown.title)))
@@ -194,30 +248,8 @@ impl EventMoves<'_> {
         })
     }
 
-    /// The occurrence of `series` at `slot`, changed to `event`: in its series where the
-    /// calendar keeps it there, or holds it changed already (79b); otherwise it leaves that.
-    fn one(
-        &self,
-        calendar: &CalendarRow,
-        event: Event,
-        shown: &Event,
-        series: &Event,
-        slot: DateTime<Utc>,
-    ) -> Result<Write, Halt> {
-        Ok(match self.keeps_apart(calendar, &series.id, slot)? {
-            true => Write::InPlace {
-                event,
-                before: Box::new(shown.clone()),
-            },
-            false => Write::OfItsOwn {
-                event,
-                leaves: slot,
-            },
-        })
-    }
-
-    /// Whether a change of the occurrence at `slot` stays in its series: its calendar keeps
-    /// changed ones there, or holds this one changed already.
+    /// Whether a change of the occurrence at `slot` stays in its series (79b): its calendar
+    /// keeps changed ones there, or holds this one changed already.
     pub(crate) fn keeps_apart(
         &self,
         calendar: &CalendarRow,
@@ -234,6 +266,21 @@ impl EventMoves<'_> {
         // One without a version is only here: a change of it waits, or was turned away.
         let is_there = |row: Event| row.etag.is_some() || row.pending.is_none();
         Ok(row.map_err(refused)?.is_some_and(is_there))
+    }
+
+    /// `edit` of the occurrence `id`, which leaves its series as that cannot hold it where it
+    /// is to go, from it as it was `shown`.
+    pub(crate) async fn as_it_leaves(
+        &self,
+        id: &str,
+        edit: Event,
+        shown: &Event,
+    ) -> cal_core::Result<Event> {
+        let account = self.writes.account_of(&shown.calendar_id);
+        let Some(adapter) = self.writes.registry.calendar_adapter(&account) else {
+            return Ok(edit);
+        };
+        event_versions::over_what_stands(adapter.as_ref(), id, &edit, shown).await
     }
 
     /// `tells`: its guests are to be told.
@@ -279,7 +326,7 @@ impl EventMoves<'_> {
                 };
                 let detach = Detach {
                     calendar_id: drop.calendar_id.clone(),
-                    series: drop.event_id.clone(),
+                    series: series_master_id(&drop.event_id).to_owned(),
                     occurrence: leaves,
                     event: create,
                     private_reminders: None,

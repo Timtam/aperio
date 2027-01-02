@@ -1538,6 +1538,10 @@ mod tests {
                 WriteRefusal::MeetingRuleNotStorable,
                 "meeting-rule-not-storable",
             ),
+            (
+                WriteRefusal::OccurrenceCrossesNeighbour,
+                "occurrence-crosses-neighbour",
+            ),
         ];
         assert_eq!(tokens.len() + 4, WriteRefusal::ALL.len());
         // A loss and a zone, which the adapters wrote into the detail until

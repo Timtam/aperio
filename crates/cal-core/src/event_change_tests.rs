@@ -1052,17 +1052,15 @@ fn a_series_with_changed_occurrences_is_not_moved_later() {
     assert!(waits(&series, None, true));
     let skipped = weekly(event(), vec![at(28, 9) + Duration::weeks(1)]);
     assert!(!waits(&skipped, Some(&moved(&skipped)), false));
-    // Another zone says how far they go along, where there are any.
-    let shifted = Event {
-        occurrence_shift_minutes: Some(60),
-        ..moved(&series)
-    };
-    assert!(waits(&series, Some(&shifted), false));
-    let stays = Event {
-        occurrence_shift_minutes: Some(60),
+    // Nor one that says where they go.
+    let along = Event {
+        moved_occurrences: vec![crate::MovedOccurrence {
+            from: at(28, 9),
+            to: at(28, 10),
+        }],
         ..renamed
     };
-    assert!(!waits(&series, Some(&stays), true));
+    assert!(!waits(&series, Some(&along), true));
 }
 
 /// A new weekly event Aperio named itself, as it waits to be created.

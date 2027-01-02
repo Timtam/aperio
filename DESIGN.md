@@ -1423,7 +1423,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   mailt, ist das Herauslösen eine Absage plus eine neue Einladung. Kann der
   Anbieter das geänderte Vorkommen IN der Serie halten, schreiben die
   Oberflächen jetzt genau das: eine echte Ausnahme (`RECURRENCE-ID` bei CalDAV,
-  eine Instanz bei Google). Ob er es kann, sagt der Kalender selbst
+  eine Instanz bei Google, das eigene Element des Vorkommens bei Exchange).
+  Ob er es kann, sagt der Kalender selbst
   (`stores_occurrence_exceptions`); wo er es nicht kann, bleibt es beim
   Herauslösen, und niemand rät. Die Entscheidung trifft EINE Regel im
   Kern (`EventMoves::keeps_apart` in `host-core`) für den Editor und das
@@ -1434,7 +1435,13 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   §3.8.4.4), mit dessen eigener Zonen-Schreibweise — die einzige, die gegen
   eine `VTIMEZONE` in derselben Ressource auflöst — und liest sie zur Probe
   zurück, bevor sie geschrieben wird. Lehnt der Anbieter ab, sagt Aperio es
-  (92) und löst nicht heimlich heraus. Seit 3.9b der Zeitzonen-Arbeit gilt
+  (92) und löst nicht heimlich heraus. Exchange lässt ein Vorkommen nicht auf
+  oder an einem Nachbarn seiner Serie vorbei
+  (`WriteRefusal::OccurrenceCrossesNeighbour`): Dann fragt Aperio, ob der Termin
+  seine Serie verlassen soll (`failure_words::ask_leave`), und nennt Absage und
+  neue Einladung, wo Gäste sie bekommen. Bis 2027-01-02 tat der Adapter es
+  ungefragt. Gelöst wird, was beim Anbieter steht, mit der Änderung darüber
+  (`event_versions::over_what_stands`). Seit 3.9b der Zeitzonen-Arbeit gilt
   das auch für die Kopien einer Gruppe, wenn „Nur diesen Termin“ mitgezogen
   wird (`cal_core::group_carry`, DESIGN-event-time-zone.md).
 - **Fremde Einladungen sind schreibgeschützt (77a, 83b, 84a):** Auf einem

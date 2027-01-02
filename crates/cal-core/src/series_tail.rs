@@ -8,7 +8,7 @@ use crate::rrule_parts::{parse_parts, part, rule_until_text, with_until};
 use crate::series_shift::begin_series_anew;
 use crate::series_split::{deleted_slots, rule_from_cut, SeriesSplitPlan};
 use crate::series_times::{carried_end, exceptions_at_new_time, SeriesClock};
-use crate::tail_exceptions::{tail_exceptions, TailExceptionsQuestion, TailSlot};
+use crate::tail_exceptions::{tail_exceptions, tail_places, TailExceptionsQuestion, TailSlot};
 use crate::{same_slot, EventRecurrence, SeriesShift, ShiftRefusal, Zone};
 
 /// An hourly rule a year ahead, a daily one into the next century: further on the end of a
@@ -339,22 +339,15 @@ pub fn tail_series(asked: &TailToWrite<'_>, device: Zone) -> Result<TailSeries, 
     })
 }
 
-/// The exceptions of the series that is written, by `rrule` in the zone `tzid`. Of a rule
-/// nobody can read here no occurrence is known: each one goes along by its time alone.
+/// The exceptions of the series that is written, by `rrule` in the zone `tzid`.
 fn exceptions_of(
     asked: &TailToWrite<'_>,
     rrule: &str,
     tzid: Option<&str>,
     device: Zone,
 ) -> Vec<DateTime<Utc>> {
-    let TailToWrite {
-        master,
-        plan,
-        cut,
-        to,
-        ..
-    } = asked;
-    let Some(old) = &master.series else {
+    let TailToWrite { plan, to, .. } = asked;
+    let Some(old) = asked.master.series else {
         return Vec::new();
     };
     let new = Series {
@@ -364,49 +357,106 @@ fn exceptions_of(
         all_day: to.all_day,
         tzid,
     };
-    if !old.is_read(device) || !new.is_read(device) {
-        let clock = new.clock(device);
-        let moved = exceptions_at_new_time(rrule, &plan.deleted, *cut, to.start, &clock);
-        let mut exceptions = [plan.standing.clone(), moved].concat();
-        exceptions.sort();
-        exceptions.dedup();
-        return exceptions;
+    let written = WrittenAnew {
+        old,
+        new,
+        cut: asked.cut,
+        whole: asked.whole,
+    };
+    let named = [&*plan.deleted, &*plan.standing].concat();
+    if let Some(mut question) = written.question(&named, device) {
+        question.deleted.clone_from(&plan.deleted);
+        question.standing.clone_from(&plan.standing);
+        return tail_exceptions(&question).exceptions;
     }
-    let (mut old_slots, mut slots) = (Vec::new(), Vec::new());
-    if let Some(last) = plan.deleted.iter().max() {
-        let margin = old.slot_margin();
-        old_slots = slots_between(&old.by_rule(), *cut - margin, *last + margin, device);
-        // As many of the new one, and at least past the last day that was deleted, as the
-        // date may have moved either way. A little more each time, until there are enough
-        // or it ends.
-        let from = to.start - new.slot_margin();
-        let mut reach = (*last).max(to.start) + (to.start - *cut).abs() + Duration::days(2) - from;
-        let mut found = None;
-        loop {
-            slots = slots_between(&new, from, from + reach, device);
-            let is_enough = slots.len() >= old_slots.len() || reach >= LONGEST_REACH;
-            if is_enough || found == Some(slots.len()) {
-                break;
+    let mut exceptions = written.by_time_alone(&named, device);
+    exceptions.sort();
+    exceptions.dedup();
+    exceptions
+}
+
+/// A series, `old`, and what it is written as from its occurrence at `cut` on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WrittenAnew<'a> {
+    pub old: Series<'a>,
+    pub new: Series<'a>,
+    pub cut: DateTime<Utc>,
+    /// All of it, from its own start (198).
+    pub whole: bool,
+}
+
+impl WrittenAnew<'_> {
+    /// Where the occurrences at `slots` stand in the new series. Those that name none of it
+    /// are left out.
+    pub(crate) fn places(
+        &self,
+        slots: &[DateTime<Utc>],
+        device: Zone,
+    ) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        match self.question(slots, device) {
+            Some(question) => tail_places(&question, slots),
+            None => {
+                let moved = self.by_time_alone(slots, device);
+                slots.iter().copied().zip(moved).collect()
             }
-            found = Some(slots.len());
-            reach = (reach * 4).min(LONGEST_REACH);
         }
     }
-    let answer = tail_exceptions(&TailExceptionsQuestion {
-        old_slots,
-        old_all_day: old.all_day,
-        old_tzid: old.tzid.map(str::to_owned),
-        old_rule: old.rrule.to_owned(),
-        tail: slots,
-        tail_rule: rrule.to_owned(),
-        tail_start: to.start,
-        tail_all_day: to.all_day,
-        tail_tzid: tzid.map(str::to_owned),
-        deleted: plan.deleted.clone(),
-        standing: plan.standing.clone(),
-        old_start: asked.whole.then(|| slot(*cut, &old.clock(device), device)),
-    });
-    answer.exceptions
+
+    /// Of a rule nobody can read here no occurrence is known: each slot goes along by its
+    /// time alone.
+    fn by_time_alone(&self, slots: &[DateTime<Utc>], device: Zone) -> Vec<DateTime<Utc>> {
+        let Self { new, cut, .. } = self;
+        exceptions_at_new_time(new.rrule, slots, *cut, new.start, &new.clock(device))
+    }
+
+    /// Both series as far as `named`, occurrences of the old one. `None` where one of the
+    /// rules cannot be read here.
+    fn question(&self, named: &[DateTime<Utc>], device: Zone) -> Option<TailExceptionsQuestion> {
+        let Self {
+            old,
+            new,
+            cut,
+            whole,
+        } = self;
+        if !old.is_read(device) || !new.is_read(device) {
+            return None;
+        }
+        let (mut old_slots, mut slots) = (Vec::new(), Vec::new());
+        if let Some(last) = named.iter().max() {
+            let margin = old.slot_margin();
+            old_slots = slots_between(&old.by_rule(), *cut - margin, *last + margin, device);
+            // As many of the new one, and at least past the last day that is named, as the
+            // date may have moved either way. A little more each time, until there are
+            // enough or it ends.
+            let from = new.start - new.slot_margin();
+            let moved = (new.start - *cut).abs();
+            let mut reach = (*last).max(new.start) + moved + Duration::days(2) - from;
+            let mut found = None;
+            loop {
+                slots = slots_between(&new.by_rule(), from, from + reach, device);
+                let is_enough = slots.len() >= old_slots.len() || reach >= LONGEST_REACH;
+                if is_enough || found == Some(slots.len()) {
+                    break;
+                }
+                found = Some(slots.len());
+                reach = (reach * 4).min(LONGEST_REACH);
+            }
+        }
+        Some(TailExceptionsQuestion {
+            old_slots,
+            old_all_day: old.all_day,
+            old_tzid: old.tzid.map(str::to_owned),
+            old_rule: old.rrule.to_owned(),
+            tail: slots,
+            tail_rule: new.rrule.to_owned(),
+            tail_start: new.start,
+            tail_all_day: new.all_day,
+            tail_tzid: new.tzid.map(str::to_owned),
+            deleted: named.to_vec(),
+            standing: Vec::new(),
+            old_start: whole.then(|| slot(*cut, &old.clock(device), device)),
+        })
+    }
 }
 
 /// The occurrences of `series` between `from` and `to`, and the days they fall on.
