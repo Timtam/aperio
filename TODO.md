@@ -1103,6 +1103,63 @@ nichts; die Liste sagt, was bekannt ist.
 - [ ] Meetings mit Zoom, Teams und Google Meet: je ein Adapter, wenn sie gebraucht
   werden (A4, §11.1). Einstieg: `aperio-cal/webex` als Vorbild, `crates/vc-core`.
 - [ ] (optional) Raumverwaltung für Videokonferenzen (A4, §11.2).
+- [ ] **OpenTodo als Aufgabenadapter** (Toni, 2027-01-02; Recherche am selben Tag,
+  nur gelesen, nichts an einem Server ausprobiert). Als Erstes von beiden.
+  OpenTodo (<https://github.com/OpenTodoApp/OpenTodo>) läuft auf dem eigenen
+  Server. Die REST-Schnittstelle `/api/v1` ist für fremde Apps beschrieben und
+  wächst innerhalb von 1.x nur (`docs/build-a-client.md`, `docs/api.md`,
+  `docs/stability.md`, `docs/openapi.json`).
+  - [ ] Anmeldung mit Serveradresse und einem API-Token aus den Einstellungen
+    (Umfang `full`). Die Anmeldung über einen Code auf einem zweiten Gerät gibt
+    es auch, sie passte zum Tablet; sie kann später kommen.
+  - [ ] Listen mit Ebenen, der Eingang je Arbeitsbereich, Abschnitte, Aufgaben,
+    Unteraufgaben, geplanter Tag und Frist getrennt, Zuständige, Erinnerungen als
+    eigene Datensätze. Wiederholungen stehen dort als englische Wendung und
+    müssen übersetzt werden; die nächste Runde macht der Server.
+  - [ ] Anlegen mit `Idempotency-Key` (passt zu `NewTask.key`), Ändern schickt nur
+    die geänderten Felder. Einen Versionsvergleich gibt es für Aufgaben nicht: Je
+    Feld gilt das Letzte. Ein Filter „geändert seit“ fehlt ebenfalls, also wird je
+    Projekt ganz gelesen; der Zeiger von `/sync` kann später dazukommen.
+  - [ ] Konten mit Ende-zu-Ende-Verschlüsselung erkennen und mit einem Satz
+    ablehnen.
+  - OpenTodo steht unter AGPL-3.0: den Adapter nur nach der Beschreibung bauen und
+    weder Code noch die Grammatik der Wiederholungen oder deren Testdaten übernehmen.
+  - OpenTodo Family braucht nichts Eigenes: Hausarbeiten, Einkäufe, Mahlzeiten und
+    Termine sind dort gewöhnliche OpenTodo-Aufgaben.
+  - Nach dem Quelltext geht es heute schon über den CalDAV-Adapter (CalDAV am
+    Server einschalten, App-Passwort anlegen), aber ohne Abschnitte, Zuständige und
+    Erinnerungen. Ein geplanter Tag ohne Frist geht als bloßes `DTSTART` hinaus und
+    steht dort ohne Datum; ein Tag ohne Frist von dort erscheint hier als Frist.
+  - Geschätzter Umfang: das Anderthalb- bis Zweifache des Todoist-Adapters.
+- [ ] **Yuvomi als Adapter, erst Aufgaben, dann Kalender** (Toni, 2027-01-02;
+  Recherche am selben Tag, nur gelesen, nichts an einem Server ausprobiert). Nach
+  OpenTodo. Yuvomi (<https://github.com/ulsklyc/yuvomi>) ist ein Familienplaner auf
+  dem eigenen Server. CalDAV bietet er selbst nicht an, er ist dort nur Client.
+  `/api/v1` liest und schreibt, andere Apps sind erwünscht, und Abgekündigtes läuft
+  mindestens 90 Tage weiter (`docs/SCOPE.md`). Das OpenAPI-Dokument gibt ein Server
+  nur Verwaltern, eine feste Fassung liegt in `ulsklyc/yuvomi-ios`
+  (`Spec/openapi.json`).
+  - [ ] Anmeldung: Ein API-Token passt in das heutige Formular, aber nur ein
+    Verwalter kann es anlegen. Besser für alle anderen ist der Kopplungscode aus der
+    Web-App (fünf Minuten gültig, einmal), dafür braucht das Kontoformular einen
+    neuen Schritt. Der Schlüssel verfällt nach 90 Tagen ohne Nutzung und bei jeder
+    Passwortänderung.
+  - [ ] Aufgaben: ein Topf je Haushalt, die Kategorien werden zu Abschnitten.
+    Unteraufgaben kosten eine Anfrage je Elternaufgabe. Die nächste Runde legt der
+    Server an, Aperio darf es nicht auch tun. Fällt die Fälligkeit weg, löscht der
+    Server die Erinnerungen aller Mitglieder daran.
+  - [ ] Kalender: Serien kommen als fertige Termine, einzelne Termine und „dieser
+    und alle folgenden“ haben eigene Wege. Eine eigene Zeitzone je Termin gibt es
+    nicht, nur die Ortszeit des Haushalts: Vor dem Speichern fragen, wenn eine andere
+    gewählt ist.
+  - [ ] Änderungen: Kein Verlauf und keine Löschungen. `GET /dashboard/versions` nennt
+    je Bereich eine Zahl; erst wenn sie sich bewegt, wird neu gelesen. Höchstens 300
+    Anfragen je Minute. Gleichzeitige Änderungen prüft der Server nicht, das Letzte
+    gilt.
+  - Kontakte zuletzt oder gar nicht: eine Anfrage je Kontakt, und Firma, Titel und
+    Website sind nur lesbar.
+  - Geschätzter Umfang: mit Aufgaben und Kalendern das Zwei- bis Dreifache des
+    Todoist-Adapters.
 - [ ] Mini-Kalender in der Seitenleiste, ein- und ausblendbar, für schnelle Navigation
   (B4, §5.3).
 - [ ] Anhänge an Terminen und die Suche darin (B6, §13.1), nur falls Anhänge überhaupt
