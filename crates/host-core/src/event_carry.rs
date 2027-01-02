@@ -5,13 +5,13 @@
 
 use cal_core::attendee_notice::{invitation_locked, NoticeCalendar, NoticeEvent};
 use cal_core::event_removal::came_back_words;
-use cal_core::failure_words::{write_failure_reason, Failure, LossAccepted};
+use cal_core::failure_words::{write_failure_reason, Failure, LeavesSeries, LossAccepted};
 use cal_core::group_carry::{
     Carrying, CopyChange, CopyGets, OtherCopy, Reach, Stays, Write, ZonesTaken,
 };
 use cal_core::group_carry_words::{
-    ask_again, ask_carry, ask_losses, done_words, regroup_failed_words, tied_words, Again,
-    CopySaid, Named, Other,
+    ask_again, ask_carry, ask_leaves, ask_losses, done_words, regroup_failed_words, tells_guests,
+    tied_words, Again, CopySaid, Named, Other,
 };
 use cal_core::message::Message;
 use cal_core::moved_words::{detached_words, ContainerNames, MovedRow};
@@ -19,8 +19,9 @@ use cal_core::operation::Asked;
 use cal_core::question::{Ahead, Choices, Halt, Question, Said, Step};
 use cal_core::written_anew::{Here, Target};
 use cal_core::{
-    device_zone, series_master_id, Event, EventGroup, EventRecurrence, EventZoneCalendar,
-    EventZoneDevice, Landed, SeriesLoss, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
+    device_zone, override_id, series_master_id, Event, EventGroup, EventRecurrence,
+    EventZoneCalendar, EventZoneDevice, Landed, NewEvent, SeriesLoss, WriteError, WriteRefusal,
+    OVERRIDE_ID_MARKER,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -97,8 +98,11 @@ pub struct CarriedSoFar {
     pub group: String,
     /// Not written yet: they failed.
     pub left: Vec<CopyLeft>,
-    /// Not written yet: their provider would lose occurrences by it.
+    /// Not written yet: their provider would lose occurrences by it, or not hold the changed
+    /// one in its series.
     pub losing: Vec<CopyLeft>,
+    /// The guests that can be told are.
+    pub tells: bool,
     /// What nobody was told yet.
     pub untold: Untold,
 }
@@ -115,6 +119,10 @@ pub struct CopyLeft {
     pub took_place: Option<TakesPlace>,
     /// You know that so many of its changed occurrences go.
     pub loses: u32,
+    /// Its provider does not hold the occurrence in its series there: it becomes an event of
+    /// its own.
+    #[serde(default)]
+    pub leaves: bool,
 }
 
 /// When all of a copy takes place. A move back over deleted dates, or onto another clock, can
@@ -178,11 +186,28 @@ struct Planned {
     gets: CopyGets,
 }
 
+/// What you agreed to for all copies.
+#[derive(Clone, Copy, Default)]
+struct Agreed {
+    /// A provider may lose occurrences by it.
+    loses: bool,
+    /// The guests that can be told are.
+    tells: bool,
+}
+
+/// What the change costs in the calendar of a copy.
+enum Cost {
+    /// Its provider would lose occurrences by it.
+    Loses(SeriesLoss),
+    /// The occurrence has to leave its series. `tells`: its guests hear of it.
+    Leaves { tells: bool },
+}
+
 /// What a write came to.
 enum Became {
     Written(Box<Written>),
-    /// Its provider would lose occurrences by it. Nothing is written.
-    Loses(SeriesLoss),
+    /// To be asked about first. Nothing is written.
+    Asks(Cost),
     Failed {
         reason: Message,
         may_stand: bool,
@@ -207,7 +232,7 @@ struct Pass {
     lines: Message,
     saved: Vec<Event>,
     left: Vec<CopyLeft>,
-    losing: Vec<(CopyLeft, String, SeriesLoss)>,
+    losing: Vec<(CopyLeft, String, Cost)>,
     made: Vec<CopyMade>,
     /// Something went otherwise than you were told.
     is_to_read: bool,
@@ -235,6 +260,7 @@ impl Carry<'_> {
             target: &copy.target,
             ends_by_date: copy.calendar.recurrence_capabilities.ends_by_date,
             keeps_changed: copy.calendar.inner.stores_occurrence_exceptions,
+            leaves: copy.left.leaves,
         })
     }
 
@@ -392,6 +418,7 @@ impl EventMoves<'_> {
                 may_stand: false,
                 took_place: None,
                 loses: 0,
+                leaves: false,
             };
             let other = match self.read_copy(left, calendar)? {
                 Found::ReadOnly => Other::ReadOnly,
@@ -407,8 +434,11 @@ impl EventMoves<'_> {
                     Other::Gets(Box::new(planned[planned.len() - 1].1.gets.clone()))
                 }
             };
-            let calendar = calendar.inner.name.clone();
-            named.push(Named { calendar, other });
+            named.push(Named {
+                calendar: calendar.inner.name.clone(),
+                told_by: NoticeCalendar::from(&calendar.inner),
+                other,
+            });
         }
         // A cut is held against the series as it stands at its provider, before what you
         // agreed to is: that may have made another question of it.
@@ -437,6 +467,10 @@ impl EventMoves<'_> {
         if !said.go {
             return Err(Halt::Ready(then));
         }
+        let agreed = Agreed {
+            loses: false,
+            tells: tells_guests(&question, &said.answers),
+        };
         let mut pass = Pass::default();
         for (at, mut it) in planned {
             if !named[at].is_target() {
@@ -452,24 +486,29 @@ impl EventMoves<'_> {
                     let name = it.copy.calendar.inner.name.clone();
                     pass.failed(it.copy.left, &name, reason_of(&err));
                 }
-                None => self.write_one(carry, it, false, &mut pass).await,
+                None => self.write_one(carry, it, agreed, &mut pass).await,
             }
         }
-        Ok(self.told(carry, &group.id, Untold::default(), pass))
+        let told = (Untold::default(), agreed.tells);
+        Ok(self.told(carry, &group.id, told, pass))
     }
 
-    /// After a question about copies that would lose occurrences, or what failed again.
+    /// After a question about copies the change costs something, or what failed again.
     async fn next_pass(
         &self,
         carry: &Carry<'_>,
         so_far: &CarriedSoFar,
         said: &Said,
     ) -> Result<ChangeCarried, Halt> {
-        let accepts = LossAccepted::answered(&said.answers).is_some();
+        let agreed = Agreed {
+            loses: LossAccepted::answered(&said.answers).is_some(),
+            tells: so_far.tells,
+        };
+        let goes = agreed.loses || LeavesSeries::answered(&said.answers).is_some();
         let mut pass = Pass::default();
         let list: &[CopyLeft] = if !so_far.losing.is_empty() {
             pass.left.clone_from(&so_far.left);
-            match accepts {
+            match goes {
                 true => &so_far.losing,
                 false => {
                     for copy in &so_far.losing {
@@ -519,9 +558,10 @@ impl EventMoves<'_> {
             return Err(Halt::Ready(then));
         }
         for it in planned {
-            self.write_one(carry, it, accepts, &mut pass).await;
+            self.write_one(carry, it, agreed, &mut pass).await;
         }
-        Ok(self.told(carry, &so_far.group, so_far.untold.clone(), pass))
+        let told = (so_far.untold.clone(), agreed.tells);
+        Ok(self.told(carry, &so_far.group, told, pass))
     }
 
     fn read_copy(&self, left: CopyLeft, calendar: &CalendarRow) -> Result<Found, Halt> {
@@ -572,8 +612,12 @@ impl EventMoves<'_> {
     }
 
     /// Write what a copy gets, and note what became of it.
-    async fn write_one(&self, carry: &Carry<'_>, it: Planned, accepts: bool, pass: &mut Pass) {
+    async fn write_one(&self, carry: &Carry<'_>, it: Planned, agreed: Agreed, pass: &mut Pass) {
         let Planned { copy, gets } = it;
+        let agreed = Agreed {
+            tells: gets.notice(&copy.target.notice).tells(agreed.tells),
+            ..agreed
+        };
         let name = copy.calendar.inner.name.clone();
         let mut left = copy.left.clone();
         // It moved ahead with the write whose answer was lost.
@@ -613,7 +657,7 @@ impl EventMoves<'_> {
             }
             _ => None,
         };
-        match Box::pin(self.write_copy(carry, copy, write, accepts)).await {
+        match Box::pin(self.write_copy(carry, copy, write, agreed)).await {
             Became::Written(written) => {
                 let Written { saved, made, said } = *written;
                 pass.written += 1;
@@ -623,7 +667,10 @@ impl EventMoves<'_> {
                     pass.tell(said);
                 }
             }
-            Became::Loses(loss) => pass.losing.push((left, name, loss)),
+            Became::Asks(cost) => {
+                left.leaves = matches!(cost, Cost::Leaves { .. });
+                pass.losing.push((left, name, cost));
+            }
             Became::Failed { reason, may_stand } => {
                 left.may_stand |= may_stand;
                 // One that surely did not arrive says nothing of the one before it.
@@ -639,12 +686,16 @@ impl EventMoves<'_> {
         carry: &Carry<'_>,
         copy: Copy,
         write: Write,
-        accepts: bool,
+        agreed: Agreed,
     ) -> Became {
+        let Agreed { loses, tells } = agreed;
         let name = copy.calendar.inner.name.as_str();
         let of_its_own = |event: &Event, changed| EventCreate {
             calendar_id: copy.event.calendar_id.clone(),
-            event: event_at_target(event, changed, false),
+            event: NewEvent {
+                send_invitations: tells,
+                ..event_at_target(event, changed, false)
+            },
             use_calendar_defaults: false,
             may_wait: true,
             asked: Asked::default(),
@@ -659,12 +710,12 @@ impl EventMoves<'_> {
         match write {
             Write::Nothing | Write::Stays(_) => Became::Written(Box::default()),
             Write::Over { before, event } => {
-                let in_series = event.id.contains(OVERRIDE_ID_MARKER);
                 let may_ask = event.recurrence.is_some();
+                let hear = tells && !event.attendees.is_empty() && !event.invites_by_file;
                 let save = EventSave {
                     event: Event {
-                        send_invitations: false,
-                        accepts_exception_loss: may_ask && accepts,
+                        send_invitations: tells,
+                        accepts_exception_loss: may_ask && loses,
                         ..*event
                     },
                     previous_calendar_id: None,
@@ -675,18 +726,34 @@ impl EventMoves<'_> {
                 };
                 let saved = match update_event(&self.writes, save).await {
                     Ok(saved) => saved,
-                    Err(err) => return not_written(&err.to_write_error(), may_ask && !accepts),
+                    Err(err) => {
+                        let failure = err.to_write_error();
+                        if failure.refusal == Some(WriteRefusal::OccurrenceCrossesNeighbour) {
+                            return Became::Asks(Cost::Leaves { tells: hear });
+                        }
+                        return not_written(&failure, may_ask && !loses);
+                    }
                 };
-                // Exchange may give an occurrence back as an event of its own (79b).
-                let left_series = in_series && !saved.id.contains(OVERRIDE_ID_MARKER);
-                let is_new = carry.is_from_there() || left_series;
                 Became::Written(Box::new(Written {
-                    said: back(&saved).then(kept(&saved)),
-                    made: is_new.then(|| saved.clone()),
+                    said: back(&saved),
+                    made: carry.is_from_there().then(|| saved.clone()),
                     saved: vec![saved],
                 }))
             }
-            Write::OfItsOwn { slot, event } => {
+            Write::OfItsOwn {
+                slot,
+                before,
+                event,
+            } => {
+                let mut event = *event;
+                if copy.left.leaves {
+                    // Its provider may hold more of it than was read.
+                    let id = override_id(&copy.event.id, slot);
+                    event = match self.as_it_leaves(&id, event, &before).await {
+                        Ok(event) => event,
+                        Err(err) => return not_written(&err.to_write_error(), false),
+                    };
+                }
                 let detach = Detach {
                     calendar_id: copy.event.calendar_id.clone(),
                     series: copy.event.id.clone(),
@@ -716,8 +783,7 @@ impl EventMoves<'_> {
                 let split = SeriesSplit {
                     head_rule,
                     cut_at: cut,
-                    // The guests heard of the change from the event it was made on.
-                    tells: false,
+                    tells,
                     tail: of_its_own(&event, changed),
                     private_reminders: None,
                     kept: copy.kept,
@@ -763,8 +829,14 @@ impl EventMoves<'_> {
     }
 
     /// Tie together what is one appointment from here on, and say what became of it all, or
-    /// ask about the copies that would lose occurrences first.
-    fn told(&self, carry: &Carry<'_>, group: &str, untold: Untold, pass: Pass) -> ChangeCarried {
+    /// ask about the copies it costs something first.
+    fn told(
+        &self,
+        carry: &Carry<'_>,
+        group: &str,
+        (untold, tells): (Untold, bool),
+        pass: Pass,
+    ) -> ChangeCarried {
         let Pass {
             written,
             lines,
@@ -788,11 +860,27 @@ impl EventMoves<'_> {
             group: group.to_owned(),
             left,
             losing,
+            tells,
             untold,
         };
         if !losing.is_empty() {
-            let names = losing.iter().map(|(_, name, loss)| (name.clone(), *loss));
-            let question = ask_losses(&names.collect::<Vec<_>>());
+            // One change brings up only the one or the other: occurrences are lost where the
+            // series changes, and one alone leaves it.
+            let mut losses = Vec::new();
+            let (mut leaving, mut hear) = (Vec::new(), false);
+            for (_, name, cost) in &losing {
+                match cost {
+                    Cost::Loses(loss) => losses.push((name.clone(), *loss)),
+                    Cost::Leaves { tells } => {
+                        leaving.push(name.clone());
+                        hear |= tells;
+                    }
+                }
+            }
+            let question = match losses.is_empty() {
+                true => ask_leaves(&leaving, hear),
+                false => ask_losses(&losses),
+            };
             let losing = losing.into_iter().map(|(copy, ..)| copy).collect();
             let untold = Untold {
                 written,
@@ -879,7 +967,7 @@ fn reason_of(err: &cal_core::Error) -> Message {
 fn not_written(failure: &WriteError, may_ask: bool) -> Became {
     let would_lose = failure.refusal == Some(WriteRefusal::ExceptionsWouldBeLost);
     match failure.loss {
-        Some(loss) if would_lose && may_ask => Became::Loses(loss),
+        Some(loss) if would_lose && may_ask => Became::Asks(Cost::Loses(loss)),
         _ => Became::Failed {
             reason: write_failure_reason(&Failure::from(failure)),
             may_stand: failure.landed() != Landed::Never,

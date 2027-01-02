@@ -516,6 +516,112 @@ fn a_turn_is_over_once_the_task_is_on_a_later_one() {
     assert!(!named.is_past(&on(day(14)), true));
 }
 
+/// Which turn comes next of a repeat nobody can read is not known: on another day it is asked
+/// about, and another time of the same day is another turn as well.
+#[test]
+fn a_repeat_nobody_can_read_has_turns_too() {
+    let at = |date, hour| Task {
+        scheduled_date: date,
+        scheduled_time: chrono::NaiveTime::from_hms_opt(hour, 0, 0),
+        unread_repeat: Some(crate::UnreadRepeat::Unsaid),
+        ..task("t")
+    };
+    let open = at(day(7), 9);
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    assert!(done.completes_a_turn());
+    let cases = [
+        (at(day(7), 9), false, Turn::Same),
+        (at(day(7), 9), true, Turn::Same),
+        (at(day(7), 10), false, Turn::Unknown),
+        (at(day(7), 10), true, Turn::Over),
+        (at(day(8), 9), false, Turn::Unknown),
+        (at(day(8), 9), true, Turn::Over),
+        (at(day(7), 8), true, Turn::Unknown),
+        (at(None, 9), true, Turn::Unknown),
+    ];
+    for (row, sent, turn) in cases {
+        let on = (row.scheduled_date, row.scheduled_time);
+        assert_eq!(done.turn(&row, sent), turn, "{on:?} {sent}");
+    }
+    // Planned for a day without a time, it is on the turn of its deadline.
+    let due = |planned, hour| Task {
+        scheduled_date: planned,
+        deadline_date: day(7),
+        deadline_time: chrono::NaiveTime::from_hms_opt(hour, 0, 0),
+        scheduled_time: None,
+        ..open.clone()
+    };
+    let done_by = |due: Task| edited(&due, |t| t.status = TaskStatus::Completed);
+    let turn = |from, row: &Task| done_by(from).turn(row, true);
+    assert_eq!(turn(due(day(7), 8), &due(day(7), 12)), Turn::Over);
+    assert_eq!(turn(due(day(7), 8), &due(day(8), 8)), Turn::Over);
+    // To plan it is not to complete it, nor is to put its deadline off.
+    let timed = |task: Task| Task {
+        scheduled_time: open.scheduled_time,
+        ..task
+    };
+    let later = timed(due(day(7), 20));
+    assert_eq!(turn(timed(due(day(7), 12)), &later), Turn::Unknown);
+    assert_eq!(turn(due(None, 8), &due(day(7), 8)), Turn::Unknown);
+    // What Aperio itself did to it is known as with any other.
+    let made = MadeFrom::new(open.clone(), &open, []);
+    let (before, mut over) = (Turns::default(), Turns::default());
+    over.arrived(&done, &at(day(7), 10));
+    let next = at(day(7), 10);
+    assert_eq!(made.turn(&open, &next, &before, &over), Turn::Over);
+    assert_eq!(made.turn(&open, &next, &before, &before), Turn::Unknown);
+}
+
+/// Its times are those of the turn as well: they go when that is over, and come back when it
+/// is opened again.
+#[test]
+fn the_times_of_a_turn_nobody_can_read_are_its_own() {
+    use TaskField::{ScheduledTime, Status, Title};
+    let at = |hour| Task {
+        scheduled_date: day(7),
+        scheduled_time: chrono::NaiveTime::from_hms_opt(hour, 0, 0),
+        unread_repeat: Some(crate::UnreadRepeat::Unsaid),
+        ..task("t")
+    };
+    let (open, next) = (at(8), at(12));
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    let again = edited(&done.over(&open), |t| t.status = TaskStatus::Open);
+    let again = again.once_landed(&done, &next);
+    assert_eq!(again.fields, [Status, ScheduledTime]);
+    let Remaining::Send(sent) = again.remaining(Some(&next)) else {
+        panic!("it goes back");
+    };
+    assert_eq!(sent.scheduled_time, open.scheduled_time);
+
+    let gone = TaskChange::deletion(done.over(&open)).once_landed(&done, &next);
+    assert!(matches!(gone.remaining(Some(&next)), Remaining::Send(_)));
+
+    let more = edited(&open, |t| {
+        t.status = TaskStatus::Completed;
+        t.scheduled_time = chrono::NaiveTime::from_hms_opt(8, 30, 0);
+        t.title = "Mine".into();
+    });
+    let left = more.clone().past_its_turn(&next).unwrap();
+    assert_eq!(left.fields, [Title]);
+    // The time it was before is still to be changed.
+    let tomorrow = Task {
+        scheduled_date: day(8),
+        ..open.clone()
+    };
+    let left = more.past_its_turn(&tomorrow).unwrap();
+    assert_eq!(left.fields, [Title, ScheduledTime]);
+
+    // A change from before its provider's task was read again does not say that it repeats.
+    let unaware = |task: Task| Task {
+        unread_repeat: None,
+        recurrence: None,
+        ..task
+    };
+    let done = edited(&unaware(open.clone()), |t| t.status = TaskStatus::Completed);
+    assert_eq!(done.turn(&open, false), Turn::Same);
+    assert!(matches!(done.remaining(Some(&open)), Remaining::Send(_)));
+}
+
 /// Where Aperio creates the next turn itself, the task stays where it is: another
 /// day is somebody's doing, and it is the same turn.
 #[test]

@@ -1470,8 +1470,10 @@ Zu 4e ohne Rückfrage festgelegt (Toni kann es ändern):
 - Ein Herauslösen nimmt die Zonen der Zeile wörtlich; einer alten Zeile ohne
   Zone (vor dem ersten Abruf) schlägt es die der Serie nicht nach, wie in 4b
   entschieden.
-- `take_kept_content` nimmt die Zonen aus der Änderung, nie aus der Kopie des
-  Servers, deren Ausnahme keine trägt; sein Kommentar sagt es.
+- `take_kept_content` nahm die Zonen aus der Änderung, nie aus der Kopie des
+  Servers, deren Ausnahme keine trägt. Seit 2027-01-02 gibt es weder diese
+  Funktion noch das stille Herauslösen im Adapter: Der Kern fragt und löst selbst
+  (DESIGN.md, 79b).
 - Die Hilfeseite sagte für Exchange zuerst nur, was Aperio tut (keine Zone
   an einem einzeln geänderten Termin schreiben), nicht, was Exchange danach
   hält: Das maß erst L-o (Prüfrunde 1 von 4e). Seit F7 sagt sie auch das.

@@ -446,35 +446,6 @@ async fn a_question_about_its_slot_names_the_mail() {
     assert_eq!(asked.last(), Some(&deleted), "{asked:?}");
 }
 
-/// Exchange makes a changed occurrence an event of its own where it may not stand in its
-/// series. What is left of it there is deleted later, and guests who were invited to the
-/// event hear that, by your one word on the save.
-#[tokio::test]
-async fn guests_hear_that_an_occurrence_set_apart_is_off() {
-    for tells in [true, false] {
-        let diary = Diary {
-            sets_apart: true,
-            ..Diary::default()
-        };
-        let f = Fixture::with(diary, &[moved_occurrence()]);
-        f.diary.elsewhere(&moved_occurrence().id, guest);
-        f.reads_all();
-        f.listed_as(|calendar| calendar.supports_scheduling = true);
-        let told = |row: &mut Event| {
-            row.title = "Retro".into();
-            row.send_invitations = tells;
-        };
-        let saved = f.saves(&moved_occurrence().id, told).await.unwrap();
-        assert!(saved.original_left_in.is_some());
-        f.diary.asked();
-        let asked = f.later().await;
-        let told = if tells { ", told" } else { "" };
-        let deleted = format!("delete {} in {CAL}{told}", moved_occurrence().id);
-        assert_eq!(asked.last(), Some(&deleted), "{asked:?}");
-        assert!(f.states().iter().all(|state| !state.is_open()));
-    }
-}
-
 /// Two occurrences of one series, each an event of its own.
 #[tokio::test]
 async fn two_of_one_series_wait() {

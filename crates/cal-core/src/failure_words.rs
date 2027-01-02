@@ -238,6 +238,7 @@ const fn refusal_word(refusal: WriteRefusal) -> &'static str {
         WriteRefusal::EarlierChangeWaits => "earlierChangeWaits",
         WriteRefusal::SubtasksBelow => "subtasksBelow",
         WriteRefusal::MeetingRuleNotStorable => "meetingRuleNotStorable",
+        WriteRefusal::OccurrenceCrossesNeighbour => "occurrenceCrossesNeighbour",
     }
 }
 
@@ -679,6 +680,34 @@ pub fn ask_loss(loss: SeriesLoss, title: &str) -> Question {
     }
 }
 
+/// An occurrence leaves its series, as that cannot hold it where it is to go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeavesSeries;
+
+impl Choices for LeavesSeries {
+    const QUESTION: &'static str = "leaves_series";
+    const ALL: &'static [Self] = &[Self];
+
+    fn id(self) -> &'static str {
+        "yes"
+    }
+}
+
+/// Whether the occurrence `title` is to become an event of its own: its provider turned it
+/// away ([`WriteRefusal::OccurrenceCrossesNeighbour`]), and nothing is written yet. `tells`:
+/// its guests are told, and hear of the one and of the other.
+pub fn ask_leave(title: &str, tells: bool) -> Question {
+    let of = |word: &str| key(format!("dialogs.event.leavesSeries.{word}"));
+    let mut text = Message::from(of("message").with("title", title));
+    if tells {
+        text = text.then(of("guests"));
+    }
+    Question {
+        then: Some(Ahead::default()),
+        ..LeavesSeries::ask(of("title"), text).or(LeavesSeries.choice(of("confirm")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1018,6 +1047,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_occurrence_is_asked_whether_it_leaves_its_series() {
+        let question = ask_leave("Standup", false);
+        let text = say("de", &question.text);
+        assert!(text.contains("„Standup“"), "{text}");
+        assert!(!text.contains("Teilnehmer"), "{text}");
+        assert!(!question.choices[0].destructive);
+        let told = say("de", &ask_leave("Standup", true).text);
+        assert!(told.starts_with(&text) && told.contains("Absage"), "{told}");
     }
 
     #[test]

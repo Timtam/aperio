@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use cal_core::operation::{
-    can_wait, is_own_name, Change, Item, MailConsent, Next, OperationKind, OperationState,
-    Remaining, SavedBy, Subject,
+    can_wait, is_own_name, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy,
+    Subject,
 };
 use cal_core::{Error, ErrorClass, Landed, WriteError, WriteRefusal};
 use rusqlite::Connection;
@@ -944,7 +944,7 @@ impl Operations {
         now: i64,
     ) -> DbResult<bool> {
         let mut kept = false;
-        let left = row.map(|row| row.left_undone(saved));
+        let left = row.map(|row| row.left_undone());
         for undone in left.unwrap_or_default() {
             let key = T::key(tx, (account, list), undone.item.id())?;
             let waiting = journal::of_item::<Change<T>>(tx, account, list, &key)?;
@@ -956,7 +956,6 @@ impl Operations {
             let mut op = Operation::new(account, list, &key, deletion, now);
             op.made_for = self.account_state(tx, account)?;
             op.tells = undone.tells;
-            op.mail = undone.is_agreed.then_some(MailConsent::Given);
             journal::put(tx, &op)?;
             kept = true;
         }

@@ -294,7 +294,12 @@
       "send_invitations": true,
       "truncate_tail_overrides": true,
       "accepts_exception_loss": true,
-      "occurrence_shift_minutes": 60,
+      "moved_occurrences": [
+        {
+          "from": "2026-08-31T08:00:00Z",
+          "to": "2026-09-01T08:00:00Z"
+        }
+      ],
       "deletions_not_restored": [
         "2026-08-24T08:00:00Z"
       ],

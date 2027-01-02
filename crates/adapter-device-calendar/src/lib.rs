@@ -556,7 +556,7 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
-        occurrence_shift_minutes: None,
+        moved_occurrences: Vec::new(),
         deletions_not_restored: Vec::new(),
         deletions_left: Vec::new(),
         last_look_error: None,
@@ -711,6 +711,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         // the OS still owns the recurrence lifecycle (see the device-account skip
         // in host_core::task_write / the reminder enumerator).
         recurrence: d.recurrence.as_deref().and_then(rrule_to_task_recurrence),
+        unread_repeat: None,
         resurface_date: None,
         moved_from: Default::default(),
         series_id: None,

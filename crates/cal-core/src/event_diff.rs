@@ -273,39 +273,6 @@ pub fn changed_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
     )
 }
 
-/// `edit`, with the content it left alone taken from `provider`: the title,
-/// description, location and reminders named in [`Event::keep_fields`], and
-/// the invitees when [`Event::keep_attendees`] says the edit did not change
-/// them.
-///
-/// For a write that CREATES what the edit describes rather than updating a
-/// field at a time — an Exchange exception Exchange will not move is created
-/// again as a single — so what the user did not touch is the provider's, not
-/// whatever this device's copy said. The slot is always the edit's, its zones
-/// too: it is one fact, and a create exists to put it somewhere new. A
-/// reminder only this device keeps (app start) stays with the edit, since the
-/// provider never had it.
-pub fn take_kept_content(edit: &Event, provider: &Event) -> Event {
-    let kept = |field: EventField| edit.keep_fields.contains(&field);
-    let mut out = edit.clone();
-    if kept(EventField::Title) {
-        out.title = provider.title.clone();
-    }
-    if kept(EventField::Description) {
-        out.description = provider.description.clone();
-    }
-    if kept(EventField::Location) {
-        out.location = provider.location.clone();
-    }
-    if kept(EventField::Reminders) {
-        out.reminders = provider_reminders(provider, edit);
-    }
-    if edit.keep_attendees {
-        out.attendees = provider.attendees.clone();
-    }
-    out
-}
-
 /// When an event takes place and how it repeats. One thing: a start somebody
 /// else moved does not fit the end or the repeat the user typed.
 const SLOT: [EventField; 6] = [
@@ -434,7 +401,7 @@ pub fn laid_over(edit: &Event, opened: &Event, now: &Event, by: ChangedBy) -> Op
         send_invitations: edit.send_invitations,
         truncate_tail_overrides: edit.truncate_tail_overrides,
         accepts_exception_loss: edit.accepts_exception_loss,
-        occurrence_shift_minutes: edit.occurrence_shift_minutes,
+        moved_occurrences: edit.moved_occurrences.clone(),
         invites_by_file: if switched {
             edit.invites_by_file
         } else {
@@ -650,7 +617,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
-            occurrence_shift_minutes: None,
+            moved_occurrences: Vec::new(),
             deletions_not_restored: Vec::new(),
             deletions_left: Vec::new(),
             last_look_error: None,
@@ -909,23 +876,27 @@ mod tests {
         assert!(read.keep_fields.is_empty());
     }
 
-    /// The shift a zone change made (95a) rides only the update that sets it:
-    /// no field on the wire when there is none, and a payload without it reads
-    /// as none.
+    /// Where changed occurrences go rides only the update that moves them: no field on the
+    /// wire when there are none, and a payload without it reads as none.
     #[test]
-    fn the_occurrence_shift_travels_only_when_set() {
+    fn moved_occurrences_travel_only_where_there_are_any() {
         let json = serde_json::to_value(opened()).unwrap();
-        assert!(json.get("occurrence_shift_minutes").is_none(), "{json}");
+        assert!(json.get("moved_occurrences").is_none(), "{json}");
         let read: Event = serde_json::from_value(json).unwrap();
-        assert_eq!(read.occurrence_shift_minutes, None);
-        let json = serde_json::to_value(Event {
-            occurrence_shift_minutes: Some(-1380),
+        assert_eq!(read, opened());
+        let moved = Event {
+            moved_occurrences: along(),
             ..opened()
-        })
-        .unwrap();
-        assert_eq!(json["occurrence_shift_minutes"], serde_json::json!(-1380));
+        };
+        let json = serde_json::to_value(&moved).unwrap();
         let read: Event = serde_json::from_value(json).unwrap();
-        assert_eq!(read.occurrence_shift_minutes, Some(-1380));
+        assert_eq!(read, moved);
+    }
+
+    fn along() -> Vec<crate::MovedOccurrence> {
+        let from = opened().start;
+        let to = from + chrono::Duration::hours(1);
+        vec![crate::MovedOccurrence { from, to }]
     }
 
     #[test]
@@ -934,76 +905,6 @@ mod tests {
             assert_eq!(EventField::from_token(field.token()), Some(field));
         }
         assert_eq!(EventField::from_token("color-hex"), None);
-    }
-
-    /// A create that stands in for an update takes what the user did not
-    /// touch from the provider: the text, the place, the reminders and — when
-    /// the edit left them alone — the invitees. The slot is always the edit's,
-    /// and a reminder only this device keeps stays with it.
-    #[test]
-    fn a_create_in_place_of_an_update_takes_the_untouched_content_from_the_provider() {
-        let provider = Event {
-            title: "Kickoff".into(),
-            description: Some("Own agenda".into()),
-            location: Some("Room 7".into()),
-            reminders: vec![Reminder {
-                kind: ReminderKind::Relative { minutes_before: 30 },
-                sound: None,
-            }],
-            attendees: vec!["carol@x".into()],
-            ..event()
-        };
-        let moved = Event {
-            start: event().start + chrono::Duration::days(7),
-            end: event().end + chrono::Duration::days(7),
-            reminders: vec![
-                Reminder {
-                    kind: ReminderKind::Relative { minutes_before: 10 },
-                    sound: None,
-                },
-                Reminder {
-                    kind: ReminderKind::AppStart,
-                    sound: None,
-                },
-            ],
-            keep_fields: vec![
-                EventField::Title,
-                EventField::Description,
-                EventField::Location,
-                EventField::Reminders,
-            ],
-            keep_attendees: true,
-            ..event()
-        };
-        let created = take_kept_content(&moved, &provider);
-        assert_eq!(created.title, "Kickoff");
-        assert_eq!(created.description.as_deref(), Some("Own agenda"));
-        assert_eq!(created.location.as_deref(), Some("Room 7"));
-        assert_eq!(created.attendees, ["carol@x"]);
-        assert_eq!(
-            created
-                .reminders
-                .iter()
-                .map(|r| r.kind.clone())
-                .collect::<Vec<_>>(),
-            [
-                ReminderKind::Relative { minutes_before: 30 },
-                ReminderKind::AppStart,
-            ]
-        );
-        assert_eq!(created.start, moved.start, "the slot is the edit's");
-        assert_eq!(created.end, moved.end);
-
-        // What the user changed stays the user's.
-        let retitled = Event {
-            keep_fields: Vec::new(),
-            keep_attendees: false,
-            ..moved.clone()
-        };
-        let created = take_kept_content(&retitled, &provider);
-        assert_eq!(created.title, moved.title);
-        assert_eq!(created.location, moved.location);
-        assert_eq!(created.attendees, moved.attendees);
     }
 
     /// Decision 280: the delete goes out only when the user saw a repeat and
@@ -1319,7 +1220,7 @@ mod tests {
             color_label: Some(crate::ColorLabelId("red".into())),
             send_invitations: true,
             accepts_exception_loss: true,
-            occurrence_shift_minutes: Some(60),
+            moved_occurrences: along(),
             keep_fields: vec![EventField::Location],
             ..opened.clone()
         };
@@ -1336,7 +1237,7 @@ mod tests {
             reminders,
             send_invitations: true,
             accepts_exception_loss: true,
-            occurrence_shift_minutes: Some(60),
+            moved_occurrences: along(),
             ..now
         };
         assert_eq!(over, expected);

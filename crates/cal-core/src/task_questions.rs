@@ -87,6 +87,8 @@ pub struct Loss {
 #[derive(Clone, Debug, PartialEq)]
 enum RepeatLoss {
     Whole,
+    /// Nobody here can read it, so it cannot be told to any list.
+    Unread,
     Part {
         /// This one is left.
         rest: TaskRecurrence,
@@ -127,7 +129,12 @@ impl Loss {
         let planned = task.scheduled_date.and(task.scheduled_time);
         let due = task.deadline_date.and(task.deadline_time);
         let times = [(planned, held.scheduled_time), (due, held.deadline_time)];
-        Self::between(times, task.recurrence.as_ref(), held.recurrence)
+        let loss = Self::between(times, task.recurrence.as_ref(), held.recurrence);
+        let unread = task.unread_repeat.as_ref().map(|_| RepeatLoss::Unread);
+        Self {
+            repeat: loss.repeat.or(unread),
+            ..loss
+        }
     }
 
     /// [`Self::of`] `task` as it stands. A turn that is over does not repeat any more: the next
@@ -225,6 +232,7 @@ fn repeats_lost(list: &str, own: &Loss, along: &[Loss]) -> Option<Message> {
     let lost = |word: &str| key(format!("dialogs.task.repeatLoss.{word}")).with("list", list);
     let own = own.repeat.as_ref().map(|lose| match lose {
         RepeatLoss::Whole => lost("whole").into(),
+        RepeatLoss::Unread => lost("unread").into(),
         RepeatLoss::Part {
             rest,
             loses_end,
@@ -348,7 +356,7 @@ mod tests {
     fn repeating(rule: serde_json::Value, facts: serde_json::Value) -> Task {
         let mut task = task(facts);
         task.scheduled_date = task.scheduled_date.or("2026-06-15".parse().ok());
-        task.recurrence = Some(serde_json::from_value(rule).expect("a rule"));
+        task.recurrence = serde_json::from_value(rule).expect("a rule");
         task
     }
 
@@ -375,6 +383,15 @@ mod tests {
         });
         let on_demand = repeating(on_demand, json!({}));
         assert_eq!(asks_for(&none, &on_demand, &[]), None);
+        // One nobody can read goes nowhere, whatever a list keeps.
+        let mut unread = repeating(json!(null), json!({}));
+        unread.unread_repeat = Some(crate::types::UnreadRepeat::Unsaid);
+        let asked = asks_for(&TaskListTakes::default(), &unread, &[]);
+        let (_, text, _) = asked.expect("a question");
+        assert!(
+            text.starts_with("Diese Wiederholung kann Aperio nicht übertragen"),
+            "{text}"
+        );
         let mut device = TaskListTakes::default();
         device.recurrence.on_demand = false;
         assert_eq!(asks_for(&device, &weekly, &[]), None);

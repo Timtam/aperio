@@ -398,16 +398,16 @@ fn a_rule_that_cannot_move_writes_nothing() {
 }
 
 /// Its row goes on standing in for a changed occurrence where the series is written in
-/// place; the deleted one moves.
+/// place, and moves with it as the deleted one does.
 #[test]
-fn a_series_written_in_place_keeps_the_exceptions_of_its_rows() {
+fn a_series_written_in_place_takes_the_exceptions_of_its_rows_along() {
     let start = "2026-08-03 08:00";
     let master = mondays().without(&[SECOND, "2026-08-17 08:00"]);
     let edit = Edit {
         rows: &[changed("2026-08-17 08:00")],
         ..Edit::new(&master, start, "2026-08-04 08:00")
     };
-    assert_eq!(edit.written().1, ["2026-08-11 08:00", "2026-08-17 08:00"]);
+    assert_eq!(edit.written().1, ["2026-08-11 08:00", "2026-08-18 08:00"]);
 }
 
 #[test]

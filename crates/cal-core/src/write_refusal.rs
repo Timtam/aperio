@@ -166,6 +166,11 @@ pub enum WriteRefusal {
     /// take the nearest rule it knows, and hold the meeting on other days. The detail is
     /// the rule, or the part of it the service has none for, for the log.
     MeetingRuleNotStorable,
+    /// One occurrence was to go onto or past the one before or after it in its series, or
+    /// into its time, and the provider keeps none there, so nothing was written: Exchange.
+    /// Whoever is there is asked whether it is to leave its series instead
+    /// ([`crate::failure_words::ask_leave`]). The detail is the provider's word, for the log.
+    OccurrenceCrossesNeighbour,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -299,7 +304,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -320,6 +325,7 @@ impl WriteRefusal {
         Self::EarlierChangeWaits,
         Self::SubtasksBelow,
         Self::MeetingRuleNotStorable,
+        Self::OccurrenceCrossesNeighbour,
     ];
 
     /// The token that starts the message.
@@ -345,6 +351,7 @@ impl WriteRefusal {
             Self::EarlierChangeWaits => "earlier-change-waits",
             Self::SubtasksBelow => "subtasks-below",
             Self::MeetingRuleNotStorable => "meeting-rule-not-storable",
+            Self::OccurrenceCrossesNeighbour => "occurrence-crosses-neighbour",
         }
     }
 

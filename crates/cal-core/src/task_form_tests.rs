@@ -335,6 +335,49 @@ fn a_field_is_there_where_the_list_keeps_it() {
     assert!(plain.times && plain.subtasks && plain.repeat.is_some());
 }
 
+/// A repeat only its provider can read is shown and kept, and cannot be changed here. In
+/// another list one can be chosen instead.
+#[test]
+fn a_repeat_nobody_can_read_is_only_shown() {
+    let task = task(json!({ "unread_repeat": { "as": "said", "text": "every 3rd workday" } }));
+    let form = TaskForm::of(task.clone());
+    let takes = TaskListTakes::default;
+    let field = shown(&form, takes());
+    assert_eq!(field.repeat, None);
+    let read = field.repeat_to_read.unwrap();
+    assert_eq!(
+        say("de", &read),
+        "Wiederholt sich: every 3rd workday. Ändern lässt sich das nur dort, wo die Aufgabe \
+         herkommt."
+    );
+    let same = form.clone().over(&task, &takes());
+    assert_eq!(crate::task_diff::changed_task_fields(&same, &task), []);
+
+    let there = form.with(TaskFormChange::List { to: "M".into() });
+    let field = shown(&there, takes());
+    assert!(field.repeat.is_some() && field.repeat_to_read.is_none());
+    let unchosen = there.clone().over(&task, &takes());
+    assert_eq!(
+        unchosen.unread_repeat, task.unread_repeat,
+        "it is asked about"
+    );
+    let daily = json!({ "frequency": "daily", "interval": 1, "end": { "type": "never" } });
+    let daily: TaskRecurrence = serde_json::from_value(daily).unwrap();
+    let chosen = TaskForm {
+        repeat: TaskRepeat::from(Some(&daily)),
+        ..there
+    };
+    let moved = chosen.clone().over(&task, &takes());
+    assert_eq!(moved.recurrence, Some(daily));
+    assert_eq!(moved.unread_repeat, None);
+    let back = chosen.with(TaskFormChange::List {
+        to: task.list_id.clone(),
+    });
+    let same = back.over(&task, &takes());
+    assert_eq!(same.unread_repeat, task.unread_repeat);
+    assert_eq!(same.recurrence, None);
+}
+
 #[test]
 fn a_list_that_cannot_be_changed_says_why() {
     let why = |form: &TaskForm, moves| {

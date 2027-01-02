@@ -13,8 +13,10 @@ use std::ops::Add;
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 
+use crate::attendee::without_organizer;
 use crate::attendee_notice::{
-    cancellation_notice, invitation_move_question, AttendeeNotice, NoticeCalendar, NoticeEvent,
+    attendee_notice, by_service, cancellation_notice, invitation_move_question, AttendeeNotice,
+    NoticeCalendar, NoticeEvent,
 };
 use crate::event_days::midnight;
 use crate::event_edit::{slot_of, Cut};
@@ -57,6 +59,8 @@ pub struct Target {
     pub in_steps: bool,
     pub takes_no_series: bool,
     pub reminders: ReminderCapabilities,
+    /// Who tells the guests of an event there.
+    pub notice: NoticeCalendar,
 }
 
 /// Whether the account moves an event between its calendars in one step that keeps
@@ -556,15 +560,20 @@ pub fn ask_anew(
     };
     let repeats = anew.event.recurrence.is_some();
     let mut reasons = reasons(&anew.loss, repeats, part, source);
+    let invitation = (way == Way::Move)
+        .then(|| invitation_move_question(source, &NoticeEvent::from(&anew.event)))
+        .flatten();
+    // Both say already that nobody is invited there.
+    let says_it = anew.loss.guests || invitation.is_some();
+    let guests = guests_stay(&anew.event, &anew.changed, part, target).filter(|_| !says_it);
+    let guests_stay = guests.is_some();
+    reasons.extend(guests);
     if way != Way::Duplicate {
         let events = std::iter::once(&anew.event).chain(&anew.changed);
         let reminders = events.map(|event| event.reminders.as_slice());
         let lost = reminders_lost(reminders, target.reminders);
         reasons.extend(reminder_reasons(lost, &target.name));
     }
-    let invitation = (way == Way::Move)
-        .then(|| invitation_move_question(source, &NoticeEvent::from(&anew.event)))
-        .flatten();
     let ask = |title, text, yes| {
         let then = Ahead {
             in_steps: anew.in_steps,
@@ -588,8 +597,8 @@ pub fn ask_anew(
         Way::Duplicate => ("titleDuplicate", "askDuplicate", "yesDuplicate"),
     };
     let loss = &anew.loss;
-    // The original goes, and its changed occurrences with it.
-    let takes_away = way == Way::Move && loss.changed + loss.outside > 0;
+    // The original goes, and its changed occurrences and its guests with it.
+    let takes_away = way == Way::Move && (guests_stay || loss.changed + loss.outside > 0);
     let yes = Agree {
         label: anyway(yes),
         destructive: loss.guests || takes_away,
@@ -611,6 +620,36 @@ pub enum Part<'a> {
     Copy,
     /// The rest of a series that is cut.
     Rest,
+}
+
+/// That the guests of `event`, or of one of its `changed` occurrences, do not go along: the
+/// server of `target` would invite them at once, and nobody asked for that. `None` where they
+/// do, or where there are none.
+pub fn guests_stay(
+    event: &Event,
+    changed: &[Event],
+    part: Part<'_>,
+    target: &Target,
+) -> Option<Sentence> {
+    let invites = |event: &Event| {
+        let guests = without_organizer(&event.attendees, event.organizer.as_deref());
+        let by_file = event.invites_by_file && target.notice.invites_by_file;
+        let notice = attendee_notice(Some(&target.notice), &guests, None, by_file);
+        notice == AttendeeNotice::Always
+    };
+    if !std::iter::once(event).chain(changed).any(invites) {
+        return None;
+    }
+    let of = |word: &str| {
+        by_service(
+            &format!("dialogs.event.saveAnyway.{word}"),
+            Some(&target.notice),
+        )
+    };
+    Some(match part {
+        Part::Moved(calendar) => of("guestsStayMove").with("calendar", calendar),
+        Part::Copy | Part::Rest => of("guestsStayCopy"),
+    })
 }
 
 /// Why something is lost, a sentence each. `repeats`: a series is written.

@@ -15,9 +15,14 @@ group: string,
  */
 left: Array<CopyLeft>, 
 /**
- * Not written yet: their provider would lose occurrences by it.
+ * Not written yet: their provider would lose occurrences by it, or not hold the changed
+ * one in its series.
  */
 losing: Array<CopyLeft>, 
+/**
+ * The guests that can be told are.
+ */
+tells: boolean, 
 /**
  * What nobody was told yet.
  */

@@ -70,6 +70,7 @@ mod tests {
             deadline_time: None,
             deadline_reminder_days: None,
             recurrence: None,
+            unread_repeat: None,
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,

@@ -14,9 +14,10 @@
 //! [`crate::NewEvent::can_wait_to_be_made`]. What of a change is the same for all is
 //! [`crate::change`]'s; here stands what only a task knows, above all its turns.
 
+use std::cmp::Ordering;
 use std::time::Duration;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
@@ -29,7 +30,8 @@ use crate::message::{key, Sentence};
 use crate::spawn::{is_counted_down, next_trigger, turn_day};
 use crate::step_write::OCCURRENCES_STEP;
 use crate::task_diff::{
-    brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
+    brought_times, changed_task_fields, completes_a_turn, due_time, planned_time, unfit_times,
+    with_task_fields, TaskField,
 };
 use crate::{
     recurrence_needs_extras, Contact, Error, ErrorClass, Landed, Task, TaskRecurrence, TaskStatus,
@@ -527,6 +529,38 @@ const OF_THE_TURN: [TaskField; 5] = [
     TaskField::Resurface,
 ];
 
+/// [`OF_THE_TURN`] by a repeat nobody here can read.
+const OF_AN_UNREAD_TURN: [TaskField; 8] = [
+    TaskField::Status,
+    TaskField::ScheduledDate,
+    TaskField::ScheduledTime,
+    TaskField::ScheduledEnd,
+    TaskField::DeadlineDate,
+    TaskField::DeadlineTime,
+    TaskField::Recurrence,
+    TaskField::Resurface,
+];
+
+/// The days of a turn.
+const DAYS_OF_A_TURN: [TaskField; 2] = [TaskField::ScheduledDate, TaskField::DeadlineDate];
+
+/// When a turn is, by a repeat nobody here can read: it may come again on the same day.
+const WHEN_A_TURN_IS: [TaskField; 5] = [
+    TaskField::ScheduledDate,
+    TaskField::ScheduledTime,
+    TaskField::ScheduledEnd,
+    TaskField::DeadlineDate,
+    TaskField::DeadlineTime,
+];
+
+/// What a turn of a task says of when it is.
+fn when(is_unread: bool) -> &'static [TaskField] {
+    match is_unread {
+        true => &WHEN_A_TURN_IS,
+        false => &DAYS_OF_A_TURN,
+    }
+}
+
 /// What means something in one list only.
 pub const OF_THE_LIST: [TaskField; 3] =
     [TaskField::Section, TaskField::Parent, TaskField::Assignees];
@@ -627,6 +661,7 @@ impl Item for Task {
     /// The next turn, of one that was completed.
     fn goes_on_by_itself(change: &TaskChange) -> &'static [TaskField] {
         match change.completes_a_turn() {
+            true if change.base.unread_repeat.is_some() => &OF_AN_UNREAD_TURN,
             true => &OF_THE_TURN,
             false => &[],
         }
@@ -640,21 +675,20 @@ impl Item for Task {
         let moved_on = row.status != TaskStatus::Completed;
         let back = moved_on && change.reopens();
         let turned = landed.completes_a_turn() && (back || change.target.is_none());
+        let when = when(row.unread_repeat.is_some() || landed.base.unread_repeat.is_some());
         if let Some(target) = change.target.as_ref().filter(|_| turned) {
-            let day = |field: &TaskField| {
-                matches!(field, TaskField::ScheduledDate | TaskField::DeadlineDate)
-                    && !field.same(target, row)
-            };
+            let moved = |field: &TaskField| when.contains(field) && !field.same(target, row);
             let rules = row.recurrence.as_ref().zip(target.recurrence.as_ref());
             let counted = rules.is_some_and(|(now, then)| is_counted_down(now, then));
             let wants = |field: &TaskField| {
                 let turns = *field == TaskField::Recurrence && counted;
-                change.fields.contains(field) || day(field) || turns
+                change.fields.contains(field) || moved(field) || turns
             };
             change.fields = TaskField::ALL.into_iter().filter(wants).collect();
         }
         change.starts_from(row, |field| {
-            landed.fields.contains(&field) || (turned && OF_THE_TURN.contains(&field))
+            let of_turn = OF_THE_TURN.contains(&field) || when.contains(&field);
+            landed.fields.contains(&field) || (turned && of_turn)
         })
     }
 }
@@ -779,10 +813,18 @@ impl Change<Task> {
     /// one. Any other is none the change itself can tell apart from a task somebody
     /// moved, unless it was `sent`: then it arrived.
     pub fn turn(&self, row: &Task, sent: bool) -> Turn {
-        let on = days(row);
+        let is_unread = row.unread_repeat.is_some();
+        let days = |task: &Task| days(task, is_unread);
         let from = [Some(days(&self.base)), self.target.as_ref().map(days)];
-        if from.contains(&Some(on)) {
+        if from.contains(&Some(days(row))) {
             return Turn::Same;
+        }
+        if is_unread {
+            // Which turn comes next nobody can say.
+            let tasks = [Some(&self.base), self.target.as_ref()];
+            let mut from = tasks.into_iter().flatten();
+            let later = sent && from.any(|from| is_later(row, from));
+            return if later { Turn::Over } else { Turn::Unknown };
         }
         let rule = row.recurrence.as_ref();
         let Some(rule) = rule.filter(|rule| !recurrence_needs_extras(rule)) else {
@@ -825,11 +867,13 @@ impl Change<Task> {
         // still to come.
         let before = TaskField::Recurrence.same(row, &self.base) || counted(&self.base);
         let counted = self.target.as_ref().is_some_and(counted) && !before;
-        let mut over = vec![
-            TaskField::Status,
-            TaskField::ScheduledDate,
-            TaskField::DeadlineDate,
-        ];
+        let mut over = vec![TaskField::Status];
+        over.extend(DAYS_OF_A_TURN);
+        if row.unread_repeat.is_some() {
+            // A time of that turn is none of the next one, where that has another.
+            let others = WHEN_A_TURN_IS.into_iter();
+            over.extend(others.filter(|field| !field.same(row, &self.base)));
+        }
         over.extend(counted.then_some(TaskField::Recurrence));
         self.less(&over)
     }
@@ -870,10 +914,35 @@ pub enum BroughtUp {
 }
 
 /// The days a task is planned for and due on: another turn has others.
-type Days = (Option<NaiveDate>, Option<NaiveDate>);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Days {
+    planned: Option<NaiveDate>,
+    due: Option<NaiveDate>,
+    at: Option<[Option<NaiveTime>; 2]>,
+}
 
-fn days(task: &Task) -> Days {
-    (task.scheduled_date, task.deadline_date)
+/// `is_unread`: nobody here can read how the task repeats now. It may come again on the same
+/// day then, so its times count as well. A copy from before its provider's task was read
+/// again does not say that itself.
+fn days(task: &Task, is_unread: bool) -> Days {
+    Days {
+        planned: task.scheduled_date,
+        due: task.deadline_date,
+        at: is_unread.then(|| [planned_time(task), due_time(task)]),
+    }
+}
+
+/// Whether `row` is planned for later than `from`, or due later where that says nothing: of a
+/// day without a time the deadline says which turn it is.
+fn is_later(row: &Task, from: &Task) -> bool {
+    type At = Option<(NaiveDate, Option<NaiveTime>)>;
+    let planned = |task: &Task| Some((task.scheduled_date?, planned_time(task)));
+    let due = |task: &Task| Some((task.deadline_date?, due_time(task)));
+    let order = |on: At, from: At| Some(on?.cmp(&from?)).filter(|it| it.is_ne());
+    let planned = order(planned(row), planned(from));
+    let is_at = planned_time(row).is_some();
+    let due = || order(due(row), due(from)).filter(|_| !is_at);
+    planned.or_else(due) == Some(Ordering::Greater)
 }
 
 /// Whether the days `rule` gives after `from` come to `on`.
@@ -916,7 +985,8 @@ pub enum Turn {
 impl Turns {
     /// The save `change` arrived and left `row` at the provider.
     pub fn arrived(&mut self, change: &TaskChange, row: &Task) {
-        let (from, to) = (days(&change.base), days(row));
+        let is_unread = row.unread_repeat.is_some();
+        let (from, to) = (days(&change.base, is_unread), days(row, is_unread));
         let known = self.days.last() == Some(&from);
         if change.completes_a_turn() {
             let had = std::mem::take(&mut self.days);
@@ -993,6 +1063,8 @@ impl MadeFrom {
     /// has `row`: the saves of this Aperio did `now` to the task, and had done
     /// `then`.
     pub fn turn(&self, task: &Task, row: &Task, then: &Turns, now: &Turns) -> Turn {
+        let is_unread = row.unread_repeat.is_some();
+        let days = |task: &Task| days(task, is_unread);
         let from = [days(&self.shown), days(&self.row)];
         let on = days(row);
         let had = |turn: &[Days]| from.iter().any(|days| turn.contains(days));

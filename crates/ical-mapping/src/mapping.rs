@@ -485,7 +485,7 @@ fn map_event(
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
-        occurrence_shift_minutes: None,
+        moved_occurrences: Vec::new(),
         deletions_not_restored: Vec::new(),
         deletions_left: Vec::new(),
         last_look_error: None,
@@ -2007,9 +2007,9 @@ pub fn reminder_to_alarm(reminder: &Reminder, fallback_summary: &str) -> Option<
     }
 }
 
-/// The form a master's `DTSTART` takes. A `RECURRENCE-ID` MUST use the same
-/// value type (RFC 5545 §3.8.4.4), because that is how every client matches
-/// the exception to an occurrence of the rule.
+/// The form a master's `DTSTART` or `DTEND` takes. A `RECURRENCE-ID` MUST use
+/// the value type of the first (RFC 5545 §3.8.4.4), because that is how every
+/// client matches the exception to an occurrence of the rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotForm {
     /// `;VALUE=DATE:` — an all-day series. Its days are the reader's calendar
@@ -2043,19 +2043,19 @@ pub enum SlotRefusal {
     AmbiguousLocalTime,
 }
 
-/// The wall time the master's `DTSTART` names, where it names one.
-fn dtstart_wall(master_block: &str) -> Option<NaiveDateTime> {
+/// The wall time the line `name` of the master names, where it names one.
+fn wall_of(master_block: &str, name: &str) -> Option<NaiveDateTime> {
     let line = component_lines(master_block)
         .into_iter()
-        .find(|l| l.name == "DTSTART")?;
+        .find(|l| l.name == name)?;
     NaiveDateTime::parse_from_str(line.value.trim_end(), "%Y%m%dT%H%M%S").ok()
 }
 
-/// The `DTSTART` form of the master VEVENT in `master_block`.
-pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
+/// The form of the line `name` of the master VEVENT in `master_block`.
+pub fn time_form(master_block: &str, name: &str) -> Option<SlotForm> {
     let line = component_lines(master_block)
         .into_iter()
-        .find(|l| l.name == "DTSTART")?;
+        .find(|l| l.name == name)?;
     if line
         .param("VALUE")
         .is_some_and(|v| v.eq_ignore_ascii_case("DATE"))
@@ -2103,7 +2103,21 @@ pub fn mint_recurrence_id(
     ending: &str,
     zones: &ZoneDefinitions,
 ) -> Result<String, SlotRefusal> {
-    let line = match dtstart_form(master_block).ok_or(SlotRefusal::NoStart)? {
+    let line = ("RECURRENCE-ID", "DTSTART");
+    occurrence_line(line, master_block, slot, ending, zones)
+}
+
+/// The line `name` of one occurrence, a `RECURRENCE-ID`, `DTSTART` or `DTEND`, for the
+/// instant `slot`, in the form the line `like` of its master uses. What holds for
+/// [`mint_recurrence_id`] holds for each of them.
+pub fn occurrence_line(
+    (name, like): (&str, &str),
+    master_block: &str,
+    slot: DateTime<Utc>,
+    ending: &str,
+    zones: &ZoneDefinitions,
+) -> Result<String, SlotRefusal> {
+    let line = match time_form(master_block, like).ok_or(SlotRefusal::NoStart)? {
         SlotForm::Date => {
             // The same day `exdate_line` writes: an all-day instant is local
             // midnight, so the UTC date is the day before west of the clock.
@@ -2111,7 +2125,7 @@ pub fn mint_recurrence_id(
             if naive_date_to_utc(day) != slot {
                 return Err(SlotRefusal::AmbiguousLocalTime);
             }
-            format!("RECURRENCE-ID;VALUE=DATE:{}", day.format("%Y%m%d"))
+            format!("{name};VALUE=DATE:{}", day.format("%Y%m%d"))
         }
         SlotForm::Zoned(tzid) => {
             // As the reader resolves it: a name in any case, a Windows id
@@ -2132,7 +2146,7 @@ pub fn mint_recurrence_id(
                         WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
                     })?;
                     // The device as the readers that placed `slot` name it.
-                    let alike = dtstart_wall(master_block).is_some_and(|first| {
+                    let alike = wall_of(master_block, like).is_some_and(|first| {
                         zones.expands_alike(&tzid, first, slot, device_zone())
                     });
                     if !alike {
@@ -2142,13 +2156,13 @@ pub fn mint_recurrence_id(
                 }
             };
             format!(
-                "RECURRENCE-ID;TZID={}:{}",
+                "{name};TZID={}:{}",
                 crate::ical_raw::param_value(&tzid),
                 naive.format("%Y%m%dT%H%M%S")
             )
         }
-        SlotForm::Utc => format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
-        SlotForm::Floating => format!("RECURRENCE-ID:{}", slot.naive_utc().format("%Y%m%dT%H%M%S")),
+        SlotForm::Utc => format!("{name}:{}", format_utc_compact(slot)),
+        SlotForm::Floating => format!("{name}:{}", slot.naive_utc().format("%Y%m%dT%H%M%S")),
     };
     Ok(fold(&line, ending))
 }

@@ -153,7 +153,7 @@ impl Office {
         }
     }
 
-    fn made(&self) -> NewEvent {
+    pub(super) fn made(&self) -> NewEvent {
         self.provider.made.lock().unwrap().remove(0)
     }
 
@@ -295,6 +295,40 @@ async fn one_occurrence_is_saved_where_its_series_holds_it() {
     opened.scope = EditScope::Occurrence;
     office.saved(&row, &[]).await;
     assert_eq!(office.provider.asked(), [format!("update {id} in cal-a")]);
+}
+
+/// Exchange keeps no occurrence on or past its neighbour: you say whether it leaves its
+/// series for that.
+#[tokio::test]
+async fn an_occurrence_its_series_cannot_hold_there_asks_whether_it_leaves() {
+    let crosses = Provider {
+        crosses: true,
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays()], crosses);
+    office.list(["cal-a", "cal-b"].map(|id| Calendar {
+        stores_occurrence_exceptions: true,
+        ..calendar(id)
+    }));
+    let onto_the_next = |edited: &mut EditedEvent| {
+        (edited.start, edited.end) = (august(24, 8), august(24, 9));
+    };
+    let mut save = of_date(17, EditScope::Occurrence, onto_the_next);
+    save.private_reminders = Some(vec![ten_before()]);
+    let question = match office.save(&save, &[]).await {
+        Step::Ask(question) => question,
+        step => panic!("it asks nothing: {step:?}"),
+    };
+    assert_eq!(question.id, "leaves_series");
+    let text = say("de", &question.text);
+    assert!(text.ends_with("ein eigener Termin werden?"), "{text}");
+    office.provider.asked();
+    let (_, saved) = office.saved(&save, &[("leaves_series", "yes")]).await;
+    let asked = office.provider.asked();
+    let skipped = "skip ev-1 in cal-a on 2026-08-17";
+    assert_eq!(asked, ["create Standup in cal-a, 0 rows", skipped]);
+    assert_eq!(saved.written.unwrap().part, WrittenPart::OfItsOwn);
+    assert_eq!(office.ringing(), ["cal-a made"]);
 }
 
 #[tokio::test]

@@ -262,7 +262,7 @@ Gerechnet wird auf der Uhr der Serie, nie auf der des Geräts; nur eine Serie oh
 
 Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie neben sich selbst. Für alle drei gibt es einen Aufruf (`bring_event`, `host_core::event_anew`), aus dem Dialog, dem Menü, mit Strg+D und beim Ablegen in der Seitenleiste.
 
-- Ein neuer Termin trägt nicht alles, was der alte hatte: geänderte Termine einer Serie, Erinnerungen, die der Kalender nicht kennt, Gäste, denen abgesagt wird. Was verloren geht, zählt `cal_core::written_anew` und stellt es in einer Frage zusammen, zuerst die nach einer fremden Einladung.
+- Ein neuer Termin trägt nicht alles, was der alte hatte: geänderte Termine einer Serie, Erinnerungen, die der Kalender nicht kennt, Gäste, denen abgesagt wird, und Gäste, die der neue Kalender gleich einladen würde (iCloud, Microsoft 365) und die darum nicht mitkommen. Was verloren geht, zählt `cal_core::written_anew` und stellt es in einer Frage zusammen, zuerst die nach einer fremden Einladung.
 - Nichts wird zwischen den Aufrufen gemerkt. Zum Schreiben liest der Host noch einmal; ist der Termin bis dahin ein anderer, wird neu gefragt.
 - Eine Frage kann sagen, dass sie die letzte ist (`Question::then`), und dass es danach länger dauert (`in_steps`). Die Oberfläche nimmt sie dann weg, zeigt wenn nötig „Bitte warten“ und ruft nur noch einmal.
 - Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
@@ -277,6 +277,7 @@ Die Oberfläche sagt nur, was losgelassen wurde und wo: der Tag und, im Stundenr
 - Bei einem Serientermin kommt die Frage nach „nur diesen“ oder „ganze Serie“. Ob die ganze Serie überhaupt dorthin kann, steht vorher fest: Kann sie es nicht, nennt schon diese Frage den Grund und bietet nur den einen Termin an.
 - Hat der Termin Gäste, die du eingeladen hast, kommt danach die Frage nach ihnen, denn erst dann steht fest, um wessen Gäste es geht (`attendee_notice::tells_of_move`). Wo du wählen kannst (Google, Exchange), fragt sie, ob die Gäste von der neuen Zeit erfahren. Wo der Anbieter bei jeder Änderung von sich aus schreibt (iCloud, Microsoft 365), fragt sie, ob der Termin überhaupt verschoben werden soll, denn die Post lässt sich nicht zurückholen (Toni, 2027-01-01). Hält der Termin selbst den Server davon ab, fragt niemand; der Satz dazu steht nach dem Verschieben da. Gäste, die eine Datei bekommen, werden danach wie im Editor angeboten (3.43).
 - Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf mit allen Antworten noch einmal los.
+- Kommt ein Vorkommen dort seinem Nachbarn in die Quere und hält der Anbieter das nicht in einer Serie (Exchange), lehnt er ab, und Aperio fragt, ob der Termin seine Serie verlassen soll (`failure_words::ask_leave`). Erst mit dieser Antwort wird er herausgelöst. Der Editor fragt an derselben Stelle dasselbe.
 - Gesagt wird erst, wo der Termin jetzt steht, dann, was sonst daraus wurde: gelöschte Termine, die wieder da sind, ein Original, das stehen blieb, eine Änderung, die wartet.
 - Wo er schon war, wird nichts geschrieben und nichts gesagt.
 
@@ -295,6 +296,7 @@ Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (
 Nach dem Speichern reicht die Oberfläche weiter, was ihr der Kern mitgegeben hat (`carry_change`, `host_core::event_carry`), und fragt, was er zu fragen hat (`carryChange` in `shared/groupCarry.ts`). Was jede Kopie bekommt, entscheidet `cal_core::group_carry`; die Sätze dazu stehen in `cal_core::group_carry_words`.
 
 - Die Frage kommt nach dem Speichern, nie davor. Sie nennt jede Kopie, die nicht einfach folgt, mit dem Grund: nur lesbar, von jemand anderem eingeladen, kein entsprechender Termin, eine Zeitzone, die ihr Kalender nicht nimmt, einzeln geänderte Termine, die verloren gingen. Was dort stand, wird danach nicht wiederholt.
+- Stehen an einer Kopie Gäste, die du eingeladen hast, hat die Frage zwei Knöpfe zum Mitziehen, mit und ohne Nachricht an sie (Google, Exchange). Wo der Anbieter von sich aus schreibt, steht das in der Frage.
 - Ist gar nichts mitzuziehen, fragt niemand. Kann keine Kopie die Änderung bekommen, steht das nur da, wo die Zeitzone geändert wurde: Dann findet diese Kopie jetzt zu einer anderen Zeit statt.
 - Bevor geschrieben wird, liest der Kern jede Serie, die geteilt wird, bei ihrem Anbieter. Gingen dort mehr geänderte Termine verloren als angesagt, bleibt die Kopie stehen und wird danach genannt; sie noch einmal zu versuchen ist die Zustimmung.
 - Lief alles wie angekündigt, wird nur ein kurzer Satz gesprochen. Sonst steht der Bericht zum Lesen da, mit dem Grund je Kopie, und mit „Rest erneut versuchen“, wo etwas übrig ist. Eine Kopie, die jetzt doppelt stehen kann, wird nicht noch einmal versucht.

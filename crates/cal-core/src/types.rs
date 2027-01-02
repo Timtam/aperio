@@ -101,9 +101,8 @@ pub struct Calendar {
     ///
     /// CalDAV sets it (RFC 5545 §3.8.4.4 `RECURRENCE-ID` in the series' own
     /// resource, with and without RFC 6638 scheduling), as do Google
-    /// (`events/{master}/instances`) and the calendars of a phone. Exchange
-    /// keeps changed occurrences (`ModifiedOccurrences`) but carves out, as it
-    /// writes no exception itself; Microsoft Graph could hold one but Aperio has no id for it,
+    /// (`events/{master}/instances`), Exchange (the occurrence's own item) and the
+    /// calendars of a phone. Microsoft Graph could hold one but Aperio has no id for it,
     /// the local store has no exception row at all (decision 91), and an iCal
     /// feed and a synthesised calendar have nothing to write to.
     /// `#[serde(default)]` keeps older payloads and stored listings
@@ -245,6 +244,15 @@ pub enum OriginalDeletion {
     Kept,
 }
 
+/// An occurrence of a series that was changed on its own, and where it stands once the
+/// series moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct MovedOccurrence {
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "ts-export",
@@ -356,17 +364,14 @@ pub struct Event {
     /// NOT persisted and meaningless on a read.
     #[serde(default, skip_serializing_if = "is_false")]
     pub accepts_exception_loss: bool,
-    /// Transient write-only signal on an update of a series: every occurrence
-    /// moved by this many wall minutes from the clock the provider stores to
-    /// the one written, because the user chose another zone for it (stage 13,
-    /// 95a; the answer's `moved_minutes`). An adapter whose provider keeps a
-    /// changed occurrence under the slot it replaces (CalDAV's
-    /// `RECURRENCE-ID`) moves that slot with its occurrence
-    /// (`moved_slots`, behind `zones`), so it is not left on a slot the series no
-    /// longer has. Other adapters ignore it. NOT persisted and meaningless on
-    /// a read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub occurrence_shift_minutes: Option<i64>,
+    /// Transient write-only signal on an update of a series that moves: where its
+    /// occurrences that were changed on their own stand in it then
+    /// (`occurrence_moves`, behind `zones`). An adapter whose provider keeps such an
+    /// occurrence under the slot it stands in for (CalDAV's `RECURRENCE-ID`) writes that
+    /// slot anew, or it is shown twice. Others ignore it. Those that stay, and those the
+    /// series has no longer, are not in it. NOT persisted and meaningless on a read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_occurrences: Vec<MovedOccurrence>,
     /// Transient read-only result of an update: occurrences of the series the
     /// user had deleted, which the provider brought back when the update wrote
     /// the series again, and which the adapter could not delete again (decision
@@ -383,10 +388,8 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deletions_left: Vec<DateTime<Utc>>,
     /// Transient read-only result of a move to another calendar: its original is
-    /// still in the one it came from. The move stands. Set only on the row a move
-    /// returns, and by an adapter's update that could only make an event of its own of
-    /// a changed occurrence and did not get to delete that: the host does. `None`
-    /// everywhere else. NOT persisted.
+    /// still in the one it came from, or its slot in its series. The move stands. Set
+    /// only on the row a move returns; `None` everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_left_in: Option<OriginalLeft>,
     /// Transient read-only result of a create: the new series stands, its
@@ -751,7 +754,7 @@ impl NewEvent {
             send_invitations: self.send_invitations,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
-            occurrence_shift_minutes: None,
+            moved_occurrences: Vec::new(),
             deletions_not_restored: Vec::new(),
             deletions_left: Vec::new(),
             original_left_in: None,
@@ -832,7 +835,7 @@ impl Event {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
-            occurrence_shift_minutes: None,
+            moved_occurrences: Vec::new(),
             deletions_not_restored: Vec::new(),
             deletions_left: Vec::new(),
             last_look_error: None,
@@ -1093,6 +1096,11 @@ pub struct Task {
     pub deadline_reminder_days: Option<i64>,
 
     pub recurrence: Option<TaskRecurrence>,
+    /// Read-only: it repeats, in a way Aperio cannot read. Then `recurrence` is none, and a
+    /// save leaves the repeat with the provider as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
+    pub unread_repeat: Option<UnreadRepeat>,
     /// DESIGN §9.12: a backlog task surfaces in the active backlog only
     /// on/after this date (the recurrence "resurface" trigger). `None` ⇒
     /// visible now. Until then it lives in the "Zukünftig" group.
@@ -1342,6 +1350,7 @@ impl NewTask {
             deadline_time: self.deadline_time,
             deadline_reminder_days: self.deadline_reminder_days,
             recurrence: self.recurrence,
+            unread_repeat: None,
             resurface_date: self.resurface_date,
             moved_from: self.moved_from,
             series_id: self.series_id,
@@ -1359,6 +1368,13 @@ impl NewTask {
             pending: None,
             was: None,
         }
+    }
+}
+
+impl Task {
+    /// Whether it repeats, by a rule Aperio reads or by one it does not.
+    pub fn repeats(&self) -> bool {
+        self.recurrence.is_some() || self.unread_repeat.is_some()
     }
 }
 
@@ -1446,6 +1462,19 @@ pub struct TaskRecurrence {
     /// When `Some`, these drive the schedule instead of frequency/interval.
     #[serde(default)]
     pub fixed_dates: Option<Vec<MonthDay>>,
+}
+
+/// What a provider says of a repeat that Aperio cannot read as a [`TaskRecurrence`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "as", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum UnreadRepeat {
+    /// The text of an RFC 5545 rule.
+    Rule { rrule: String },
+    /// The words of whoever set it.
+    Said { text: String },
+    /// Only that it repeats.
+    Unsaid,
 }
 
 /// DESIGN §9.12: anchor for a recurring task's next occurrence.
@@ -2173,7 +2202,10 @@ mod as_read_tests {
             "color_label": null, "reminders": [], "sound": null,
             "attendees": ["a@example.com"],
             "send_invitations": true, "truncate_tail_overrides": true,
-            "accepts_exception_loss": true, "occurrence_shift_minutes": 60,
+            "accepts_exception_loss": true,
+            "moved_occurrences": [
+                {"from": "2026-12-21T09:00:00Z", "to": "2026-12-22T09:00:00Z"}
+            ],
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
             "deletions_left": ["2026-12-14T09:00:00Z"],
             "original_left_in": {"container": "private", "deletion": "busy"},
@@ -2192,7 +2224,7 @@ mod as_read_tests {
             "send_invitations",
             "truncate_tail_overrides",
             "accepts_exception_loss",
-            "occurrence_shift_minutes",
+            "moved_occurrences",
             "deletions_not_restored",
             "deletions_left",
             "original_left_in",

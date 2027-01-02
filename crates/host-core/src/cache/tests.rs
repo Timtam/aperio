@@ -118,7 +118,7 @@ pub(crate) fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
-        occurrence_shift_minutes: None,
+        moved_occurrences: Vec::new(),
         deletions_not_restored: Vec::new(),
         deletions_left: Vec::new(),
         last_look_error: None,
@@ -155,6 +155,7 @@ pub(crate) fn task(id: &str) -> Task {
         deadline_date: None,
         deadline_time: None,
         recurrence: None,
+        unread_repeat: None,
         resurface_date: None,
         moved_from: Default::default(),
         series_id: None,
@@ -2000,11 +2001,11 @@ fn guard_update_resets_what_an_answer_carried() {
     );
 }
 
-/// Stage 13, 95a: the shift a zone change made reaches the adapter as the
-/// editor sent it. The guard compares nothing about it and must not drop it,
-/// or a CalDAV series' changed occurrences stay on their old slots.
+/// Where the changed occurrences of a series go reaches the adapter as the editor sent it.
+/// The guard compares nothing about it and must not drop it, or those of a CalDAV series
+/// stay on their old slots.
 #[test]
-fn the_write_guard_keeps_the_occurrence_shift() {
+fn the_write_guard_keeps_where_changed_occurrences_go() {
     let store = setup();
     let mut read = event("ev-1", 9, 10);
     read.recurrence = Some(EventRecurrence::new("FREQ=WEEKLY;BYDAY=MO".into(), vec![]));
@@ -2016,13 +2017,17 @@ fn the_write_guard_keeps_the_occurrence_shift() {
     });
     zoned.tzid = Some("Europe/Berlin".into());
     zoned.end_tzid = zoned.tzid.clone();
-    zoned.occurrence_shift_minutes = Some(-1380);
+    zoned.moved_occurrences = vec![cal_core::MovedOccurrence {
+        from: read.start,
+        to: read.end,
+    }];
+    let sent = zoned.moved_occurrences.clone();
     let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut zoned);
-    assert_eq!(zoned.occurrence_shift_minutes, Some(-1380));
+    assert_eq!(zoned.moved_occurrences, sent);
 
     // Nothing cached to compare with: still kept.
     let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut zoned);
-    assert_eq!(zoned.occurrence_shift_minutes, Some(-1380));
+    assert_eq!(zoned.moved_occurrences, sent);
 }
 
 /// A whole-calendar refresh through the SWR path, answered with `rows`.

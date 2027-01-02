@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 79;
+pub const CURRENT_SCHEMA_VERSION: u32 = 80;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -348,6 +348,10 @@ const MIGRATIONS: &[Migration] = &[
         target: 79,
         sql: include_str!("sql/0079_task_local_reminders.sql"),
     },
+    Migration {
+        target: 80,
+        sql: include_str!("sql/0080_unread_repeat_rewarm.sql"),
+    },
 ];
 
 /// Bring `conn` up to [`CURRENT_SCHEMA_VERSION`] by applying every
@@ -514,6 +518,33 @@ mod tests {
         let text = |sql: &str| -> String { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
         let left = "SELECT group_concat(id) FROM (SELECT id FROM cache_contacts ORDER BY id)";
         assert_eq!(text(left), "ada,bo");
+        let synced = "SELECT group_concat(scope) FROM cache_sync_state";
+        assert_eq!(text(synced), "events");
+    }
+
+    /// Migration 0080 has the tasks read again, and leaves them in sight until then.
+    #[test]
+    fn migration_0080_re_fetches_the_tasks() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 80) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+                 VALUES ('acc', 'caldav', 'iCloud', '2027-01-02', '2027-01-02');
+               INSERT INTO cache_tasks (account_id, list_id, id, payload, cached_at)
+                 VALUES ('acc', 'list', 'water', '{}', '2027-01-02');
+               INSERT INTO cache_sync_state (account_id, scope, container_id, sync_token)
+                 VALUES ('acc', 'events', 'cal', 'token-1'), ('acc', 'tasks', 'list', 'token-2');"#,
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0080_unread_repeat_rewarm.sql"))
+            .unwrap();
+        let text = |sql: &str| -> String { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(text("SELECT group_concat(id) FROM cache_tasks"), "water");
         let synced = "SELECT group_concat(scope) FROM cache_sync_state";
         assert_eq!(text(synced), "events");
     }

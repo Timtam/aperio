@@ -13,6 +13,7 @@ pub mod apple_alarm;
 pub mod error;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
+pub mod foreign_parts;
 pub mod ical_raw;
 pub mod identity;
 pub mod invitation_file;

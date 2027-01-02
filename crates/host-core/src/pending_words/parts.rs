@@ -13,8 +13,8 @@ use cal_core::reminder_words::{reminder_phrase, ItemKind};
 use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::{
-    has_no_year, status_i18n_key, task_repeat_words, Contact, ContactAddress, ContactValue, Event,
-    GroupMember, Reminder, Task, TaskEffort, TaskPriority,
+    has_no_year, status_i18n_key, task_repeat_words, unread_repeat_words, Contact, ContactAddress,
+    ContactValue, Event, GroupMember, Reminder, Task, TaskEffort, TaskPriority,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 
@@ -210,9 +210,10 @@ impl Told for Task {
                     None => key("dialogs.task.fields.deadlineReminder.default").into(),
                 }
             }
-            F::Recurrence => match &self.recurrence {
-                Some(repeat) => task_repeat_words(repeat)?.into(),
-                None => none(),
+            F::Recurrence => match (&self.recurrence, &self.unread_repeat) {
+                (Some(repeat), _) => task_repeat_words(repeat)?.into(),
+                (None, Some(unread)) => unread_repeat_words(unread).into(),
+                (None, None) => none(),
             },
             F::Resurface => day_or_none(self.resurface_date),
             F::Parent => named(self.parent_id.as_deref(), &|_| None)?,
