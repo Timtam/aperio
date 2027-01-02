@@ -120,9 +120,8 @@ invitations_reply_only: boolean,
  *
  * CalDAV sets it (RFC 5545 §3.8.4.4 `RECURRENCE-ID` in the series' own
  * resource, with and without RFC 6638 scheduling), as do Google
- * (`events/{master}/instances`) and the calendars of a phone. Exchange
- * keeps changed occurrences (`ModifiedOccurrences`) but carves out, as it
- * writes no exception itself; Microsoft Graph could hold one but Aperio has no id for it,
+ * (`events/{master}/instances`), Exchange (the occurrence's own item) and the
+ * calendars of a phone. Microsoft Graph could hold one but Aperio has no id for it,
  * the local store has no exception row at all (decision 91), and an iCal
  * feed and a synthesised calendar have nothing to write to.
  * `#[serde(default)]` keeps older payloads and stored listings

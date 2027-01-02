@@ -27,7 +27,7 @@ use crate::task_diff::{same_but_for_the_end, TaskField};
 use crate::{
     recurrence_needs_extras, MonthDay, MovedDay, MovedFrom, NewTask, RecurrenceAnchor,
     RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus,
-    Weekday,
+    UnreadRepeat, Weekday,
 };
 
 /// The next instance to spawn when `template` (a recurring task) is completed,
@@ -97,15 +97,19 @@ fn completion_record_for(completed: &Task) -> NewTask {
 ///   ([`recurrence_needs_extras`]): the task itself stays done.
 /// - A record of the turn, where the provider moves the task on to its next one
 ///   and keeps no history ([`completion_record_for`]). Where the task stays done
-///   after its last turn, it is that record itself ([`stands_already`]).
+///   after its last turn, it is that record itself ([`stands_already`]). One that says
+///   how the task repeats in words of its own ([`UnreadRepeat::Said`]), or not at all,
+///   keeps those turns itself.
 ///
 /// `completion_date` is the day it was completed on where the user is.
 pub fn follows_completion(completed: &Task, completion_date: NaiveDate) -> Option<NewTask> {
-    let rule = completed.recurrence.as_ref()?;
-    if recurrence_needs_extras(rule) {
-        next_recurrence_instance(completed, completion_date)
-    } else {
-        Some(completion_record_for(completed))
+    let is_moved_on = matches!(completed.unread_repeat, Some(UnreadRepeat::Rule { .. }));
+    match completed.recurrence.as_ref() {
+        Some(rule) if recurrence_needs_extras(rule) => {
+            next_recurrence_instance(completed, completion_date)
+        }
+        Some(_) => Some(completion_record_for(completed)),
+        None => is_moved_on.then(|| completion_record_for(completed)),
     }
 }
 
@@ -145,16 +149,24 @@ pub fn moved_on(
 /// How far a provider's clock may be behind, and what it cuts off a time.
 const CLOCKS_APART: TimeDelta = TimeDelta::minutes(1);
 
-/// Whether `created`, what [`follows_completion`] asks for, stands among `rows`,
-/// the tasks of its list: another device was first, or the answer to its creation
+/// Whether `created`, what [`follows_completion`] asks for after `completed`, stands among
+/// `rows`, the tasks of its list: another device was first, or the answer to its creation
 /// got lost. A series has one open turn at most, whatever became of that one
 /// since. A record is told by its title and its days with their times, and one
 /// without a day by when it was completed: older ones are of the turns before. The
 /// task itself is one where it stays done.
-pub fn stands_already<'a>(created: &Task, rows: impl IntoIterator<Item = &'a Task>) -> bool {
-    // Not every provider keeps a time, and one that is missing tells nothing.
-    let fits = |row: Option<NaiveTime>, created: Option<NaiveTime>| {
-        row.zip(created).is_none_or(|(row, created)| row == created)
+pub fn stands_already<'a>(
+    completed: &Task,
+    created: &Task,
+    rows: impl IntoIterator<Item = &'a Task>,
+) -> bool {
+    // Not every provider keeps a time, and one that is missing tells nothing. By a rule nobody
+    // here can read there may be several turns on a day: then it is the one at midnight, which
+    // reads as none.
+    let often = completed.unread_repeat.is_some();
+    let fits = |row: Option<NaiveTime>, created: Option<NaiveTime>| match row.zip(created) {
+        Some((row, created)) => row == created,
+        None => !often || row.unwrap_or_default() == created.unwrap_or_default(),
     };
     let is_same = |row: &Task| {
         row.title == created.title
@@ -864,6 +876,7 @@ mod tests {
             deadline_time: None,
             deadline_reminder_days: None,
             recurrence: Some(recurrence),
+            unread_repeat: None,
             resurface_date: None,
             moved_from: MovedFrom::default(),
             series_id: Some("series-1".into()),
@@ -2162,6 +2175,13 @@ mod tests {
         assert!(follows_completion(&over, day).is_none());
         over.recurrence = None;
         assert!(follows_completion(&over, day).is_none());
+        // By a rule nobody here can read its provider has it on the next turn as well.
+        let rrule = "FREQ=HOURLY".into();
+        over.unread_repeat = Some(UnreadRepeat::Rule { rrule });
+        let record = follows_completion(&over, day).unwrap();
+        assert_eq!(record.status, TaskStatus::Completed);
+        over.unread_repeat = Some(UnreadRepeat::Unsaid);
+        assert!(follows_completion(&over, day).is_none());
     }
 
     /// A next turn stands as soon as the series has an open one, on whatever day
@@ -2185,26 +2205,26 @@ mod tests {
         assert_eq!(record.completed_at, Some(now));
 
         // The turn that is over is no next one, but a record of itself.
-        assert!(!stands_already(&next, [&over]));
-        assert!(stands_already(&next, [&over, &next]));
-        assert!(stands_already(&record, [&over]));
-        assert!(stands_already(&record, [&record]));
+        assert!(!stands_already(&over, &next, [&over]));
+        assert!(stands_already(&over, &next, [&over, &next]));
+        assert!(stands_already(&over, &record, [&over]));
+        assert!(stands_already(&over, &record, [&record]));
         let mut moved = next.clone();
         moved.title = "Another".into();
         moved.scheduled_date = None;
         moved.status = TaskStatus::InProgress;
-        assert!(stands_already(&next, [&moved]));
+        assert!(stands_already(&over, &next, [&moved]));
         moved.status = TaskStatus::Cancelled;
-        assert!(!stands_already(&next, [&moved]));
+        assert!(!stands_already(&over, &next, [&moved]));
         moved.status = TaskStatus::Open;
         moved.series_id = Some("series-2".into());
-        assert!(!stands_already(&next, [&moved]));
+        assert!(!stands_already(&over, &next, [&moved]));
 
         // Without a series there is only what it says.
         let mut alone = next.clone();
         alone.series_id = None;
-        assert!(stands_already(&alone, [&next]));
-        assert!(!stands_already(&alone, [&moved]));
+        assert!(stands_already(&over, &alone, [&next]));
+        assert!(!stands_already(&over, &alone, [&moved]));
 
         for change in [
             |t: &mut Task| t.title = "Another".into(),
@@ -2214,7 +2234,7 @@ mod tests {
         ] {
             let mut other = record.clone();
             change(&mut other);
-            assert!(!stands_already(&record, [&other]), "{other:?}");
+            assert!(!stands_already(&over, &record, [&other]), "{other:?}");
         }
 
         // Two tasks of one name on one day differ in their times, where both are
@@ -2226,23 +2246,33 @@ mod tests {
             let (mut morning, mut evening) = (record.clone(), record.clone());
             at(&mut morning, 8);
             at(&mut evening, 20);
-            assert!(!stands_already(&evening, [&morning]));
-            assert!(stands_already(&evening, [&record, &evening]));
-            assert!(stands_already(&evening, [&record]));
-            assert!(stands_already(&record, [&evening]));
+            assert!(!stands_already(&over, &evening, [&morning]));
+            assert!(stands_already(&over, &evening, [&record, &evening]));
+            assert!(stands_already(&over, &evening, [&record]));
+            assert!(stands_already(&over, &record, [&evening]));
+            // At midnight, by a rule that comes again within the day.
+            let mut often = over.clone();
+            often.recurrence = None;
+            often.unread_repeat = Some(UnreadRepeat::Rule {
+                rrule: "FREQ=HOURLY".into(),
+            });
+            assert!(!stands_already(&often, &evening, [&record]));
+            assert!(!stands_already(&often, &record, [&evening]));
+            at(&mut morning, 0);
+            assert!(stands_already(&often, &morning, [&evening, &record]));
         }
 
         // With a day, whenever it was completed. Without one that alone says
         // which turn it was, give or take a clock.
         let mut before = record.clone();
         before.completed_at = Some(now - TimeDelta::days(1));
-        assert!(stands_already(&record, [&before]));
+        assert!(stands_already(&over, &record, [&before]));
         let undated = |mut task: Task| {
             task.scheduled_date = None;
             task
         };
         let record = undated(record);
-        assert!(!stands_already(&record, [&undated(before.clone())]));
+        assert!(!stands_already(&over, &record, [&undated(before.clone())]));
         for since in [
             Some(now - TimeDelta::seconds(1)),
             Some(now + TimeDelta::days(1)),
@@ -2250,7 +2280,7 @@ mod tests {
         ] {
             before.completed_at = since;
             assert!(
-                stands_already(&record, [&undated(before.clone())]),
+                stands_already(&over, &record, [&undated(before.clone())]),
                 "{since:?}"
             );
         }

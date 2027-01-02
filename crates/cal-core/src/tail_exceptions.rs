@@ -322,99 +322,179 @@ fn same_clock(
             || a_tzid.and_then(canonical_zone) == b_tzid.and_then(canonical_zone))
 }
 
-/// The new series' exceptions for this question.
-pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
-    let same_old = |one, other| same_slot(one, other, question.old_all_day);
-    let same_tail = |one, other| same_slot(one, other, question.tail_all_day);
+/// How the occurrences of the old series find theirs in the new one.
+struct Places<'a> {
+    question: &'a TailExceptionsQuestion,
+    /// The new series starts on an occurrence of its own rule.
+    tail_on_rule: bool,
+    shared_clock: bool,
+    carried_by: TailCarry,
+}
 
-    // By place only when every occurrence moves with the start: the same
-    // pattern with days taken from the start, or a rule moved with it, and the
-    // new series starting on an occurrence of its own rule.
-    //
-    // Both series start on their own rule, or — a whole series that began
-    // off it, moved as a whole (decision 198) — both start off it: then their
-    // first occurrences are the first places either way.
-    let first_of_tail = question.tail.first();
-    let tail_on_rule = first_of_tail.is_some_and(|it| same_tail(it.at, question.tail_start));
-    let aligned = match &question.old_start {
-        None => tail_on_rule,
-        Some(old_start) => {
-            let first = question.old_slots.first();
-            first_of_tail.is_some()
-                && tail_on_rule == first.is_some_and(|it| same_old(it.at, old_start.at))
+impl<'a> Places<'a> {
+    fn of(question: &'a TailExceptionsQuestion) -> Self {
+        // By place only when every occurrence moves with the start: the same
+        // pattern with days taken from the start, or a rule moved with it, and the
+        // new series starting on an occurrence of its own rule.
+        //
+        // Both series start on their own rule, or — a whole series that began
+        // off it, moved as a whole (decision 198) — both start off it: then their
+        // first occurrences are the first places either way.
+        let first_of_tail = question.tail.first();
+        let same_tail = |at| same_slot(at, question.tail_start, question.tail_all_day);
+        let tail_on_rule = first_of_tail.is_some_and(|it| same_tail(it.at));
+        let mut places = Self {
+            question,
+            tail_on_rule,
+            shared_clock: same_clock(
+                question.old_all_day,
+                question.old_tzid.as_deref(),
+                question.tail_all_day,
+                question.tail_tzid.as_deref(),
+            ),
+            carried_by: TailCarry::Day,
+        };
+        let aligned = match &question.old_start {
+            None => tail_on_rule,
+            Some(old_start) => {
+                let first = question.old_slots.first();
+                let starts_there = |it: &TailSlot| places.same_old(it.at, old_start.at);
+                first_of_tail.is_some() && tail_on_rule == first.is_some_and(starts_there)
+            }
+        };
+        let day_of = |slot: &TailSlot| places.day_of(slot);
+        // The unit the occurrences are compared in: the rule's own for a rule
+        // that follows its start, days for one moved by days. Neither: by day.
+        let unit = moved_unit(
+            &question.old_rule,
+            &question.tail_rule,
+            question.old_slots.first(),
+            first_of_tail,
+            &day_of,
+        );
+        let alike = |unit| moved_alike(unit, &question.old_slots, &question.tail, &day_of);
+        if aligned && unit.is_some_and(alike) {
+            places.carried_by = TailCarry::Place;
         }
-    };
-    // A day on the clock both series repeat on, or the device's when they have
-    // none in common.
-    let shared_clock = same_clock(
-        question.old_all_day,
-        question.old_tzid.as_deref(),
-        question.tail_all_day,
-        question.tail_tzid.as_deref(),
-    );
-    let day_of = |slot: &TailSlot| {
-        if shared_clock {
-            slot.day
-        } else {
-            slot.device_day
-        }
-    };
-    // The unit the occurrences are compared in: the rule's own for a rule
-    // that follows its start, days for one moved by days. Neither: by day.
-    let unit = moved_unit(
-        &question.old_rule,
-        &question.tail_rule,
-        question.old_slots.first(),
-        first_of_tail,
-        &day_of,
-    );
-    let carried_by = match unit {
-        Some(unit)
-            if aligned && moved_alike(unit, &question.old_slots, &question.tail, &day_of) =>
-        {
-            TailCarry::Place
-        }
-        _ => TailCarry::Day,
-    };
+        places
+    }
 
-    let on_its_day = |old: &TailSlot| {
+    fn same_old(&self, one: DateTime<Utc>, other: DateTime<Utc>) -> bool {
+        same_slot(one, other, self.question.old_all_day)
+    }
+
+    /// A day on the clock both series repeat on, or the device's when they have
+    /// none in common.
+    fn day_of(&self, slot: &TailSlot) -> NaiveDate {
+        match self.shared_clock {
+            true => slot.day,
+            false => slot.device_day,
+        }
+    }
+
+    fn on_its_day(&self, old: &TailSlot) -> Option<DateTime<Utc>> {
+        let tail = &self.question.tail;
         // An occurrence that did not move keeps its deletion as it is: the same
         // instant in the new series.
-        let unmoved = question.tail.iter().find(|it| it.at == old.at);
-        unmoved.or_else(|| {
-            let day = day_of(old);
-            let mut on_day = question.tail.iter().filter(|it| day_of(it) == day);
-            // Two occurrences on one day (a rule that repeats within it): which one was
-            // meant cannot be told, so neither.
-            match (on_day.next(), on_day.next()) {
-                (Some(only), None) => Some(only),
+        let unmoved = tail.iter().find(|it| it.at == old.at);
+        let found = unmoved.or_else(|| {
+            // Two occurrences on one day (a rule that repeats within it), before or after:
+            // which one was meant cannot be told, so neither.
+            let was = self.on_day_of(old, &self.question.old_slots);
+            match self.on_day_of(old, tail)[..] {
+                [only] if was.len() < 2 => Some(only),
                 _ => None,
             }
-        })
+        });
+        found.map(|it| it.at)
+    }
+
+    /// Those of `slots` that are on the day of `slot`.
+    fn on_day_of<'s>(&self, slot: &TailSlot, slots: &'s [TailSlot]) -> Vec<&'s TailSlot> {
+        let day = self.day_of(slot);
+        slots.iter().filter(|it| self.day_of(it) == day).collect()
+    }
+
+    /// The one occurrence the new series has on the day of the deleted one at `at`, where
+    /// every occurrence of that day was deleted.
+    fn of_a_deleted_day(&self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let TailExceptionsQuestion {
+            old_slots, deleted, ..
+        } = self.question;
+        let old = old_slots.iter().find(|it| self.same_old(it.at, at))?;
+        let is_gone = |it: &&TailSlot| deleted.iter().any(|gone| self.same_old(it.at, *gone));
+        match self.on_day_of(old, &self.question.tail)[..] {
+            [only] if self.on_day_of(old, old_slots).iter().all(is_gone) => Some(only.at),
+            _ => None,
+        }
+    }
+
+    /// Whether `at` names the start, which the new series has off its rule too.
+    fn goes_with_the_start(&self, at: DateTime<Utc>) -> bool {
+        !self.tail_on_rule && self.first(at).is_some()
+    }
+
+    /// The start of the old series where `at` names it.
+    fn first(&self, at: DateTime<Utc>) -> Option<&TailSlot> {
+        let first = self.question.old_start.as_ref();
+        first.filter(|it| self.same_old(it.at, at))
+    }
+
+    /// The occurrence of the new series that the old one at `at` is.
+    fn of_slot(&self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let old_slots = &self.question.old_slots;
+        let place = old_slots.iter().position(|slot| self.same_old(slot.at, at));
+        match (place, self.carried_by) {
+            (Some(place), TailCarry::Place) => self.question.tail.get(place).map(|it| it.at),
+            (Some(place), TailCarry::Day) => self.on_its_day(&old_slots[place]),
+            // Another occurrence on that day is one nobody meant.
+            (None, _) if self.goes_with_the_start(at) => None,
+            (None, _) => self.first(at).and_then(|it| self.on_its_day(it)),
+        }
+    }
+}
+
+/// Where the occurrences at `slots` of the old series stand in the new one: a changed one
+/// goes where a deletion of it would. Those that name none of the new series are left out.
+pub fn tail_places(
+    question: &TailExceptionsQuestion,
+    slots: &[DateTime<Utc>],
+) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+    let places = Places::of(question);
+    let there = |at: DateTime<Utc>| {
+        let with_start = places
+            .goes_with_the_start(at)
+            .then_some(question.tail_start);
+        Some((at, places.of_slot(at).or(with_start)?))
     };
-    let mut exceptions = question.standing.clone();
+    slots.iter().copied().filter_map(there).collect()
+}
+
+/// The new series' exceptions for this question.
+pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
+    let places = Places::of(question);
+    // A row stands in for these. Where that goes with its series, so do they.
+    let standing = question.standing.iter();
+    let standing = standing.map(|at| places.of_slot(*at).unwrap_or(*at));
+    let mut exceptions: Vec<_> = standing.collect();
     let mut dropped = Vec::new();
     for deleted in &question.deleted {
-        let first = question.old_start.as_ref();
-        let first = first.filter(|it| same_old(it.at, *deleted));
-        let goes_with_the_start = first.is_some() && !tail_on_rule;
+        let goes_with_the_start = places.goes_with_the_start(*deleted);
         if goes_with_the_start {
             exceptions.push(question.tail_start);
         }
-        let mut slots = question.old_slots.iter();
-        let place = slots.position(|slot| same_old(slot.at, *deleted));
-        let target = match (place, carried_by) {
-            (Some(place), TailCarry::Place) => question.tail.get(place),
-            (Some(place), TailCarry::Day) => on_its_day(&question.old_slots[place]),
-            // Another occurrence on that day is one nobody deleted.
-            (None, _) if goes_with_the_start => None,
-            (None, _) => first.and_then(on_its_day),
-        };
         // Never the occurrence that is being saved, which a whole series rewritten from
         // its own start does not name.
-        let is_saved = |at| question.old_start.is_none() && same_tail(at, question.tail_start);
-        match target {
-            Some(found) if !is_saved(found.at) => exceptions.push(found.at),
+        let is_saved = |at| {
+            let first = question.tail_start;
+            question.old_start.is_none() && same_slot(at, first, question.tail_all_day)
+        };
+        let by_day = || match places.carried_by {
+            TailCarry::Day => places.of_a_deleted_day(*deleted),
+            TailCarry::Place => None,
+        };
+        match places.of_slot(*deleted).or_else(by_day) {
+            Some(found) if !is_saved(found) => exceptions.push(found),
             _ if goes_with_the_start => {}
             _ => dropped.push(*deleted),
         }
@@ -423,7 +503,7 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
     exceptions.dedup();
     TailExceptions {
         exceptions,
-        carried_by,
+        carried_by: places.carried_by,
         dropped,
     }
 }
@@ -618,6 +698,48 @@ mod tests {
         let answer = tail_exceptions(&q);
         assert!(answer.exceptions.is_empty());
         assert_eq!(answer.dropped, all(["2026-08-24T20:00:00.000Z"]));
+    }
+
+    /// The one at nine stays, and the other has no occurrence of that day left to go to.
+    #[test]
+    fn of_two_on_one_day_only_one_can_have_what_is_left_of_it() {
+        let old = vec![
+            slot("2026-08-24T09:00:00.000Z", "2026-08-24"),
+            slot("2026-08-24T15:00:00.000Z", "2026-08-24"),
+        ];
+        let tail = vec![slot("2026-08-24T09:00:00.000Z", "2026-08-24")];
+        let mut q = question(old, tail, &[]);
+        q.old_rule = "FREQ=DAILY;BYHOUR=9,15".into();
+        q.tail_rule = "FREQ=DAILY".into();
+        let both = all(["2026-08-24T09:00:00Z", "2026-08-24T15:00:00Z"]);
+        assert_eq!(tail_places(&q, &both), [(both[0], both[0])]);
+        // A day without any stays without.
+        q.tail[0].at = at("2026-08-24T10:00:00Z");
+        q.tail_start = at("2026-08-23T10:00:00Z");
+        assert!(tail_places(&q, &both).is_empty());
+        q.deleted = both[..1].to_vec();
+        assert!(tail_exceptions(&q).exceptions.is_empty());
+        q.deleted = both;
+        assert_eq!(tail_exceptions(&q).exceptions, [q.tail[0].at]);
+    }
+
+    /// The row of a changed occurrence goes with its series, and its exception with the row.
+    #[test]
+    fn a_standing_exception_goes_where_its_row_does() {
+        let old = vec![
+            slot("2026-08-24T08:00:00Z", "2026-08-24"),
+            slot("2026-08-31T08:00:00Z", "2026-08-31"),
+        ];
+        let tail = vec![
+            slot("2026-08-25T08:00:00Z", "2026-08-25"),
+            slot("2026-09-01T08:00:00Z", "2026-09-01"),
+        ];
+        let mut q = question(old, tail, &[]);
+        q.standing = all(["2026-08-31T08:00:00Z"]);
+        let moved = all(["2026-09-01T08:00:00Z"]);
+        assert_eq!(tail_exceptions(&q).exceptions, moved);
+        let places = tail_places(&q, &q.standing);
+        assert_eq!(places, [(q.standing[0], moved[0])]);
     }
 
     #[test]

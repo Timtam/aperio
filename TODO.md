@@ -202,10 +202,6 @@ Gebaut; Entscheidungen und Grenzen in
   und Aperio zeigt sie nicht. Eine Erinnerung, die früher als vier Wochen vorher
   kommt, oder mehr als fünf lassen vermutlich das ganze Speichern scheitern
   (gelesen 2027-01-01, nicht gemessen).
-- [ ] **CalDAV-Aufgaben verlieren die Erinnerungen anderer Programme.** Jedes
-  Speichern, auch ein Abhaken, baut das `VTODO` nur aus Aperios Feldern; `VALARM`
-  aus Nextcloud Tasks oder Thunderbird ist danach weg. Termine behalten ihre
-  (`PriorAlarms`).
 
 ### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden, nach Gebiet `[ ]`
 
@@ -315,17 +311,6 @@ Code geprüft.
 
 #### Gäste, Einladungen und Import
 
-- [ ] **Kopien einer Verabredung ändern sich still.** Geht eine Änderung an
-      die Kopien in anderen Kalendern mit, erfahren die Gäste einer Kopie bei
-      Google und Exchange nichts davon, und niemand sagt das
-      (`crates/host-core/src/event_carry.rs`, `tells`). Zu tun: dieselbe Frage
-      wie beim Ziehen (`attendee_notice::tells_of_move`) in die Frage nach den
-      Kopien aufnehmen, oder es dort sagen. Fund vom 2027-01-01.
-- [ ] **Eine Kopie bei iCloud und Microsoft 365 verliert ihre Gäste, ohne dass
-      es jemand sagt.** Kopieren und Duplizieren laden niemanden ein; wo Gäste
-      im Datensatz immer Post bekommen, stehen sie danach nicht im neuen
-      Termin. Zu tun: als Grund in die Frage vor dem Kopieren
-      (`cal_core::written_anew`). Fund vom 2027-01-01.
 - [~] **Warum die Antwortknöpfe fehlen, sagt niemand.** Kennt Aperio die eigene
   Adresse eines Kontos noch gar nicht und lässt sie sich gerade nicht lesen, fehlen
   die Knöpfe zum Zu- und Absagen ohne Wort (`host_core::event_answers`). Besser:
@@ -374,21 +359,20 @@ Code geprüft.
 
 #### Aufgaben
 
-- [ ] **Eine Aufgabe, deren Wiederholung Aperio nicht lesen kann, gilt als
-      einmalig** (gefunden 2027-01-01 beim Umzug von Todoist): Todoists Sätze
-      („every other monday“), manche RRULE bei CalDAV und Apples eigene
-      Regeln kennt das Modell nicht. Der Kern erfährt nicht, dass die Aufgabe
-      wiederkehrt: Die Oberflächen zeigen es nicht, und ein Abhaken, das wartet
-      oder dessen Antwort verloren ging, kann nach dem nächsten Durchgang auch
-      diesen abhaken. Bei CalDAV geht die Regel sogar verloren: Kann Aperio sie
-      gar nicht lesen (etwa `FREQ=HOURLY`), schreibt das nächste Speichern die
-      Aufgabe ohne sie. Lösung: ein Feld an `cal_core::Task`, das
-      `completes_a_turn` und `Change::turn` lesen und das jeder Adapter setzt.
-- [ ] **Eine eigene, sich wiederholende Aufgabe abzuhaken und ihren nächsten
-      Durchgang anzulegen sind zwei Schritte** (gelesen 2027-01-01): Endet
-      Aperio genau dazwischen, hört die Aufgabe auf, sich zu wiederholen
-      (`update_task_with_spawn` in crates/adapter-local/src/tasks.rs). Beides
-      gehört in eine Transaktion.
+- [ ] **Wiederholungen von Aufgaben, die ein Speichern vereinfacht**
+      (gelesen 2027-01-02): Eine Exchange-Aufgabe „am zweiten Montag“ liest
+      Aperio als „monatlich“, und jedes Speichern schreibt das zurück, also einen
+      festen Tag des Monats (`tasks.rs` in aperio-cal/ews). Und: Die Erinnerungen
+      des iPhones sagen dem Kern „monatlich am Montag“, weil die Swift-Seite die
+      Zahl weglässt; die gezeigten Tage stimmen dann nicht.
+- [ ] **CalDAV: Was eine Aufgabe beim Umzug in eine andere Liste verliert**
+      (gelesen 2027-01-02): `move_across` legt ein neues `VTODO` nur aus
+      Aperios Feldern an. Erinnerungen und Beteiligte anderer Programme bleiben
+      zurück, ohne dass es jemand sagt. Dort kopieren wie beim Speichern
+      (`task_text` in aperio-cal/caldav).
+- [ ] **Ein unlesbares `VTODO` lässt die ganze Liste nicht lesen** (gelesen
+      2027-01-02): Ein vollständiges Lesen (`get_tasks` in aperio-cal/caldav)
+      scheitert daran; der Abgleich der Änderungen überspringt es.
 - [ ] **Im Widget abgehakt, gezählt wird der Durchgang, der beim Auftrag dran
       ist, nicht der gezeigte** (gelesen 2027-01-01): Der Tipp nennt nur die
       Aufgabe. Hat ein anderes Gerät den gezeigten Durchgang einer sich
@@ -511,6 +495,11 @@ Code geprüft.
       verschieben, ohne sie neu anzulegen** (2027-01-01): `item_move` kann
       das, Kommentare und Verlauf blieben erhalten. Heute legt Aperio sie am
       Ziel neu an und löscht das Original, wie überall.
+- [ ] **Todoist: ohne Tag keine Wiederholung** (2027-01-02): Die Regel steht
+      dort im Datum. Nimmt man einer Aufgabe den Tag weg, im Editor oder mit
+      dem Tagesbeginn in den Rückstau, ist sie weg, ohne dass Aperio es sagt.
+      Gebraucht wird eine Angabe des Adapters und die Frage davor, wie bei
+      einer Liste, die eine Wiederholung nicht speichert (`ask_lost`).
 
 #### Kontakte
 
@@ -543,32 +532,18 @@ Code geprüft.
 
 #### iCloud und CalDAV
 
-- [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
-      (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
-      Speichern der ganzen Serie sie auf ein anderes Datum, eine andere
-      Uhrzeit (198) oder auf ganztägig, bleiben ihre einzeln geänderten Termine
-      auf ihren alten RECURRENCE-IDs: Sie erscheinen doppelt, abgesagte
-      verbergen ihren Platz nicht mehr. Ebenso der Datums-Teil von „Zone, dann
-      Datum“, dessen Zonen-Teil seit 95a mitwandert (`override_slot_moves`,
-      `update_master` in aperio-cal/caldav). Für eine Regel mit einer Uhrzeit
-      am Tag ist das eine gleichmäßige Verschiebung, die
-      `occurrence_shift_minutes` mittragen könnte; Regeln mit mehreren Uhrzeiten
-      am Tag brauchen eine eigene Zuordnung. Ob auch DTSTART und DTEND der
-      geänderten Termine mitwandern, mit Toni klären.
-      ↳ 95a gegen iCloud gemessen (2026-11-28, `icloud-zones` 55/55 und
-      Tonis iPhone-Blick): umgeschriebene RECURRENCE-IDs ohne doppelten Tag,
-      auch in UTC neben einem DTSTART mit TZID (DESIGN, „Gemessen“).
-      ↳ Rückt eine Antwort „wie die Regel sagt“ einen geänderten Termin vor
-      den Beginn, der bleibt (werktags 18 Uhr New York nach Berlin), rückt
-      CalDAV seine RECURRENCE-ID mit `occurrence_shift_minutes` vor
-      DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
-      (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
-      Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
-      wird oder für den Beginn stehen bleibt.
-- [ ] **Was ein Speichern in iCloud verwirft:** `TRANSP` („als frei anzeigen“),
-  `X-APPLE-CREATOR-IDENTITY` und `X-APPLE-CREATOR-TEAM-IDENTITY` gehen beim Neubau
-  eines Termins verloren (58a, Live-Runde 6), bei Aufgaben `ORGANIZER` und
-  `ATTENDEE` (`tasks.rs`).
+
+- [ ] **CalDAV: geänderte Termine vor dem Beginn ihrer Serie.** Rückt eine
+      Antwort „wie die Regel sagt“ einen geänderten Termin vor den Beginn, der
+      bleibt (werktags 18 Uhr New York nach Berlin), rückt CalDAV seine
+      RECURRENCE-ID mit (`moved_occurrences`) vor DTSTART; Aperio zeigt ihn
+      dann neben dem neuen ersten Termin (gefunden in Prüfrunde 3 von 3.7a, gilt
+      für die ganze Serie und den Rest ab dem ersten Termin). Entscheiden, ob so
+      eine Zeile gelöscht wird oder für den Beginn stehen bleibt.
+- [ ] **CalDAV: Der neue Teil einer geteilten Serie** verliert „als frei
+      anzeigen“, die Klasse und was Aperio sonst nicht kennt (gelesen
+      2027-01-02): Er ist ein neuer Termin, und nur das Speichern eines
+      vorhandenen gibt fremde Teile zurück.
 - [ ] **Antworten unter einer Zweitadresse:** `respond_to_event` kennt nur die
   eine Adresse aus der Discovery, keine Aliase.
 - [ ] **Ein CalDAV-Server ohne Terminplanung** speichert neue Gäste nicht als
@@ -614,14 +589,19 @@ Code geprüft.
 
 #### Exchange
 
-- [ ] **„Nur dieser Termin“ löst ihn aus der Serie heraus** (79b), auch in
-  Outlook, obwohl Exchange eine Ausnahme halten könnte. `UpdateItem` gegen eine
-  `OccurrenceItemId` macht aus jedem Vorkommen eine, aber `resolve_override_target`
-  sucht eine `::rid::`-Kennung nur unter den `ModifiedOccurrences`. Deshalb meldet
-  der Adapter `stores_occurrence_exceptions: false`. Die Maschinerie steht nebenan
-  (`delete_series_occurrence`, und beim Anlegen einer Serie ändert Aperio einzelne
-  Vorkommen dort schon). Dabei fällt auch 94 an: Der stille Rückfall
-  `detach_exception` darf nur bei einer echten Server-Ausnahme bleiben.
+- [ ] **Exchange: ein Vorkommen an seinem Nachbarn vorbei, ohne Verbindung**
+      (2027-01-02): Mit Verbindung fragt Aperio, ob es die Serie verlassen
+      soll. Wartet die Änderung, lehnt Exchange sie später ab, und die Liste
+      der ausstehenden Änderungen sagt nur den Grund. Dort fehlt dieselbe
+      Frage (`ask_leave`).
+- [ ] **Exchange: eine Serie am 31. des Monats.** Um ein Vorkommen zu finden,
+      zählt der Adapter es aus der Regel ab und sieht auch beim Nachbarn nach
+      (`locate_occurrence`). Lässt Exchange kurze Monate anders aus, liegt er
+      weiter daneben; dann lehnt er die Änderung ab, statt einen falschen Termin
+      zu treffen (gelesen 2027-01-02, nicht gemessen).
+- [ ] **Exchange: Eine geleerte Beschreibung bleibt stehen.** Bei einem
+      Einzeltermin und einer Serie geht eine leere Beschreibung nicht hinaus,
+      bei einem einzelnen Vorkommen seit 2027-01-02 schon.
 - [ ] **Exchange: Ein Fehler in der Antwort verdeckt die übrigen**
       (2027-01-01): `check_for_fault` hört beim ersten auf. Bei einem Aufruf
       über mehrere Elemente erfährt Aperio von den anderen nichts.
@@ -1226,7 +1206,7 @@ Hier steht, was ohne einen Versuch an der echten Gegenstelle nicht weitergeht.
   2026-11-29 beim Anbieter (`move_event`).
 - [ ] 🚩 **Serie in einer anderen Zone** (246): Was macht der Server mit geänderten
   Einzelterminen, wenn sich die `timeZone` des Masters ändert? Der Adapter übergeht
-  `occurrence_shift_minutes`. Das trifft auch den Rest ab dem ersten Termin mit
+  `moved_occurrences`. Das trifft auch den Rest ab dem ersten Termin mit
   eigener Zone (K8, 3.7): Eine gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz
   und kann auf den gerückten ersten Termin fallen und ihn verdecken.
 - [ ] **Google Tasks: Unteraufgaben von Unteraufgaben messen.** Google nimmt
@@ -5452,6 +5432,31 @@ Der Rest war Warten in der Schlange; das ist behoben (218, siehe Erledigt).
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Stille Verluste bei iCloud und Aufgaben** (Toni: „1 und 4“,
+      2027-01-02), fünf Teile:
+      Ein Termin auf einem CalDAV-Server gibt beim Speichern „als frei anzeigen“
+      (`TRANSP`), `X-APPLE-CREATOR-*` und jede andere fremde Angabe im Wortlaut
+      des Servers zurück, auch an jedem geänderten Vorkommen.
+      Eine CalDAV-Aufgabe ändert nur die Zeilen, die etwas anderes sagen:
+      Erinnerungen, Beteiligte und Kategorien anderer Programme bleiben.
+      Wiederholt sich eine Aufgabe auf eine Weise, die Aperio nicht lesen kann,
+      trägt sie `Task::unread_repeat`: Der Editor zeigt es zum Lesen, ein
+      Speichern lässt es beim Anbieter, und ein Abhaken zählt als ein Durchgang.
+      Bei CalDAV rückt auch eine Regel wie „alle vier Stunden“ weiter; kann
+      niemand sagen, was folgt, wird das Abhaken abgelehnt statt die Aufgabe für
+      immer zu beenden. Gesetzt von CalDAV, Todoist, Vikunja und Exchange.
+      Eine Kopie, die ihre Gäste nicht behält, sagt es vorher, und geht eine
+      Änderung an Kopien mit Gästen mit, fragt Aperio wie beim Ziehen.
+      Zieht eine ganze Serie um, gehen ihre einzeln geänderten Vorkommen mit
+      (`Event::moved_occurrences`): Wer nie eine eigene Zeit hatte, nimmt die
+      neue, wer eine hatte, bleibt, wo er war.
+      Und eine eigene Aufgabe abzuhaken und ihren nächsten Durchgang anzulegen
+      ist eine Transaktion.
+- [x] **Exchange: „Nur dieser Termin“ bleibt in seiner Serie** (79b, 94;
+      2027-01-02): Der Adapter ändert das eigene Element des Vorkommens, das
+      dadurch zur Ausnahme wird, und sagt `stores_occurrence_exceptions: true`.
+      Das stille Herauslösen ist weg: Kommt ein Vorkommen seinem Nachbarn in die
+      Quere, lehnt Exchange ab, und Aperio fragt, ob es die Serie verlassen soll.
 - [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
       mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
       eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die

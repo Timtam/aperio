@@ -1784,6 +1784,9 @@
         "end_zone": "Zeitzone Ende: {{zone}}"
       },
       "carry": "Mitziehen",
+      "carryTell": "Mitziehen & Teilnehmer benachrichtigen",
+      "carrySilently": "Ohne Benachrichtigung mitziehen",
+      "guests": "In {{calendars}} sind Teilnehmer eingetragen.",
       "keep": "Andere unverändert lassen",
       "done_one": "Eine Kopie aktualisiert.",
       "done_other": "{{count}} Kopien aktualisiert.",
@@ -1794,6 +1797,8 @@
       "lossOf": "{{calendar}}: {{what}} {{lost}}",
       "lossAsk": "Trotzdem übertragen?",
       "lossConfirm": "Trotzdem übertragen",
+      "leavesOf": "{{calendar}}: Zu dieser Zeit käme der Termin einem anderen seiner Serie in die Quere, und das lässt der Kalender nicht zu.",
+      "leavesAsk": "Soll er dort die Serie verlassen und ein eigener Termin werden?",
       "dismiss": "Schließen",
       "scopeOccurrence": "Betrifft nur dieses eine Vorkommen.",
       "scopeFuture": "Betrifft dieses und alle folgenden Vorkommen. Jede Kopie ändert sich ab derselben Stelle; ihre früheren Vorkommen bleiben, wie sie sind.",
@@ -2265,6 +2270,12 @@
         "hint": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Deine eigenen Erinnerungen und die Farbe kannst du ändern.",
         "hintDevice": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Die Farbe kannst du ändern."
       },
+      "leavesSeries": {
+        "title": "Aus der Serie lösen?",
+        "message": "Zu dieser Zeit käme „{{title}}“ einem anderen Termin seiner Serie in die Quere, und das lässt der Kalender nicht zu. Soll er die Serie verlassen und ein eigener Termin werden?",
+        "guests": "Die Teilnehmer bekommen dafür eine Absage und eine neue Einladung.",
+        "confirm": "Aus der Serie lösen"
+      },
       "exceptionsLoss": {
         "title": "Vorkommen gehen verloren",
         "message": "„{{title}}“: {{what}} {{lost}} Trotzdem speichern?",
@@ -2301,7 +2312,7 @@
         "serverRefused": "Der Server hat diese Änderung abgelehnt ({{detail}}). Es wurde nichts geändert.",
         "identityUnknown": "Aperio konnte die eigenen Adressen dieses Kontos auf dem Kalenderserver nicht lesen und kann dort deshalb keine Besprechung ändern. Es wurde nichts geändert.",
         "occurrenceNotWritable": "Dieser eine Termin lässt sich in seiner Serie nicht einzeln ändern. Es wurde nichts geändert.",
-        "unsafeToWrite": "Aperio kann diesen Termin nicht sicher ändern: Was auf dem Server noch mit ihm gespeichert ist, stünde auf dem Spiel. Es wurde nichts geändert.",
+        "unsafeToWrite": "Aperio kann das nicht sicher ändern: Was auf dem Server noch damit gespeichert ist, stünde auf dem Spiel. Es wurde nichts geändert.",
         "accessNotGranted": "Aperio hat keinen Zugriff auf die Kalender und Erinnerungen dieses Geräts. Erlaube ihn in der App „Einstellungen“ bei Aperio. Es wurde nichts geändert.",
         "dayZoneUnreadable": "Exchange speichert diesen Termin in einer Zeitzone, die Aperio nicht lesen kann. Seinen Tag kannst du deshalb hier nicht ändern; den Titel und anderes schon. Es wurde nichts geändert.",
         "copyUnreadable": "Aperio konnte den aktuellen Stand dieses Termins nicht vom Server lesen und hat ihn deshalb nicht geändert. Versuche es gleich noch einmal.",
@@ -2322,6 +2333,7 @@
         "earlierChangeWaits": "Eine frühere Änderung daran ist noch nicht beim Anbieter angekommen, und diese kann nicht dahinter warten. Es wurde nichts geändert. Worauf die frühere wartet, steht in den Einstellungen unter „Ausstehende Änderungen“.",
         "subtasksBelow": "Unter dieser Aufgabe steht noch eine Unteraufgabe, und manche Anbieter löschen die mit. Aperio löscht sie deshalb nicht von selbst.",
         "meetingRuleNotStorable": "Der Anbieter des Meetings kann diese Wiederholung nicht planen. Wähle eine andere Wiederholung oder verlinke deinen persönlichen Raum.",
+        "occurrenceCrossesNeighbour": "Zu dieser Zeit käme dieser Termin einem anderen seiner Serie in die Quere, und das lässt der Kalender nicht zu. Es wurde nichts geändert.",
         "invitationsCancelledToo": "Falls Einladungen verschickt wurden, haben die Eingeladenen auch die Absage bekommen.",
         "createdMayStand": "Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio konnte nicht alles davon wieder entfernen. Sie oder einzelne Termine daraus stehen dort möglicherweise zusätzlich. Bitte prüfe den Kalender.",
         "meetingMayStand": "Ob das Meeting beim Anbieter angelegt wurde, ist unklar. Bitte sieh dort nach, bevor du noch eines erzeugst.",
@@ -2371,6 +2383,7 @@
           "earlierChangeWaits": "eine andere Änderung daran ist noch nicht angekommen",
           "subtasksBelow": "darunter steht noch eine Unteraufgabe, und manche Anbieter löschen die mit",
           "meetingRuleNotStorable": "der Anbieter des Meetings kann diese Wiederholung nicht planen",
+          "occurrenceCrossesNeighbour": "der Termin käme dort einem anderen seiner Serie in die Quere",
           "createdMayStand": "eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch ganz wieder entfernen",
           "meetingMayStand": "ob das Meeting beim Anbieter angelegt wurde, ist unklar",
           "providerBusy": "der Anbieter ist gerade ausgelastet",
@@ -2444,6 +2457,10 @@
         "cancelledSeriesCopy": "Diese Serie ist abgesagt. Die Kopie ist eine normale Serie, als fände sie statt.",
         "guests": "Der Kalenderserver sagt den Teilnehmern ab, und in „{{calendar}}“ wird niemand neu eingeladen.",
         "guestsNamed": "{{service}} sagt den Teilnehmern ab, und in „{{calendar}}“ wird niemand neu eingeladen.",
+        "guestsStayCopy": "Die Kopie hat keine Teilnehmer: Der Kalenderserver würde sie sonst gleich einladen.",
+        "guestsStayCopyNamed": "Die Kopie hat keine Teilnehmer: {{service}} würde sie sonst gleich einladen.",
+        "guestsStayMove": "In „{{calendar}}“ hat der Termin keine Teilnehmer: Der Kalenderserver würde sie sonst gleich einladen.",
+        "guestsStayMoveNamed": "In „{{calendar}}“ hat der Termin keine Teilnehmer: {{service}} würde sie sonst gleich einladen.",
         "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, eine weitere nicht.",
         "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, {{count}} weitere nicht."
       }
@@ -2623,6 +2640,7 @@
         },
         "untilLabel": "Ende-Datum",
         "untilRequired": "Bitte wähle, an welchem Tag die Wiederholung endet, oder stelle das Ende auf „Nie“.",
+        "keptByProvider": "Ändern lässt sich das nur dort, wo die Aufgabe herkommt.",
         "countLabel": "Anzahl Vorkommen",
         "dayOfMonthLabel": "Tag im Monat",
         "dayOfMonthPlaceholder": "Automatisch",
@@ -2675,6 +2693,7 @@
         "yesMove": "Ohne Wiederholung verschieben",
         "yesCopy": "Ohne Wiederholung kopieren",
         "whole": "„{{list}}“ speichert diese Wiederholung nicht: Die Aufgabe würde sich dort nicht mehr wiederholen.",
+        "unread": "Diese Wiederholung kann Aperio nicht übertragen: In „{{list}}“ käme die Aufgabe nur einmal vor.",
         "part": "„{{list}}“ speichert diese Wiederholung nur zum Teil. Übrig bliebe dort: {{rest}}.",
         "partNoEnd": "„{{list}}“ speichert diese Wiederholung nur zum Teil. Übrig bliebe dort: {{rest}}, ohne Ende.",
         "partSameEnd": "„{{list}}“ speichert diese Wiederholung nur zum Teil. Übrig bliebe dort: {{rest}}, mit demselben Ende.",
@@ -3333,7 +3352,8 @@
     },
     "undescribed": {
       "known": "Wiederholt sich {{unit}} nach einer Regel, die Aperio nicht in Worte fassen kann.",
-      "unknown": "Wiederholt sich nach einer Regel, die Aperio nicht in Worte fassen kann."
+      "unknown": "Wiederholt sich nach einer Regel, die Aperio nicht in Worte fassen kann.",
+      "said": "Wiederholt sich: {{text}}"
     },
     "unitAdverb": {
       "second": "jede Sekunde",

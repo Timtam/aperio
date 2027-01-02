@@ -6,7 +6,7 @@ use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use cal_core::question::{Answers, Question, Said, Step};
 
-use super::removal::{august, by_file, done, mondays, row_of, with_guests};
+use super::removal::{august, by_file, done, mondays, row_of, tells_by_itself, with_guests};
 use super::*;
 use crate::event_anew::{EventBrought, EventMoves};
 use crate::event_drop::EventToDrop;
@@ -55,7 +55,7 @@ impl Office {
         }
     }
 
-    fn changed(&self) -> Event {
+    pub(super) fn changed(&self) -> Event {
         self.provider.changed.lock().unwrap().remove(0)
     }
 }
@@ -131,6 +131,15 @@ async fn a_series_asks_how_much_of_it_goes_along() {
     let there = office.changed();
     assert_eq!(there.start, august(4, 8));
     assert_eq!(there.recurrence.unwrap().rrule, "FREQ=WEEKLY;BYDAY=TU");
+    assert!(there.moved_occurrences.is_empty());
+
+    let office = Office::holding(&[mondays(), row_of(24)], Provider::default());
+    office.dropped(&onto(18, Some(17)), ALL).await;
+    let along = cal_core::MovedOccurrence {
+        from: august(24, 8),
+        to: august(25, 8),
+    };
+    assert_eq!(office.changed().moved_occurrences, [along]);
 }
 
 /// By the calendar's word, or because it stands there changed already (79b).
@@ -150,6 +159,74 @@ async fn an_occurrence_stays_in_its_series_where_that_holds_it() {
         assert_eq!(there.start.date_naive(), august(19, 0).date_naive());
         assert_eq!(there.recurrence, None);
     }
+}
+
+/// Exchange keeps no occurrence on or past its neighbour: you say whether it leaves its
+/// series for that, whether you picked up the occurrence or its own row.
+#[tokio::test]
+async fn an_occurrence_that_passes_its_neighbour_asks_whether_it_leaves() {
+    let id = override_id("ev-1", august(17, 8));
+    let by_row = EventToDrop {
+        event_id: id.clone(),
+        ..onto(25, None)
+    };
+    for (drop, along) in [(onto(25, Some(17)), ONE), (by_row, &[])] {
+        let crosses = Provider {
+            crosses: true,
+            ..Provider::default()
+        };
+        let rows = [mondays(), with_guests(row_of(17))];
+        let office = Office::holding(&rows, crosses).telling();
+        let tells = [along, &[("guests", "tell")]].concat();
+        let question = office.asks_before(&drop, &tells).await;
+        assert_eq!(question.id, "leaves_series");
+        assert!(question.then.is_some());
+        let text = say("de", &question.text);
+        assert!(
+            text.contains("eine Absage und eine neue Einladung"),
+            "{text}"
+        );
+        assert_eq!(office.provider.asked(), [format!("update {id} in cal-a")]);
+
+        let yes = [&*tells, &[("leaves_series", "yes")]].concat();
+        let (words, stands) = office.dropped(&drop, &yes).await;
+        assert_eq!(words, "„Standup“ auf 25. August 2026 verschoben.");
+        assert_eq!(stands, Stands::Whole);
+        let gone = format!("delete {id} in cal-a, telling");
+        let asked = office.provider.asked();
+        assert_eq!(asked, ["create Standup in cal-a, 0 rows", &*gone]);
+    }
+}
+
+/// What you left alone goes along as it stands there: the row on this device may not know.
+#[tokio::test]
+async fn an_occurrence_leaves_its_series_as_it_stands_there() {
+    let stands = |apart: Event| Provider {
+        stands: Some(mondays()),
+        apart: vec![apart],
+        ..Provider::default()
+    };
+    let yes = [ONE, &[("leaves_series", "yes")]].concat();
+    let in_the_hall = Event {
+        location: Some("Aula".into()),
+        ..row_of(17)
+    };
+    let office = Office::holding(&[mondays(), row_of(17)], stands(in_the_hall));
+    office.dropped(&onto(25, Some(17)), &yes).await;
+    let made = office.made();
+    assert_eq!(made.location.as_deref(), Some("Aula"));
+    assert_eq!((made.start, made.recurrence), (august(25, 10), None));
+
+    // Somebody moved it meanwhile.
+    let later = Event {
+        start: august(18, 8),
+        end: august(18, 9),
+        ..row_of(17)
+    };
+    let office = Office::holding(&[mondays(), row_of(17)], stands(later));
+    let step = office.drop(&onto(25, Some(17)), &yes).await;
+    assert!(matches!(step, Step::Refused { .. }), "{step:?}");
+    assert!(office.provider.asked().is_empty());
 }
 
 #[tokio::test]
@@ -292,12 +369,7 @@ async fn the_last_question_keeps_what_was_said_of_the_guests() {
 async fn a_provider_that_always_tells_asks_before_it_goes() {
     let office = |event: Event| {
         let office = Office::holding(&[event], Provider::default());
-        office.list(["cal-a", "cal-b"].map(|id| Calendar {
-            supports_scheduling: true,
-            always_notifies_attendees: true,
-            notifier_name: Some("iCloud".into()),
-            ..calendar(id)
-        }));
+        office.list(["cal-a", "cal-b"].map(tells_by_itself));
         office
     };
     let meeting = with_guests(event("ev-1", "cal-a"));

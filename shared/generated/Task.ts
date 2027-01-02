@@ -11,6 +11,7 @@ import type { TaskPriority } from "./TaskPriority";
 import type { TaskRecurrence } from "./TaskRecurrence";
 import type { TaskStatus } from "./TaskStatus";
 import type { TaskUser } from "./TaskUser";
+import type { UnreadRepeat } from "./UnreadRepeat";
 
 export type Task = { id: string, list_id: string, title: string, description: string | null, status: TaskStatus, priority: TaskPriority, 
 /**
@@ -54,6 +55,11 @@ scheduled_end_time: string | null, deadline_date: string | null, deadline_time: 
  * still deserializes (→ `None`).
  */
 deadline_reminder_days: number | null, recurrence: TaskRecurrence | null, 
+/**
+ * Read-only: it repeats, in a way Aperio cannot read. Then `recurrence` is none, and a
+ * save leaves the repeat with the provider as it is.
+ */
+unread_repeat?: UnreadRepeat | null, 
 /**
  * DESIGN §9.12: a backlog task surfaces in the active backlog only
  * on/after this date (the recurrence "resurface" trigger). `None` ⇒

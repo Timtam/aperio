@@ -253,13 +253,10 @@ impl Waits for Event {
         with_it.collect()
     }
 
-    /// A changed occurrence that became an event of its own answers as that. Its row stays
-    /// where its provider still has it.
     fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
         // First the new row: a calendar without any takes none.
         put_event(c, account, list, self)?;
-        let is_gone = self.original_left_in.is_none();
-        if is_gone && !names_the_same(id, &self.id, self.all_day) {
+        if !names_the_same(id, &self.id, self.all_day) {
             drop_event(c, account, list, id)?;
         }
         Ok(())
@@ -270,31 +267,12 @@ impl Waits for Event {
     }
 
     /// The deleted occurrences that stand again ([`Event::deletions_left`]). Whoever was told
-    /// of the save is told of them, once you agree. And the occurrence the provider made an
-    /// event of its own of ([`Event::original_left_in`]): guests it invited to that hear that
-    /// the other is off, for which your word on the save is enough.
-    fn left_undone(&self, saved: Option<&Operation<EventChange>>) -> Vec<Undone<Self>> {
+    /// of the save is told of them, once you agree.
+    fn left_undone(&self) -> Vec<Undone<Self>> {
         let there = |slot: &DateTime<Utc>| occurrence_at(&self.as_read(), *slot);
-        let left = self
-            .deletions_left
-            .iter()
-            .filter_map(there)
-            .map(|item| Undone {
-                item,
-                tells: self.send_invitations,
-                is_agreed: false,
-            });
-        let original = saved.filter(|_| self.original_left_in.is_some());
-        let original = original.and_then(|saved| {
-            let item = saved.change.as_ref()?.base.as_read();
-            let tells = saved.tells && !item.invites_by_file;
-            Some(Undone {
-                item,
-                tells,
-                is_agreed: tells,
-            })
-        });
-        left.chain(original).collect()
+        let left = self.deletions_left.iter().filter_map(there);
+        let tells = self.send_invitations;
+        left.map(|item| Undone { item, tells }).collect()
     }
 
     fn can_wait(

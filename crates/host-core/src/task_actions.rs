@@ -299,6 +299,13 @@ impl TaskActions<'_> {
                 Ok(without) => target.held_by = without,
                 Err(halt) => return halt.into(),
             }
+        } else if copy.task.unread_repeat.is_some() {
+            // Its list has all the rest of it already.
+            let own = |takes: &TaskListTakes| Loss::of_standing(&copy.task, takes);
+            let asked = self.loses(Comes::Copied, &copy.task.list_id, own, None, said);
+            if let Err(halt) = asked.await {
+                return halt.into();
+            }
         }
         if let Err(halt) = said.goes() {
             return halt.into();

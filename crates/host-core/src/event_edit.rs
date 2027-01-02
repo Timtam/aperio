@@ -8,19 +8,20 @@ use cal_core::event_removal::came_back_words;
 use cal_core::event_zone_form::EditScope;
 use cal_core::expansion::Row;
 use cal_core::failure_words::{
-    ask_loss, event_write_failed, write_failure_reason, Failure, LossAccepted,
+    ask_leave, ask_loss, event_write_failed, write_failure_reason, Failure, LeavesSeries,
+    LossAccepted,
 };
 use cal_core::file_import::ImportedEvent;
 use cal_core::import_into::FromFile;
 use cal_core::message::{key, Message, Sentence};
 use cal_core::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
-use cal_core::operation::Asked;
+use cal_core::operation::{is_own_name, Asked};
 use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Ahead, Choices, Halt, Said, Step};
 use cal_core::save_question::{ask_save, import_reasons, OnUtc, SaveLoses};
 use cal_core::series_split::{plan_series_split, rule_from_cut, SeriesSplitPlan, SplitKind};
 use cal_core::written_anew::{
-    moves_itself, reasons, reminders_lost, Brought, Here, Part, RemindersLost, Way,
+    guests_stay, moves_itself, reasons, reminders_lost, Brought, Here, Part, RemindersLost, Way,
 };
 use cal_core::{
     device_zone, override_id, series_master_id, Error, Event, EventRecurrence, Landed, NewEvent,
@@ -157,6 +158,9 @@ struct Ready {
     brought: Brought,
     /// How the reasons speak of what is written.
     is_rest: bool,
+    /// All of it is created in another calendar, with nobody invited. One that was not
+    /// created at all yet is as it would have been where it was.
+    is_anew: bool,
     in_steps: bool,
 }
 
@@ -227,8 +231,8 @@ impl EventMoves<'_> {
     /// Save what an editor holds, once you agreed to what that loses.
     ///
     /// Nothing is kept from one call to the next, as in [`Self::bring`]. Where its provider
-    /// would lose changed occurrences of the series by it, it asks once more, after the
-    /// provider turned it away (243-253).
+    /// would lose changed occurrences of the series by it (243-253), or keeps none of them
+    /// where this one goes, it asks once more, after the provider turned it away.
     pub async fn save(&self, save: &EventToSave, said: &Said) -> Step<EventSaved> {
         Box::pin(self.asked_and_saved(save, said)).await.into()
     }
@@ -264,7 +268,7 @@ impl EventMoves<'_> {
         let between = Between::new(from, into);
         let ready = match &save.opened {
             None => self.a_new(save, &between),
-            Some(opened) => self.edited(save, opened, &between).await?,
+            Some(opened) => self.edited(save, opened, &between, said).await?,
         };
         let repeats = ready.sent.recurrence.is_some();
         let stood = ready.stood.as_ref();
@@ -320,6 +324,17 @@ impl EventMoves<'_> {
             )
         });
         let repeats = ready.sent.recurrence.is_some();
+        let mut anew = reasons(loss, repeats, part, Some(&between.source()));
+        // All of it goes there, and nobody is invited with it. Where that is said of the
+        // calendar it leaves, it is said.
+        if ready.is_anew && !loss.guests {
+            anew.extend(guests_stay(
+                &ready.sent,
+                &ready.brought.changed,
+                part,
+                target,
+            ));
+        }
         let lost = |of: &[Event]| {
             reminders_lost(
                 of.iter().map(|it| it.reminders.as_slice()),
@@ -336,7 +351,7 @@ impl EventMoves<'_> {
         SaveLoses {
             calendar,
             import: import.unwrap_or_default(),
-            anew: reasons(loss, repeats, part, Some(&between.source())),
+            anew,
             on_utc: save.on_utc.as_ref(),
             reminders: lost(std::slice::from_ref(&ready.sent)).beyond(had),
             of_changed,
@@ -464,6 +479,7 @@ impl EventMoves<'_> {
             }),
             stood: None,
             brought: Brought::default(),
+            is_anew: false,
             is_rest: false,
             in_steps: between.target.in_steps && has_apart && is_yours,
         }
@@ -475,6 +491,7 @@ impl EventMoves<'_> {
         save: &EventToSave,
         opened: &OpenedEvent,
         between: &Between,
+        said: &Said,
     ) -> Result<Ready, Halt> {
         let edited = &save.edited;
         let device = device_zone(save.device.as_deref());
@@ -503,23 +520,36 @@ impl EventMoves<'_> {
             series_id: series_master_id(&opened.shown.id),
         };
         match (opened.occurrence, opened.scope) {
-            (Some(slot), EditScope::Occurrence) => self.one_occurrence(&edit, slot),
+            (Some(slot), EditScope::Occurrence) => {
+                let leaves = LeavesSeries::answered(&said.answers).is_some();
+                self.one_occurrence(&edit, slot, leaves).await
+            }
             (Some(slot), EditScope::ThisAndFuture) => self.rest_from(&edit, slot).await,
             _ => self.all_of_it(&edit).await,
         }
     }
 
-    /// The open occurrence alone: in its series where that keeps it, otherwise as an event
-    /// of its own (79b). In another calendar it always is one.
-    fn one_occurrence(&self, edit: &Edit<'_>, slot: DateTime<Utc>) -> Result<Ready, Halt> {
+    /// The open occurrence alone: in its series where that keeps it, otherwise, or where it
+    /// `leaves` that, as an event of its own (79b). In another calendar it always is one.
+    async fn one_occurrence(
+        &self,
+        edit: &Edit<'_>,
+        slot: DateTime<Utc>,
+        leaves: bool,
+    ) -> Result<Ready, Halt> {
         let Edit {
             opened: OpenedEvent { shown, .. },
             between,
             ..
         } = edit;
-        let event = edit.editing.occurrence();
-        let is_kept =
-            !edit.goes_elsewhere() && self.keeps_apart(&between.from, edit.series_id, slot)?;
+        let mut event = edit.editing.occurrence();
+        if leaves {
+            let id = override_id(edit.series_id, slot);
+            let over = self.as_it_leaves(&id, event, shown).await;
+            event = over.map_err(refused)?;
+        }
+        let may_stay = !leaves && !edit.goes_elsewhere();
+        let is_kept = may_stay && self.keeps_apart(&between.from, edit.series_id, slot)?;
         if is_kept {
             let id = match shown.id.contains(OVERRIDE_ID_MARKER) {
                 true => shown.id.clone(),
@@ -533,6 +563,7 @@ impl EventMoves<'_> {
                 stood: Some(shown.clone()),
                 brought: Brought::default(),
                 is_rest: false,
+                is_anew: false,
                 in_steps: false,
             });
         }
@@ -561,6 +592,7 @@ impl EventMoves<'_> {
             stood: Some(shown.clone()),
             brought,
             is_rest: false,
+            is_anew: false,
             in_steps: false,
         })
     }
@@ -647,6 +679,7 @@ impl EventMoves<'_> {
             stood: Some(cut.stored(edit.editing.device)),
             brought,
             is_rest: true,
+            is_anew: false,
         })
     }
 
@@ -760,6 +793,12 @@ impl EventMoves<'_> {
             Err(err) => {
                 let facts = err.to_write_error();
                 let would_lose = facts.refusal == Some(WriteRefusal::ExceptionsWouldBeLost);
+                let crosses = facts.refusal == Some(WriteRefusal::OccurrenceCrossesNeighbour);
+                if crosses && part == WrittenPart::Occurrence {
+                    let tells = sent.send_invitations && !sent.attendees.is_empty();
+                    let tells = tells && !sent.invites_by_file;
+                    return Err(Halt::Ask(ask_leave(&sent.title, tells)));
+                }
                 return match facts.loss {
                     Some(loss) if would_lose && asks_loss => {
                         Err(Halt::Ask(ask_loss(loss, &sent.title)))
@@ -1011,7 +1050,7 @@ impl Edit<'_> {
             mut event,
             opened,
             was,
-            shift,
+            moved,
         } = rewritten;
         let mut brought = Brought::default();
         if self.goes_elsewhere() {
@@ -1031,15 +1070,16 @@ impl Edit<'_> {
             brought.loss.guests &= !self.save.edited.by_file;
         }
         let in_steps = self.goes_elsewhere() && self.in_steps(&event, &brought);
-        event.occurrence_shift_minutes = shift;
+        event.moved_occurrences = moved;
         let save = self.saves(event.clone(), opened, brought.changed.clone(), kept);
-        event.occurrence_shift_minutes = None;
+        event.moved_occurrences.clear();
         Ready {
             write: Write::Save(Box::new(save), part),
             sent: event,
             stood: Some(was),
             brought,
             is_rest: false,
+            is_anew: self.goes_anew(whole.0) && !is_own_name(&whole.0.id),
             in_steps,
         }
     }

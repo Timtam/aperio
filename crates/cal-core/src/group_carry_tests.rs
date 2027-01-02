@@ -111,6 +111,7 @@ impl Calendar {
             target: &self.target,
             ends_by_date: false,
             keeps_changed: self.keeps_changed,
+            leaves: false,
         })
     }
 }
@@ -451,7 +452,10 @@ fn only_a_zone_you_chose_goes_with_a_new_series() {
 
 /// Ten Mondays at 10:00 in New York from now on, as the answer says.
 fn onto_new_york(reach: Reach, stood: &Event) -> CopyChange {
-    let start = "2026-08-03 14:00";
+    onto_new_york_from("2026-08-03 14:00", reach, stood)
+}
+
+fn onto_new_york_from(start: &str, reach: Reach, stood: &Event) -> CopyChange {
     let after = Event {
         tzid: Some(NEW_YORK.into()),
         end_tzid: Some(NEW_YORK.into()),
@@ -491,6 +495,42 @@ fn a_series_takes_its_copies_onto_its_new_clock() {
     };
     let times_stay = true;
     assert_eq!(zones, ZonesTaken::Refused { why, times_stay });
+}
+
+/// Those of `event` that were changed on their own, and where they go.
+fn along(event: &Event) -> Vec<String> {
+    let moved = event.moved_occurrences.iter();
+    let moved = moved.map(|it| format!("{} -> {}", text(it.from), text(it.to)));
+    moved.collect()
+}
+
+#[test]
+fn what_was_changed_of_a_copy_goes_with_it() {
+    let was = mondays(json!({}));
+    let own = copy(was.clone());
+    let rows = [changed("2026-08-24 08:00")];
+    let later = starts(was.clone(), "2026-08-04 09:00", 30);
+    let event = over(gets(&change(Reach::Whole, &was, later), &own, &rows));
+    assert_eq!(along(&event), ["2026-08-24 08:00 -> 2026-08-25 09:00"]);
+
+    let away = onto_new_york(Reach::Whole, &was);
+    let event = over(gets(&away, &own, &rows));
+    assert_eq!(along(&event), ["2026-08-24 08:00 -> 2026-08-24 14:00"]);
+
+    // At eight in the evening there too, which is another day here.
+    let evening = starts(was.clone(), "2026-08-03 20:00", 30);
+    let away = onto_new_york_from("2026-08-04 02:00", Reach::Whole, &evening);
+    let rows = [changed("2026-08-24 20:00")];
+    let event = over(gets(&away, &copy(evening), &rows));
+    assert_eq!(along(&event), ["2026-08-24 20:00 -> 2026-08-25 02:00"]);
+
+    let rows = [changed("2026-08-24 08:00")];
+    let event = over(gets(
+        &change(Reach::Whole, &was, titled(was.clone())),
+        &own,
+        &rows,
+    ));
+    assert!(along(&event).is_empty());
 }
 
 /// Nobody asked how its copies take that zone, and they would get the times of another (137a).
@@ -534,7 +574,10 @@ fn an_occurrence_goes_to_that_of_the_copy() {
     assert_eq!((now.title.as_str(), now.start), ("Runde", slot));
 
     let gets = gets(&titled_now, &own, &[]);
-    let Write::OfItsOwn { slot: left, event } = gets.write else {
+    let Write::OfItsOwn {
+        slot: left, event, ..
+    } = gets.write
+    else {
         panic!("{:?}", gets.write)
     };
     assert_eq!(left, slot);

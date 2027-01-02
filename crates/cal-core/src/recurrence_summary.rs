@@ -33,7 +33,7 @@ use crate::rrule_parts::{
     parse_freq, parse_interval, parse_parts, parse_weekday_token, part, Freq, Part,
     WEEKDAYS_FROM_MONDAY,
 };
-use crate::types::{RecurrenceFrequency, TaskRecurrence, Weekday};
+use crate::types::{RecurrenceFrequency, TaskRecurrence, UnreadRepeat, Weekday};
 
 /// Everything the sentence needs.
 #[derive(Debug, Clone)]
@@ -343,6 +343,19 @@ pub fn task_repeat_words(repeat: &TaskRecurrence) -> Option<Message> {
         ),
     };
     Some(said.into())
+}
+
+/// How a task repeats whose rule Aperio cannot read.
+pub fn unread_repeat_words(repeat: &UnreadRepeat) -> Message {
+    match repeat {
+        UnreadRepeat::Rule { rrule } => repeat_words(&RecurrenceSummaryQuestion {
+            rrule: rrule.clone(),
+            start: String::new(),
+            last_day: None,
+        }),
+        UnreadRepeat::Said { text } => named("undescribed.said").with("text", &**text).into(),
+        UnreadRepeat::Unsaid => named("undescribed.unknown").into(),
+    }
 }
 
 /// "weekly".

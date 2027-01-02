@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use cal_core::event_diff::EventField;
 use cal_core::{
-    series_master_id, split_override_id, Calendar, DateRange, EventRecurrence, FreeBusy, NewEvent,
-    Reminder, ReminderKind,
+    series_master_id, split_override_id, Calendar, DateRange, EventRecurrence, FreeBusy,
+    MovedOccurrence, NewEvent, Reminder, ReminderKind,
 };
 use chrono::{DateTime, Utc};
 
@@ -525,6 +525,145 @@ async fn an_occurrence_is_read_before_its_first_change() {
                 assert_eq!(server.asked(), []);
             }
         }
+    }
+}
+
+/// Whom it invites only its series says. That the last guest went is known once that is read.
+#[tokio::test]
+async fn the_guests_of_an_occurrence_hear_that_they_are_off_it() {
+    let invites = |event: Event| Event {
+        attendees: vec!["bob@example.com".into()],
+        organizer: Some("toni@example.com".into()),
+        ..event
+    };
+    let (store, meeting) = (Store::new(), invites(series(&[])));
+    let server = Server::with(std::slice::from_ref(&meeting));
+    let mut edit = Event {
+        attendees: Vec::new(),
+        send_invitations: true,
+        ..invites(shown())
+    };
+    cal_core::attendee::guard_update(&mut edit, None);
+    let saved = save_over(&store, &server, edit, Some(meeting))
+        .await
+        .unwrap();
+    assert!(saved.clear_attendees && saved.send_invitations);
+
+    // It never had any, so nobody is told.
+    let (store, server) = (Store::new(), Server::with(&[series(&[])]));
+    let mut edit = Event {
+        send_invitations: true,
+        ..retitled(&shown(), "Sync")
+    };
+    cal_core::attendee::guard_update(&mut edit, None);
+    let saved = save_over(&store, &server, edit, Some(series(&[]))).await;
+    assert!(!saved.unwrap().send_invitations);
+}
+
+/// The save says where the changed occurrences it knows of go with their series. One that
+/// was changed elsewhere since goes along in the same way.
+#[tokio::test]
+async fn a_series_takes_an_occurrence_along_that_nobody_here_knew() {
+    let day = chrono::Duration::days(1);
+    let moved = Event {
+        start: opened().start + day,
+        end: opened().end + day,
+        ..series(&[])
+    };
+    let elsewhere = Event {
+        tzid: Some("America/New_York".into()),
+        ..moved.clone()
+    };
+    let cut = Event {
+        truncate_tail_overrides: true,
+        ..moved.clone()
+    };
+    let apart = own_row(|row| row.title = "Retro".into());
+    let along = MovedOccurrence {
+        from: SLOT.parse().unwrap(),
+        to: SLOT.parse::<DateTime<Utc>>().unwrap() + day,
+    };
+    for (edit, known, went) in [
+        (moved.clone(), false, Some(vec![along])),
+        // The edit would have said so itself.
+        (moved, true, Some(vec![])),
+        (retitled(&series(&[]), "Sync"), false, Some(vec![])),
+        // Its new part has it already.
+        (cut, false, Some(vec![])),
+        // Where to on another clock only the edit knows.
+        (elsewhere, false, None),
+    ] {
+        let (store, server) = (Store::new(), Server::with(&[series(&[]), apart.clone()]));
+        let rows = [series(&[]), apart.clone()];
+        caches(&store, if known { &rows } else { &rows[..1] });
+        server.change("ev-1", |_| ());
+        let saved = save_over(&store, &server, edit, Some(series(&[]))).await;
+        let saved = saved.ok().map(|saved| saved.moved_occurrences);
+        assert_eq!(saved, went, "{known}");
+    }
+}
+
+/// Only the edit knows whether it moved the whole series or went on from its second date,
+/// where the first is deleted. And where the series stands there already, so do its
+/// occurrences: somebody made the same move, or the answer to it got lost.
+#[tokio::test]
+async fn an_unknown_occurrence_is_not_moved_by_a_guess() {
+    let week = chrono::Duration::weeks(1);
+    let first = ["2026-08-03T08:00:00Z"];
+    let on = |series: Event| Event {
+        start: series.start + week,
+        end: series.end + week,
+        ..series
+    };
+    let apart = own_row(|row| row.title = "Retro".into());
+    let slot = SLOT.parse().unwrap();
+    let there = MovedOccurrence {
+        from: slot,
+        to: slot,
+    };
+    let longer = Event {
+        end: series(&first).end + chrono::Duration::minutes(30),
+        ..series(&first)
+    };
+    for (there, opened, edit, went) in [
+        (series(&first), series(&first), on(series(&first)), None),
+        (series(&first), series(&first), longer, Some(vec![there])),
+        (on(series(&[])), series(&[]), on(series(&[])), Some(vec![])),
+    ] {
+        let (store, server) = (Store::new(), Server::with(&[there, apart.clone()]));
+        caches(&store, std::slice::from_ref(&opened));
+        server.change("ev-1", |_| ());
+        let saved = save_over(&store, &server, retitled(&edit, "Sync"), Some(opened)).await;
+        assert_eq!(saved.ok().map(|saved| saved.moved_occurrences), went);
+    }
+}
+
+/// Exchange names a changed occurrence among the deleted ones of its series. After the first
+/// change of one that is no change of somebody else's.
+#[tokio::test]
+async fn a_series_can_be_changed_right_after_one_of_its_occurrences() {
+    let apart = own_row(|row| row.title = "Retro".into());
+    for (known, stands, lands) in [
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let there = [series(&[SLOT]), apart.clone()];
+        let (store, server) = (
+            Store::new(),
+            Server::with(&there[..1 + usize::from(stands)]),
+        );
+        let rows = [series(&[]), apart.clone()];
+        caches(&store, if known { &rows } else { &rows[..1] });
+        server.change("ev-1", |_| ());
+        let daily = Event {
+            recurrence: Some(EventRecurrence::new("FREQ=DAILY".into(), Vec::new())),
+            ..series(&[])
+        };
+        let edit = retitled(&daily, "Sync");
+        let saved = save_over(&store, &server, edit, Some(series(&[]))).await;
+        // Somebody else may have deleted it, also the one known here.
+        assert_eq!(saved.is_ok(), lands, "{saved:?}");
     }
 }
 

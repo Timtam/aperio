@@ -16,13 +16,15 @@
 
 use cal_core::event_diff::{
     changed_fields, changed_since, is_as_seen, laid_over, makes_another, still_the_one_to_delete,
-    ChangedBy, EventField,
+    takes_place_alike, ChangedBy, EventField,
 };
+use cal_core::occurrence_moves::{occurrences_along, SeriesMove};
 use cal_core::{same_slot, CalendarFeature, Error, Event, ItemRef};
+use chrono::{DateTime, Utc};
 
 use crate::cache::{same_event, CacheStore, OwnCopy};
 use crate::event_write::tell_what_changed;
-use crate::reminders::{date_of, occurrence_at};
+use crate::reminders::{date_of, device_clock, occurrence_at};
 
 /// How often a write goes out: each time but the first because somebody changed
 /// the event between the read and the write.
@@ -31,8 +33,8 @@ const TRIES: usize = 3;
 /// The event an edit names, as its provider holds it now.
 enum Now {
     /// An occurrence without a row of its own as its series has it, under no
-    /// version.
-    Standing(Box<Event>),
+    /// version. A series comes with the occurrences that have one.
+    Standing(Box<Event>, Vec<Event>),
     Gone,
     /// The provider reads no single event, or it was not found under its id.
     Unknown,
@@ -68,7 +70,11 @@ async fn as_it_is_now(adapter: &dyn CalendarFeature, event: &Event) -> cal_core:
     let row = find(&event.id);
     let Some((series, slot)) = occurrence else {
         return Ok(match row {
-            Some(row) => Now::Standing(Box::new(row.clone())),
+            Some(row) => {
+                let is_apart = |it: &&Event| !same_event(&it.id, &row.id);
+                let apart = rows.iter().filter(is_apart).cloned().collect();
+                Now::Standing(Box::new(row.clone()), apart)
+            }
             None if rows.is_empty() => Now::Gone,
             None => Now::Unknown,
         });
@@ -76,15 +82,19 @@ async fn as_it_is_now(adapter: &dyn CalendarFeature, event: &Event) -> cal_core:
     if let Some(row) = row {
         return Ok(match row.cancelled {
             true => Now::Gone,
-            false => Now::Standing(Box::new(row.clone())),
+            false => Now::Standing(Box::new(row.clone()), Vec::new()),
         });
     }
     Ok(
         match find(series).map(|series| occurrence_at(series, slot)) {
-            Some(Some(as_its_series)) => Now::Standing(Box::new(Event {
-                id: event.id.clone(),
-                ..as_its_series
-            })),
+            Some(Some(as_its_series)) => {
+                let id = event.id.clone();
+                let occurrence = Event {
+                    id,
+                    ..as_its_series
+                };
+                Now::Standing(Box::new(occurrence), Vec::new())
+            }
             Some(None) => Now::Gone,
             None if rows.is_empty() => Now::Gone,
             None => Now::Unknown,
@@ -99,6 +109,80 @@ struct Seen {
     opened: Option<Event>,
     /// The one the user saw.
     shown: Option<Event>,
+}
+
+/// `now`, a series, without the deleted dates at which one of its occurrences `apart` stands
+/// that this app knows of: some providers name the changed ones among the deleted, and a save
+/// of this app may have made it one since the copy `seen`.
+fn but_for_changed(now: &mut Event, apart: &[Event], here: &[Event], seen: &Event) {
+    let known = seen.recurrence.as_ref().map(|it| it.exceptions.as_slice());
+    let known = known.unwrap_or_default();
+    let (all_day, repeat) = (now.all_day, now.recurrence.as_mut());
+    let Some(repeat) = repeat else {
+        return;
+    };
+    let stands = apart
+        .iter()
+        .filter(|row| !row.cancelled && is_among(row, here));
+    let slots: Vec<_> = stands.filter_map(slot_of).collect();
+    repeat.exceptions.retain(|at| {
+        let is_changed = slots.iter().any(|slot| same_slot(*slot, *at, all_day));
+        known.contains(at) || !is_changed
+    });
+}
+
+fn is_among(row: &Event, rows: &[Event]) -> bool {
+    rows.iter().any(|it| same_event(&it.id, &row.id))
+}
+
+/// The slot an occurrence with a row of its own stands in for.
+fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
+    Some(cal_core::split_override_id(&row.id).ok()??.1)
+}
+
+/// `edit` of the series `seen` says where the changed occurrences it knows of go with it. Of
+/// those that stand `apart` by now, the ones unknown `here` go in the same way: left where
+/// they were, each would be shown beside the one the rule gives. `false` where only the edit
+/// could say where to: the series is put on another clock, or it starts elsewhere and nothing
+/// was shown of its first date, so it may have been moved from a later one on.
+fn takes_along(
+    edit: &mut Event,
+    (seen, now): (&Event, &Event),
+    apart: &[Event],
+    here: &[Event],
+) -> bool {
+    let is_named = |row: &Event| {
+        let mut named = edit.moved_occurrences.iter();
+        slot_of(row).is_some_and(|slot| named.any(|it| same_slot(it.from, slot, seen.all_day)))
+    };
+    let is_new = |row: &&Event| !is_among(row, here) && !is_named(row);
+    let unknown: Vec<_> = apart.iter().filter(is_new).cloned().collect();
+    // One that is cut moves none of them, and they are there already where the series is.
+    let stays = [seen, now].iter().any(|it| takes_place_alike(edit, it));
+    if unknown.is_empty() || edit.truncate_tail_overrides || stays {
+        return true;
+    }
+    let skipped = seen.recurrence.iter().flat_map(|it| it.exceptions.clone());
+    let changed = [here, apart].concat().into_iter();
+    let mut not_by_rule = skipped.chain(changed.filter_map(|row| slot_of(&row)));
+    let is_first = |slot| same_slot(slot, seen.start, seen.all_day);
+    let is_timed = !edit.all_day && !seen.all_day;
+    let on_another_clock = is_timed && edit.tzid != seen.tzid;
+    if on_another_clock || (edit.start != seen.start && not_by_rule.any(is_first)) {
+        return false;
+    }
+    let moved = SeriesMove {
+        was: seen,
+        on_clock: seen,
+        minutes: None,
+        now: edit,
+        cut: seen.start,
+        whole: true,
+        ends_by_date: false,
+    };
+    let along = occurrences_along(&moved, &unknown, device_clock());
+    edit.moved_occurrences.extend(along);
+    true
 }
 
 fn gone(id: &str) -> Error {
@@ -192,7 +276,10 @@ async fn first_change(
     let changed = || Error::Conflict("the occurrence was changed".into());
     let own = cache.own_save_of_shown(account, &calendar, &seen);
     let (now, others) = match own {
-        Some(own) => (Now::Standing(Box::new(own.saved)), Some(own.others)),
+        Some(own) => {
+            let saved = Now::Standing(Box::new(own.saved), Vec::new());
+            (saved, Some(own.others))
+        }
         None => {
             // This app may have saved the whole series since it was shown.
             let own = cache.own_save_over(account, &calendar, series, of.as_deref());
@@ -211,7 +298,7 @@ async fn first_change(
         None => ChangedBy::Anybody,
     };
     let opened = match now {
-        Now::Standing(now) => {
+        Now::Standing(now, _) => {
             event = laid_over(&event, &seen, &now, by).ok_or_else(changed)?;
             tell_what_changed(&mut event, Some(&now), true);
             Some(*now)
@@ -224,6 +311,29 @@ async fn first_change(
         shown: Some(as_shown),
     };
     send(adapter, cache, account, event, seen).await
+}
+
+/// `edit` of the occurrence `id` that leaves its series, made from it as it was `shown`,
+/// over what its provider holds of it now: what you left alone goes along as it stands
+/// there, and not as a row of the series' had it.
+pub(crate) async fn over_what_stands(
+    adapter: &dyn CalendarFeature,
+    id: &str,
+    edit: &Event,
+    shown: &Event,
+) -> cal_core::Result<Event> {
+    let alone = |row: &Event| Event {
+        id: id.to_owned(),
+        recurrence: None,
+        ..row.clone()
+    };
+    let now = match as_it_is_now(adapter, &alone(shown)).await? {
+        Now::Standing(now, _) => alone(&now),
+        Now::Gone => return Err(gone(id)),
+        Now::Unknown => return Ok(edit.clone()),
+    };
+    let over = laid_over(&alone(edit), &alone(shown), &now, ChangedBy::Anybody);
+    over.ok_or_else(|| Error::Conflict("the occurrence was changed".into()))
 }
 
 /// Write `event` at its provider. The deleted occurrences that stand again after it are
@@ -277,7 +387,12 @@ async fn send(
             return Err(refused);
         };
         match as_it_is_now(adapter, &event).await {
-            Ok(Now::Standing(now)) => {
+            Ok(Now::Standing(mut now, apart)) => {
+                let here = cache.apart(account, &event.calendar_id, &event.id);
+                if !takes_along(&mut event, (&seen, &now), &apart, &here) {
+                    return Err(refused);
+                }
+                but_for_changed(&mut now, &apart, &here, &seen);
                 // This app's own last save, where its answer named no version.
                 let own = cache.own_save(account, &event.calendar_id, &event.id, Some(&seen));
                 let own = own.filter(|own| changed_fields(&now, &own.saved).is_empty());
@@ -318,7 +433,11 @@ pub(crate) async fn is_as_opened(
 ) -> cal_core::Result<bool> {
     let (calendar, id) = (&opened.calendar_id, &opened.id);
     let now = match as_it_is_now(adapter, opened).await? {
-        Now::Standing(now) => Some(*now),
+        Now::Standing(mut now, apart) => {
+            let here = cache.apart(account, calendar, id);
+            but_for_changed(&mut now, &apart, &here, opened);
+            Some(*now)
+        }
         Now::Gone => return Err(gone(id)),
         Now::Unknown => cached(cache, account, calendar, id),
     };
@@ -390,7 +509,7 @@ pub(crate) async fn delete(
             answered => return answered,
         };
         match as_it_is_now(adapter, &seen).await {
-            Ok(Now::Standing(now)) if still_the_one_to_delete(&now, &seen) => {
+            Ok(Now::Standing(now, _)) if still_the_one_to_delete(&now, &seen) => {
                 item.version = now.etag.filter(|etag| item.version.as_ref() != Some(etag));
             }
             Ok(Now::Gone) => return Ok(()),

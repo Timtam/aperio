@@ -544,9 +544,8 @@ pub(crate) trait Waits: KeptItem {
         Ok(())
     }
 
-    /// The deletions the provider left undone when it answered the save `saved` with `self`.
-    /// `None` where no change was kept for that.
-    fn left_undone(&self, _saved: Option<&Operation<Change<Self>>>) -> Vec<Undone<Self>> {
+    /// The deletions the provider left undone when it answered a save with `self`.
+    fn left_undone(&self) -> Vec<Undone<Self>> {
         Vec::new()
     }
 
@@ -1165,10 +1164,8 @@ pub(crate) enum Stopped {
 pub(crate) struct Undone<T> {
     /// The item as it stands there again.
     pub item: T,
-    /// Its guests may be told that it goes.
+    /// Its guests may be told that it goes, once you agree.
     pub tells: bool,
-    /// They are told by your word on the save, and you are not asked about it again.
-    pub is_agreed: bool,
 }
 
 /// A change of the journal for as long as its request is on its way from here.
@@ -2770,9 +2767,12 @@ fn created_after_all(
         let ops = journal::open_of(tx, account)?.into_iter();
         let ops = ops.filter_map(AnyOperation::of_a_task);
         for mut op in ops.filter(|op| op.list == list && op.unsure) {
-            let created = op.change.as_ref().and_then(|change| change.target.as_ref());
-            let created = created.filter(|_| op.kind.is_of_a_turn());
-            if created.is_some_and(|created| stands_already(created, [&row])) {
+            let change = op.change.as_ref().filter(|_| op.kind.is_of_a_turn());
+            let is_it = |change: &TaskChange| {
+                let created = change.target.as_ref();
+                created.is_some_and(|created| stands_already(&change.base, created, [&row]))
+            };
+            if change.is_some_and(is_it) {
                 op.unsure = false;
                 landed(tx, op, None, now)?;
                 arrived = true;

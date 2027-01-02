@@ -19,6 +19,7 @@ use cal_zone::WallPolicy;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::attendee_notice::{cancellation_notice, AttendeeNotice, NoticeCalendar};
 use crate::day_drag::dropped_on_day;
 use crate::event_edit::{repeating, rule_of, stands_where_it_was, Cut};
 use crate::event_zone_form::{device_default_zone, EventZoneCalendar, EventZoneDevice};
@@ -27,6 +28,7 @@ use crate::group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
 use crate::group_zone_carry::{
     instant_text, zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion,
 };
+use crate::occurrence_moves::{occurrences_along, SeriesMove};
 use crate::occurrence_pairs::{
     first_occurrence_from, kind_changed_onto, nearest_days, paired_occurrence, Placed, TimesOnClock,
 };
@@ -219,6 +221,9 @@ pub struct OtherCopy<'a> {
     pub ends_by_date: bool,
     /// Its calendar keeps a changed occurrence in its series.
     pub keeps_changed: bool,
+    /// The occurrence is to leave its series all the same: its provider does not hold it there
+    /// where it is to go.
+    pub leaves: bool,
 }
 
 /// What a copy gets.
@@ -226,6 +231,32 @@ pub struct OtherCopy<'a> {
 pub struct CopyGets {
     pub write: Write,
     pub zones: ZonesTaken,
+}
+
+impl CopyGets {
+    /// Who tells the guests of the copy, and of the changed occurrences that go along, what
+    /// it gets. `told_by`: its calendar.
+    pub fn notice(&self, told_by: &NoticeCalendar) -> AttendeeNotice {
+        let (event, changed): (&Event, &[Event]) = match &self.write {
+            Write::Nothing | Write::Stays(_) => return AttendeeNotice::None,
+            Write::Over { event, .. } | Write::OfItsOwn { event, .. } => (event, &[]),
+            Write::Rest { event, changed, .. } => (event, changed),
+        };
+        let all = std::iter::once(event).chain(changed);
+        let notices: Vec<_> = all
+            .map(|event| cancellation_notice(Some(told_by), &event.into()))
+            .collect();
+        // What reaches most of them, as all of it is written at once.
+        [
+            AttendeeNotice::Always,
+            AttendeeNotice::Offer,
+            AttendeeNotice::Silent,
+            AttendeeNotice::ByFile,
+        ]
+        .into_iter()
+        .find(|notice| notices.contains(notice))
+        .unwrap_or(AttendeeNotice::None)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -238,9 +269,11 @@ pub enum Write {
         before: Box<Event>,
         event: Box<Event>,
     },
-    /// Its occurrence at `slot` becomes `event`, which is none of its series any more.
+    /// Its occurrence at `slot`, known as `before`, becomes `event`, which is none of its
+    /// series any more.
     OfItsOwn {
         slot: DateTime<Utc>,
+        before: Box<Event>,
         event: Box<Event>,
     },
     /// It ends ahead of `cut`, and `event` goes on from there.
@@ -516,6 +549,8 @@ impl<'a> Carrying<'a> {
             return Ok(match self.on_its_clock(own, copy) {
                 Ok(moved) => {
                     let event = self.with_texts(moved.series);
+                    let event =
+                        self.with_its_occurrences(copy, own.start, event, Some(moved.minutes));
                     over(own, event, ZonesTaken::Taken { days: moved.days })
                 }
                 Err(zones) => over(own, texts, zones),
@@ -548,7 +583,37 @@ impl<'a> Carrying<'a> {
                 event = self.going_on(&cut, event, to.as_ref(), copy)?;
             }
         }
-        Ok(over(own, with_zones(event, to), zones))
+        let event = with_zones(event, to);
+        let event = self.with_its_occurrences(copy, own.start, event, None);
+        Ok(over(own, event, zones))
+    }
+
+    /// `event`, which the series of `copy` becomes from its occurrence at `cut` on, and where
+    /// its changed occurrences stand then. On another clock each moved by `minutes` of it,
+    /// which can be none.
+    fn with_its_occurrences(
+        &self,
+        copy: &OtherCopy<'_>,
+        cut: DateTime<Utc>,
+        event: Event,
+        minutes: Option<i64>,
+    ) -> Event {
+        let was = copy.event;
+        let is_moved = minutes.is_some();
+        let moved = SeriesMove {
+            was,
+            on_clock: if is_moved { &event } else { was },
+            minutes,
+            now: &event,
+            cut: if is_moved { event.start } else { cut },
+            whole: is_moved || cut == was.start,
+            ends_by_date: copy.ends_by_date,
+        };
+        let moved_occurrences = occurrences_along(&moved, copy.rows, self.here.zone);
+        Event {
+            moved_occurrences,
+            ..event
+        }
     }
 
     /// The occurrence of the copy that stands for the one at `slot`: in its series where
@@ -577,7 +642,7 @@ impl<'a> Carrying<'a> {
         let apart = paired.row.and_then(|at| copy.rows.get(at));
         // One without a version is only here: a change of it waits, or was turned away.
         let is_there = |row: &Event| row.etag.is_some() || row.pending.is_none();
-        let in_place = copy.keeps_changed || apart.is_some_and(is_there);
+        let in_place = !copy.leaves && (copy.keeps_changed || apart.is_some_and(is_there));
         let stands = match apart {
             Some(row) => Event {
                 recurrence: None,
@@ -591,6 +656,7 @@ impl<'a> Carrying<'a> {
             Write::Over { event, .. } if !in_place => CopyGets {
                 write: Write::OfItsOwn {
                     slot: paired.slot,
+                    before: Box::new(stands),
                     event: Box::new(on_its_own(&event)),
                 },
                 ..gets
@@ -659,8 +725,9 @@ impl<'a> Carrying<'a> {
             plan: &plan,
         };
         let stored = cut.stored(device);
-        let (event, zones) = self.rest_of(&cut, &stored, &rows, copy)?;
+        let (event, zones, minutes) = self.rest_of(&cut, &stored, &rows, copy)?;
         let SplitKind::Cut { head_rule } = &plan.kind else {
+            let event = self.with_its_occurrences(copy, at, event, minutes);
             return Ok(in_place(event, zones));
         };
         let stands = stands_where_it_was(&stored, &event);
@@ -668,24 +735,22 @@ impl<'a> Carrying<'a> {
         let write = Write::Rest {
             cut: at,
             head_rule: head_rule.clone(),
-            event: Box::new(Event {
-                occurrence_shift_minutes: None,
-                ..event
-            }),
+            event: Box::new(event),
             changed,
             lost: loss.changed + loss.outside,
         };
         Ok(CopyGets { write, zones })
     }
 
-    /// What goes on from `cut`: the series is `stored` as it is from there.
+    /// What goes on from `cut`: the series is `stored` as it is from there. And by how many
+    /// minutes its occurrences moved, where it is on another clock.
     fn rest_of(
         &self,
         cut: &Cut<'_>,
         stored: &Event,
         rows: &[Row<'_>],
         copy: &OtherCopy<'_>,
-    ) -> Result<(Event, ZonesTaken), Stays> {
+    ) -> Result<(Event, ZonesTaken, Option<i64>), Stays> {
         let own = Event {
             start: stored.start,
             end: stored.end,
@@ -693,7 +758,7 @@ impl<'a> Carrying<'a> {
         };
         let texts = |zones| {
             let event = self.going_on(cut, self.with_texts(own.clone()), None, copy)?;
-            Ok((event, zones))
+            Ok((event, zones, None))
         };
         if self.change.clock.is_none() {
             let (zones, to) = taken(self.verdict(stored, None, copy));
@@ -702,7 +767,7 @@ impl<'a> Carrying<'a> {
             }
             let event = self.moved(self.with_texts(own.clone()), cut.at);
             let event = self.going_on(cut, event, to.as_ref(), copy)?;
-            return Ok((event, zones));
+            return Ok((event, zones, None));
         }
         let moved = match self.on_its_clock(stored, copy) {
             Ok(moved) => moved,
@@ -747,7 +812,8 @@ impl<'a> Carrying<'a> {
             recurrence: tail.recurrence,
             ..self.with_texts(moved.series)
         };
-        Ok((event, ZonesTaken::Taken { days: moved.days }))
+        let zones = ZonesTaken::Taken { days: moved.days };
+        Ok((event, zones, Some(moved.minutes)))
     }
 
     /// `event` as the series that goes on from `cut`, on the zones `to` where it gets some.
@@ -891,8 +957,6 @@ impl<'a> Carrying<'a> {
             start,
             end,
             recurrence: Some(EventRecurrence::new(rrule.clone(), exceptions)),
-            // Its changed occurrences move along with it (95a).
-            occurrence_shift_minutes: (minutes != 0).then_some(minutes),
             ..with_zones(series.clone(), Some(zones))
         };
         Ok(Moved {

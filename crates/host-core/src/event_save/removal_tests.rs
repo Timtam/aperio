@@ -47,6 +47,16 @@ pub(super) fn with_guests(event: Event) -> Event {
     }
 }
 
+/// The calendar `id`, whose provider tells the guests whatever it is asked.
+pub(super) fn tells_by_itself(id: &str) -> Calendar {
+    Calendar {
+        supports_scheduling: true,
+        always_notifies_attendees: true,
+        notifier_name: Some("iCloud".into()),
+        ..calendar(id)
+    }
+}
+
 /// Its guests hear of it by the files Aperio offers to send.
 pub(super) fn by_file(event: Event) -> Event {
     Event {

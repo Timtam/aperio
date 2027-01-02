@@ -9,8 +9,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::event_zone_form::PickedZone;
-use crate::expansion::Row;
+use crate::expansion::{Row, Series};
 use crate::message::{key, Sentence};
+use crate::occurrence_moves::{occurrences_along, SeriesMove};
 use crate::rrule_parts::{at_most_once_a_day, parse_parts, part, rule_until_text, with_until};
 use crate::series_split::{
     answered_tail, plan_series_split, slots_on_new_clock, SeriesFromCut, SeriesSplitPlan,
@@ -22,8 +23,8 @@ use crate::series_tail::{
 use crate::series_times::{exceptions_at_new_time, times_from_occurrence, EventTimes, SeriesClock};
 use crate::wall_clock::until_through;
 use crate::{
-    device_zone, override_id, split_override_id, ColorLabelId, Event, EventRecurrence, NewEvent,
-    Reminder, ShiftRefusal, Zone, OVERRIDE_ID_MARKER,
+    device_zone, override_id, split_override_id, ColorLabelId, Event, EventRecurrence,
+    MovedOccurrence, NewEvent, Reminder, ShiftRefusal, Zone, OVERRIDE_ID_MARKER,
 };
 
 /// An event as an editor leaves it.
@@ -170,9 +171,8 @@ pub struct Rewritten {
     pub opened: Event,
     /// It as it was stored, from the occurrence on that is meant.
     pub was: Event,
-    /// How many minutes its occurrences moved on their clock as it got another zone, where
-    /// its changed ones are to move along (95a).
-    pub shift: Option<i64>,
+    /// Where its changed occurrences stand then, if it stays in its calendar.
+    pub moved: Vec<MovedOccurrence>,
 }
 
 /// How the repeat of a series is read for what is written.
@@ -291,7 +291,17 @@ impl Editing<'_> {
                 ..of(&was, cut.plan, cut.at, false)
             },
         })?;
-        Ok(self.over(series, cut.series, &was, recurrence))
+        let rewritten = self.over(series, cut.series, &was, recurrence);
+        let (on_clock, first) = match &answered {
+            Some((series, _)) => (series, series.start),
+            None => (cut.series, cut.at),
+        };
+        let is_whole = answered.is_some();
+        Ok(self.with_its_occurrences(
+            rewritten,
+            (cut.series, cut.rows),
+            (on_clock, first, is_whole),
+        ))
     }
 
     /// The whole of `loaded`, a series or a single event. `rows` are the occurrences its
@@ -309,9 +319,15 @@ impl Editing<'_> {
         let moves = start != series.start
             || edited.all_day != series.all_day
             || set.is_some_and(|at| at != start);
-        let rows = self.rows_in_its_new_zone(loaded, rows);
-        let facts: Vec<_> = rows.iter().map(Row::from).collect();
-        let plan = plan_series_split(&(&series).into(), series.start, &facts, self.device);
+        let there = self.rows_in_its_new_zone(loaded, rows);
+        let facts: Vec<_> = there.iter().map(Row::from).collect();
+        // One that was changed on its own can stand for a slot before the first, which the
+        // series has no longer. Nothing of the series is shown there.
+        let first = Series::of(&series).map(|it| it.start - it.slot_margin());
+        let is_of_it = |row: &Event| slot_of(row) >= first;
+        let own = there.iter().filter(|row| is_of_it(row)).map(Row::from);
+        let own: Vec<_> = own.collect();
+        let plan = plan_series_split(&(&series).into(), series.start, &own, self.device);
         let plan = plan.filter(|plan| moves && plan.kind == SplitKind::Whole);
         let recurrence = match plan {
             Some(plan) => self.rewritten(Rewriting {
@@ -326,7 +342,8 @@ impl Editing<'_> {
             })?,
             None => self.where_it_was(&series, &facts, start),
         };
-        Ok(self.over(&series, loaded, loaded, recurrence))
+        let rewritten = self.over(&series, loaded, loaded, recurrence);
+        Ok(self.with_its_occurrences(rewritten, (loaded, rows), (&series, series.start, true)))
     }
 
     /// The repeat of a series whose days stay as they are: what was deleted of it is
@@ -397,7 +414,6 @@ impl Editing<'_> {
         was: &Event,
         recurrence: Option<EventRecurrence>,
     ) -> Rewritten {
-        let edited = self.edited;
         let times = self.series_times(series);
         let mut event = Event {
             start: times.start,
@@ -409,14 +425,38 @@ impl Editing<'_> {
         if self.slot.is_some() && !is_override(self.shown) {
             keep_what_was_left_alone(&mut event, &mut opened, series, self.shown);
         }
-        let shift = self.moved_minutes(was);
-        let is_timed = !edited.all_day && !was.all_day;
-        let moves_along = is_timed && !self.goes_elsewhere() && event.recurrence.is_some();
         Rewritten {
             event,
             opened,
             was: was.clone(),
-            shift: shift.filter(|_| moves_along),
+            moved: Vec::new(),
+        }
+    }
+
+    /// `rewritten` with the places its changed occurrences get, unless it goes elsewhere.
+    /// `was` is the series and its `rows`; what was edited is the same `on_clock`, from
+    /// `first` on, which is its own start where `is_whole`.
+    fn with_its_occurrences(
+        &self,
+        rewritten: Rewritten,
+        (was, rows): (&Event, &[Event]),
+        (on_clock, first, is_whole): (&Event, DateTime<Utc>, bool),
+    ) -> Rewritten {
+        if self.goes_elsewhere() {
+            return rewritten;
+        }
+        let moved = SeriesMove {
+            was,
+            on_clock,
+            minutes: self.moved_minutes(was),
+            now: &rewritten.event,
+            cut: first,
+            whole: is_whole,
+            ends_by_date: self.ends_by_date,
+        };
+        Rewritten {
+            moved: occurrences_along(&moved, rows, self.device),
+            ..rewritten
         }
     }
 

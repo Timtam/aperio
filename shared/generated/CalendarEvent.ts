@@ -2,6 +2,7 @@
 import type { AttendeeResponse } from "./AttendeeResponse";
 import type { ColorLabelId } from "./ColorLabelId";
 import type { EventRecurrence } from "./EventRecurrence";
+import type { MovedOccurrence } from "./MovedOccurrence";
 import type { OriginalLeft } from "./OriginalLeft";
 import type { PendingMark } from "./PendingMark";
 import type { Reminder } from "./Reminder";
@@ -114,17 +115,14 @@ truncate_tail_overrides?: boolean,
  */
 accepts_exception_loss?: boolean, 
 /**
- * Transient write-only signal on an update of a series: every occurrence
- * moved by this many wall minutes from the clock the provider stores to
- * the one written, because the user chose another zone for it (stage 13,
- * 95a; the answer's `moved_minutes`). An adapter whose provider keeps a
- * changed occurrence under the slot it replaces (CalDAV's
- * `RECURRENCE-ID`) moves that slot with its occurrence
- * (`moved_slots`, behind `zones`), so it is not left on a slot the series no
- * longer has. Other adapters ignore it. NOT persisted and meaningless on
- * a read.
+ * Transient write-only signal on an update of a series that moves: where its
+ * occurrences that were changed on their own stand in it then
+ * (`occurrence_moves`, behind `zones`). An adapter whose provider keeps such an
+ * occurrence under the slot it stands in for (CalDAV's `RECURRENCE-ID`) writes that
+ * slot anew, or it is shown twice. Others ignore it. Those that stay, and those the
+ * series has no longer, are not in it. NOT persisted and meaningless on a read.
  */
-occurrence_shift_minutes?: number | null, 
+moved_occurrences?: Array<MovedOccurrence>, 
 /**
  * Transient read-only result of an update: occurrences of the series the
  * user had deleted, which the provider brought back when the update wrote
@@ -144,10 +142,8 @@ deletions_not_restored?: Array<string>,
 deletions_left?: Array<string>, 
 /**
  * Transient read-only result of a move to another calendar: its original is
- * still in the one it came from. The move stands. Set only on the row a move
- * returns, and by an adapter's update that could only make an event of its own of
- * a changed occurrence and did not get to delete that: the host does. `None`
- * everywhere else. NOT persisted.
+ * still in the one it came from, or its slot in its series. The move stands. Set
+ * only on the row a move returns; `None` everywhere else. NOT persisted.
  */
 original_left_in?: OriginalLeft | null, 
 /**

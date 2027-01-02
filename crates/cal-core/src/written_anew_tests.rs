@@ -427,6 +427,82 @@ fn who_tells_the_guests_is_named_where_the_adapter_knows() {
     assert!(say("de", &question.text).starts_with("Der Kalenderserver sagt"));
 }
 
+/// A calendar whose server invites at once takes none of the guests: that is said before,
+/// of a copy as of a move.
+#[test]
+fn guests_who_would_be_invited_at_once_stay_behind() {
+    let target = |notice| Target { notice, ..arbeit() };
+    let ask = |event: &Event, way, notice: NoticeCalendar| {
+        let anew = Anew::single(event.clone(), way, None);
+        let question = ask_anew(&anew, way, None, &target(notice))?;
+        let choice = &question.choices[0];
+        Some((say("de", &question.text), choice.destructive))
+    };
+    let meeting = single(json!({ "attendees": ["ana@example.org"] }));
+    let copy = "Die Kopie hat keine Teilnehmer: iCloud würde sie sonst gleich einladen. Trotzdem \
+                so kopieren?";
+    assert_eq!(
+        ask(&meeting, Way::Copy, icloud()),
+        Some((copy.into(), false))
+    );
+    let (text, _) = ask(&meeting, Way::Duplicate, icloud()).unwrap();
+    assert!(text.ends_with("Trotzdem so duplizieren?"), "{text}");
+    let (text, takes_away) = ask(&meeting, Way::Move, icloud()).unwrap();
+    assert!(
+        text.starts_with("In „Arbeit“ hat der Termin keine Teilnehmer: iCloud würde"),
+        "{text}"
+    );
+    assert!(takes_away, "the original goes");
+    let nameless = NoticeCalendar {
+        notifier_name: None,
+        ..icloud()
+    };
+    let (text, _) = ask(&meeting, Way::Copy, nameless).unwrap();
+    assert!(text.contains(": Der Kalenderserver würde"), "{text}");
+
+    // Where you are asked whether they hear of it, they go along.
+    let offers = NoticeCalendar {
+        always_notifies_attendees: false,
+        ..icloud()
+    };
+    assert_eq!(ask(&meeting, Way::Copy, offers), None);
+    assert_eq!(ask(&single(json!({})), Way::Copy, icloud()), None);
+    // Whoever organizes it is no guest.
+    let alone = json!({ "attendees": ["ana@example.org"], "organizer": "ana@example.org" });
+    assert_eq!(ask(&single(alone), Way::Copy, icloud()), None);
+    // What its own server is kept out of, or somebody else organizes, has none there either.
+    for state in ["scheduling_silenced", "organized_elsewhere"] {
+        let event = single(json!({ "attendees": ["ana@example.org"], state: true }));
+        assert!(ask(&event, Way::Copy, icloud()).is_some(), "{state}");
+    }
+    // By a file you invite them yourself, where the calendar takes that.
+    let by_file = single(json!({ "attendees": ["ana@example.org"], "invites_by_file": true }));
+    let takes_it = NoticeCalendar {
+        invites_by_file: true,
+        ..icloud()
+    };
+    assert_eq!(ask(&by_file, Way::Copy, takes_it), None);
+    assert!(ask(&by_file, Way::Copy, icloud()).is_some());
+
+    // Somebody may be invited to a changed occurrence alone.
+    let whole = series(json!({}));
+    let invited = Event {
+        attendees: vec!["ana@example.org".into()],
+        ..eighth()
+    };
+    let into = Target {
+        notice: icloud(),
+        ..takes()
+    };
+    let copied = written(Way::Copy, (&whole, &[invited]), &into);
+    assert!(ask_anew(&copied, Way::Copy, None, &into).is_some());
+    // Moved out of such a calendar they hear that it is off: that says it all.
+    let anew = Anew::single(meeting, Way::Move, Some(&icloud()));
+    let question = ask_anew(&anew, Way::Move, Some(&icloud()), &target(icloud())).unwrap();
+    let text = say("de", &question.text);
+    assert_eq!(text.matches("iCloud").count(), 1, "{text}");
+}
+
 #[test]
 fn the_move_of_an_invitation_asks_what_it_does_to_it() {
     let invited = single(json!({

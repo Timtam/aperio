@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::home::{FilledGoes, NamedHome};
 use crate::message::{key, Message};
+use crate::recurrence_summary::unread_repeat_words;
 use crate::task_priority::normal_priority;
 use crate::task_repeat::{RepeatEnds, RepeatShown, RepeatTakes, TaskRepeat};
 use crate::{
     recurrence_needs_extras, ColorLabelId, NewTask, RecurrenceFrequency, Reminder, Task,
-    TaskAssignment, TaskEffort, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, Weekday,
+    TaskAssignment, TaskEffort, TaskPriority, TaskRecurrence, TaskStatus, TaskUser, UnreadRepeat,
+    Weekday,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +45,8 @@ pub struct TaskForm {
     /// It had a repeat at some time since it was opened. The field for it then stays where
     /// the list keeps none, so that it can be ended.
     pub had_repeat: bool,
+    /// Instead of `repeat`: one its provider keeps, which Aperio cannot read.
+    pub unread_repeat: Option<UnreadRepeat>,
     pub reminders: Vec<Reminder>,
     pub color_label: Option<ColorLabelId>,
     pub assignees: Vec<TaskUser>,
@@ -57,6 +61,7 @@ pub struct TaskForm {
 pub struct LeftInList {
     pub section_id: Option<String>,
     pub assignees: Vec<TaskUser>,
+    pub unread_repeat: Option<UnreadRepeat>,
 }
 
 /// A day of the form, and its times. Without a day the times stand but do not count.
@@ -185,6 +190,8 @@ pub struct TaskFormShown {
     pub reminder_days: Vec<ReminderDays>,
     /// None where the list keeps none, and the form has had none.
     pub repeat: Option<RepeatShown>,
+    /// Instead: how it repeats where nobody but its provider can change that, and who can.
+    pub repeat_to_read: Option<Message>,
     /// When it was done.
     pub completed: Option<Message>,
     /// The list keeps subtasks.
@@ -366,6 +373,7 @@ pub fn task_form(on: TaskFormOn) -> TaskForm {
             description: String::new(),
             repeat: TaskRepeat::default(),
             had_repeat: false,
+            unread_repeat: None,
             reminders: Vec::new(),
             color_label: None,
             assignees: Vec::new(),
@@ -386,6 +394,7 @@ impl TaskForm {
             unimportant: normal_priority(Some(task.priority)),
             repeat: TaskRepeat::from(task.recurrence.as_ref()),
             had_repeat: task.recurrence.is_some(),
+            unread_repeat: task.unread_repeat,
             title: task.title,
             list_id: task.list_id,
             section_id: task.section_id,
@@ -403,7 +412,8 @@ impl TaskForm {
         }
     }
 
-    /// A section and the people are those of a list, so neither goes along.
+    /// A section and the people are those of a list, and so is a repeat only its provider can
+    /// read: none of them goes along.
     fn go_to(&mut self, list_id: String) {
         if list_id == self.list_id {
             return;
@@ -413,6 +423,7 @@ impl TaskForm {
         let had = LeftInList {
             section_id: std::mem::replace(&mut self.section_id, there.section_id),
             assignees: std::mem::replace(&mut self.assignees, there.assignees),
+            unread_repeat: std::mem::replace(&mut self.unread_repeat, there.unread_repeat),
         };
         self.left_on.insert(left, had);
     }
@@ -518,6 +529,11 @@ impl TaskForm {
             repeat: self
                 .shows_repeat(&takes)
                 .then(|| self.repeat.shown(&takes.repeats())),
+            repeat_to_read: self.unread_repeat.as_ref().map(|unread| {
+                let Message(mut said) = unread_repeat_words(unread);
+                said.push(key("dialogs.task.recurrence.keptByProvider"));
+                Message(said)
+            }),
             completed: done_at.map(|at| {
                 let said = key("dialogs.task.fields.completedAt");
                 said.with("date", at).into()
@@ -527,7 +543,7 @@ impl TaskForm {
     }
 
     fn shows_repeat(&self, takes: &TaskListTakes) -> bool {
-        takes.task_recurrence || self.had_repeat
+        self.unread_repeat.is_none() && (takes.task_recurrence || self.had_repeat)
     }
 
     fn reminder_days(&self) -> Vec<ReminderDays> {
@@ -611,7 +627,8 @@ impl TaskForm {
         let (due, due_time, _) = self.deadline.counts();
         let recurrence = match self.repeat == TaskRepeat::from(task.recurrence.as_ref()) {
             true => task.recurrence.clone(),
-            false => self.repeat.rule(),
+            // One chosen on the way through another list does not count here.
+            false => self.repeat.rule().filter(|_| self.unread_repeat.is_none()),
         };
         Task {
             title: text_kept(&self.title, Some(&task.title)).unwrap_or_default(),
@@ -629,6 +646,8 @@ impl TaskForm {
             deadline_date: due,
             deadline_time: time_kept(due_time, task.deadline_time),
             deadline_reminder_days: self.deadline_reminder_days.filter(|_| due.is_some()),
+            // That it is lost in another list is asked about, unless one was chosen there.
+            unread_repeat: task.unread_repeat.clone().filter(|_| recurrence.is_none()),
             recurrence,
             color_label: self.color_label,
             reminders: self.reminders,

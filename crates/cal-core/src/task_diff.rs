@@ -131,6 +131,7 @@ impl TaskField {
             Self::DeadlineReminder => a.deadline_reminder_days == b.deadline_reminder_days,
             Self::Recurrence => {
                 a.recurrence.as_ref().map(plain) == b.recurrence.as_ref().map(plain)
+                    && a.unread_repeat == b.unread_repeat
             }
             Self::Resurface => a.resurface_date == b.resurface_date,
             Self::Parent => a.parent_id == b.parent_id,
@@ -157,7 +158,7 @@ impl TaskField {
             Self::DeadlineDate => task.deadline_date.is_none(),
             Self::DeadlineTime => due_time(task).is_none(),
             Self::DeadlineReminder => task.deadline_reminder_days.is_none(),
-            Self::Recurrence => task.recurrence.is_none(),
+            Self::Recurrence => !task.repeats(),
             Self::Resurface => task.resurface_date.is_none(),
             Self::Parent => task.parent_id.is_none(),
             Self::Section => task.section_id.is_none(),
@@ -193,6 +194,7 @@ impl TaskField {
             Self::DeadlineReminder => onto.deadline_reminder_days = from.deadline_reminder_days,
             Self::Recurrence => {
                 onto.recurrence.clone_from(&from.recurrence);
+                onto.unread_repeat.clone_from(&from.unread_repeat);
                 onto.series_id.clone_from(&from.series_id);
                 onto.moved_from = from.moved_from;
             }
@@ -302,11 +304,11 @@ pub(crate) fn unfit_times(task: &Task) -> Vec<TaskField> {
 pub fn completes_a_turn(edit: &Task, before: &Task) -> bool {
     edit.status == TaskStatus::Completed
         && before.status != TaskStatus::Completed
-        && (edit.recurrence.is_some() || before.recurrence.is_some())
+        && (edit.repeats() || before.repeats())
 }
 
 /// The time a task is planned for: none without its day.
-fn planned_time(task: &Task) -> Option<NaiveTime> {
+pub(crate) fn planned_time(task: &Task) -> Option<NaiveTime> {
     task.scheduled_time
         .filter(|_| task.scheduled_date.is_some())
 }
@@ -318,7 +320,7 @@ fn planned_end(task: &Task) -> Option<NaiveTime> {
 }
 
 /// The time a task is due: none without its day.
-fn due_time(task: &Task) -> Option<NaiveTime> {
+pub(crate) fn due_time(task: &Task) -> Option<NaiveTime> {
     task.deadline_time.filter(|_| task.deadline_date.is_some())
 }
 
@@ -377,6 +379,7 @@ pub(crate) mod tests {
     use crate::change::Item;
     use crate::{
         ColorLabelId, Reminder, ReminderKind, SoundConfig, SoundSource, TaskPriority, TaskUser,
+        UnreadRepeat,
     };
     use chrono::{NaiveDate, TimeZone, Utc};
 
@@ -397,6 +400,7 @@ pub(crate) mod tests {
             deadline_time: None,
             deadline_reminder_days: None,
             recurrence: None,
+            unread_repeat: None,
             resurface_date: None,
             moved_from: Default::default(),
             series_id: None,
@@ -775,6 +779,9 @@ pub(crate) mod tests {
         let mut repeats = open.clone();
         repeats.recurrence = Some(weekly());
         assert!(completes_a_turn(&done, &repeats));
+        let mut unread = open.clone();
+        unread.unread_repeat = Some(UnreadRepeat::Unsaid);
+        assert!(completes_a_turn(&done, &unread), "nobody can read it");
         assert!(!completes_a_turn(&repeats, &open), "still open");
         done.recurrence = Some(weekly());
         assert!(completes_a_turn(&done, &open), "the repeat came with it");

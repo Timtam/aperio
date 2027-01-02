@@ -137,9 +137,14 @@ pub async fn change_status(
     match family.tasks.iter_mut().find(|row| row.id == id) {
         // The turn that is pressed is the one that was shown. A press before a list is read
         // again would complete the next one too.
-        Some(row) if row.recurrence.is_some() && !is_local => {
+        Some(row) if row.repeats() && !is_local => {
             row.scheduled_date = task.scheduled_date;
             row.deadline_date = task.deadline_date;
+            // By a repeat nobody can read the next one may come the same day.
+            if row.unread_repeat.is_some() {
+                row.scheduled_time = task.scheduled_time;
+                row.deadline_time = task.deadline_time;
+            }
         }
         Some(_) => {}
         // One that was just created is not there before its list is read again.
